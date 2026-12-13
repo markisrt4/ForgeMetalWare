@@ -1,0 +1,110 @@
+name: Ruff auto-correction
+
+on:
+  workflow_call:
+    inputs:
+      recheck-workflow:
+        description: Consumer workflow that accepts the micro-only and comparison-base inputs
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: read
+
+jobs:
+  correct:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != github.event.pull_request.base.ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: ruff-autocorrect-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the draft PR head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.12'
+
+      - name: Install the pinned formatter
+        run: python -m pip install --no-deps ruff==0.17.6
+
+      - name: Correct and verify changed Python files
+        id: fix
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]]
+          git diff --no-renames --name-only --diff-filter=AMT -z "$BASE_SHA...HEAD" -- > "$RUNNER_TEMP/ruff-paths"
+          paths=()
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              *.py|*.pyi|*.ipynb)
+                if [[ -f "$path" && ! -L "$path" ]]; then paths+=("$path"); fi
+                ;;
+            esac
+          done < "$RUNNER_TEMP/ruff-paths"
+          if (( ${#paths[@]} == 0 )); then exit 0; fi
+          lint_flags=(--no-cache --force-exclude --line-length 100 --extend-select E4,E7,E9,F,B,I)
+          format_flags=(--no-cache --force-exclude --line-length 100)
+          ruff check --fix --no-fix-only --no-unsafe-fixes "${lint_flags[@]}" -- "${paths[@]}" || status=$?
+          if (( ${status:-0} > 1 )); then exit "$status"; fi
+          ruff format "${format_flags[@]}" -- "${paths[@]}"
+          ruff check --no-fix --no-fix-only "${lint_flags[@]}" -- "${paths[@]}"
+          ruff format --check "${format_flags[@]}" -- "${paths[@]}"
+          if git diff --quiet; then exit 0; fi
+          git add -- "${paths[@]}"
+          git -c core.hooksPath=/dev/null \
+            -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Apply safe Ruff corrections'
+          echo "corrected=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push the correction and request a read-only micro check
+        if: steps.fix.outputs.corrected == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RECHECK_WORKFLOW: ${{ inputs.recheck-workflow }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="refs/heads/$HEAD_REF"
+          git check-ref-format "$ref"
+          [[ "$(git rev-parse HEAD^)" == "$HEAD_SHA" ]]
+          current=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --json state,isDraft,headRefOid \
+            --jq 'select(.state == "OPEN" and .isDraft) | .headRefOid')
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo 'The draft PR moved or is no longer a draft.'
+            exit 0
+          fi
+          gh auth setup-git
+          git -c core.hooksPath=/dev/null push --force-with-lease="$ref:$HEAD_SHA" origin "HEAD:$ref"
+          # A PR may edit its workflow while the base copy handles this event.
+          [[ "$RECHECK_WORKFLOW" =~ ^[A-Za-z0-9_.-]+[.]ya?ml$ ]]
+          if git diff --quiet "$BASE_SHA...HEAD" -- ".github/workflows/$RECHECK_WORKFLOW"; then
+            gh workflow run "$RECHECK_WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
+              -f micro-only=true -f comparison-base="$BASE_SHA"
+          else
+            echo 'The PR changes the micro workflow. A maintainer can request a recheck.'
+          fi

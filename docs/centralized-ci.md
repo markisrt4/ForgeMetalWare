@@ -297,3 +297,21 @@ The suite limit in `[testing].timeout` applies when `CI` or
 default. Set `[testing].local_timeout` to a positive number of seconds to
 opt into a local deadline. In both environments, `faulthandler_timeout`
 can print a stack trace for a slow test while allowing it to continue.
+
+#### Optional draft PR Ruff corrections
+
+Consumers can call `.github/workflows/ruff-autocorrect.yml` by pinned commit
+from a `pull_request_target` workflow on their base branch. Use the
+`opened`, `reopened`, `synchronize`, and `converted_to_draft` events. The
+job accepts same-repository drafts and needs contents write, actions write,
+and pull requests read. It checks out the draft as data and runs a pinned
+Ruff without invoking the consumer's installer, hooks, or tests.
+
+The job uses safe Ruff fixes and formatting on changed Python files, then
+checks those files again. A correction commit is a direct descendant of
+the checked head. It is published only while that draft still points to
+the expected commit. The workflow credential's push does not itself
+trigger GitHub Actions, so the job explicitly requests the consumer's
+read-only micro workflow. The consumer must accept the `micro-only`
+and `comparison-base` dispatch inputs. If the PR changes that workflow,
+a maintainer can request the micro check after reviewing the workflow diff.

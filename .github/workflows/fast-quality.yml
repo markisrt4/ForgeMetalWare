@@ -3,6 +3,10 @@ name: Fast quality checks
 on:
   workflow_call:
     inputs:
+      comparison-base:
+        description: Base commit for an explicitly requested changed-file recheck
+        type: string
+        default: ''
       python-version:
         description: Python version used for the quality tools
         type: string
@@ -63,7 +67,7 @@ jobs:
 
       - name: Check changed files
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ inputs.comparison-base || github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           CHECK_RUFF: ${{ inputs.ruff }}
