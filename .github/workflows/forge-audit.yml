@@ -1,0 +1,51 @@
+name: Forge Audit
+run-name: Forge Audit / ${{ inputs.installation_id }} / ${{ inputs.repository_id }} / ${{ inputs.expected_sha }} / ${{ inputs.scope }} / ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      installation_id:
+        required: true
+        type: string
+      repository_id:
+        required: true
+        type: string
+      expected_sha:
+        required: true
+        type: string
+      base_sha:
+        required: false
+        type: string
+      scope:
+        required: true
+        type: choice
+        options:
+          - changed
+          - full
+          - history
+      request_id:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, forge-audit-isolated]
+    environment: forge-audit
+    timeout-minutes: 30
+    env:
+      AUDIT_INSTALLATION_ID: ${{ inputs.installation_id }}
+      AUDIT_REPOSITORY_ID: ${{ inputs.repository_id }}
+      AUDIT_HEAD_SHA: ${{ inputs.expected_sha }}
+      AUDIT_BASE_SHA: ${{ inputs.base_sha }}
+      AUDIT_SCOPE: ${{ inputs.scope }}
+      AUDIT_REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Execute trusted provisioner
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v forge-audit-provision >/dev/null
+          forge-audit-provision
