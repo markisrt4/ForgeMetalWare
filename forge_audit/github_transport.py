@@ -20,8 +20,8 @@ class GitHubAuditTransport:
         """Bind trusted central repository configuration and API transport."""
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Invalid central repository")
-        if not re.fullmatch(r"[0-9a-f]{40}", ref):
-            raise ValueError("Expected immutable trusted workflow revision")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", ref):
+            raise ValueError("Expected trusted workflow branch or tag")
         self._workflow = f"/repos/{repository}/actions/workflows/forge-audit.yml"
         self._ref = ref
         self._mint_token = mint_token
