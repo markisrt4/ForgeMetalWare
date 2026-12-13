@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from forge_ci.registry import permits, valid_repository
+from forge_core.legacy_ci_store import LegacyCIStore
 
 TARGET = os.environ.get("FORGE_CI_TARGET_REPOSITORY", "")
 API = "https://api.github.com"
@@ -73,16 +74,14 @@ def installation_token(credentials, app):
 def dispatch(db, mint_token, repository, branch, sha):
     """Reserve a revision before submission and persist its exact receipt."""
     request_id = str(uuid.uuid4())
+    store = LegacyCIStore(db)
 
     # Fast path for receipts also avoids minting another installation token.
     def existing(*, recover=False):
-        row = db.execute(
-            "SELECT branch, request_id, run_id FROM agent_runs WHERE repository=? AND sha=?",
-            (repository, sha),
-        ).fetchone()
+        row = store.lookup(repository, sha)
         if row is None:
             return None
-        original_branch, correlation, run_id = row
+        original_branch, correlation, run_id = row.branch, row.correlation, row.run_id
         if run_id is None and recover:
             run_id = recover_run(
                 db, mint_token, repository, original_branch, sha, correlation
@@ -98,12 +97,7 @@ def dispatch(db, mint_token, repository, branch, sha):
     if previous is not None:
         return previous
     token = mint_token()
-    with db:
-        reserved = db.execute(
-            "INSERT OR IGNORE INTO agent_runs VALUES (?, ?, ?, ?, NULL)",
-            (repository, sha, branch, request_id),
-        ).rowcount
-    if not reserved:
+    if not store.reserve(repository, sha, branch, request_id):
         return existing()
     try:
         details = github(
@@ -129,18 +123,13 @@ def dispatch(db, mint_token, repository, branch, sha):
             raise ValueError("Invalid run ID")
     except urllib.error.HTTPError as exc:
         if exc.code in {400, 401, 403, 404, 422, 429}:
-            with db:
-                db.execute("DELETE FROM agent_runs WHERE request_id=?", (request_id,))
+            store.reject(request_id)
             return 502, {"error": "GitHub rejected the dispatch"}
         return existing()
     except (OSError, ValueError, KeyError, TypeError):
         return existing()
     try:
-        with db:
-            db.execute(
-                "UPDATE agent_runs SET run_id=? WHERE request_id=?",
-                (run_id, request_id),
-            )
+        store.record_run(request_id, run_id)
     except sqlite3.Error:
         return 503, {
             "error": "Dispatch receipt could not be saved",
@@ -166,11 +155,7 @@ def recover_run(db, mint_token, repository, branch, sha, request_id):
         return None
     if len(matches) != 1 or type(matches[0]) is not int or matches[0] < 1:
         return None
-    with db:
-        db.execute(
-            "UPDATE agent_runs SET run_id=? WHERE request_id=? AND run_id IS NULL",
-            (matches[0], request_id),
-        )
+    LegacyCIStore(db).record_run(request_id, matches[0])
     return matches[0]
 
 
@@ -293,11 +278,7 @@ def main():
         raise ValueError("Invalid agent grants")
     state = Path(os.environ["STATE_DIRECTORY"])
     with sqlite3.connect(state / "runs.sqlite3") as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS agent_runs ("
-            "repository TEXT NOT NULL, sha TEXT NOT NULL, branch TEXT NOT NULL, "
-            "request_id TEXT NOT NULL UNIQUE, run_id INTEGER, PRIMARY KEY (repository, sha))"
-        )
+        LegacyCIStore(db)
         with HTTPServer(("127.0.0.1", 8786), Handler) as server:
             server.db = db
             server.registry = Path(os.environ["FORGE_AGENT_REGISTRY"])
