@@ -6,7 +6,7 @@ import pytest
 
 from forge_audit.authorization import AuditRequest
 from forge_audit.dispatch import reserve
-from forge_core.persistence import ExecutionKey
+from forge_core.persistence import ExecutionKey, ExecutionTenant
 from forge_core.sqlite_store import SQLiteExecutionStore
 
 
@@ -20,12 +20,13 @@ def test_reservation() -> None:
         assert reserve(store, request) == (correlation, False)
         assert reserve(store, AuditRequest(1, 2, "a" * 40, "history"))[1]
         assert reserve(store, AuditRequest(3, 2, "a" * 40, "full"))[1]
-        assert store.receipt(correlation) is None
-        store.record_run(correlation, 123)
-        store.record_run(correlation, 123)
-        assert store.receipt(correlation) == 123
+        tenant = ExecutionTenant("audit", 1, 2)
+        assert store.receipt(tenant, correlation) is None
+        store.record_run(tenant, correlation, 123)
+        store.record_run(tenant, correlation, 123)
+        assert store.receipt(tenant, correlation) == 123
         with pytest.raises(ValueError):
-            store.record_run(correlation, 456)
+            store.record_run(tenant, correlation, 456)
 
 
 def test_distinct_base_revisions() -> None:
@@ -54,3 +55,23 @@ def test_capability_isolation() -> None:
         assert created
         assert first != second
         assert store.reserve(audit) == (first, False)
+
+
+def test_receipt_tenant_isolation() -> None:
+    """A correlation alone must not grant access to another tenant."""
+    with sqlite3.connect(":memory:") as db:
+        store = SQLiteExecutionStore(db)
+        correlation, _ = store.reserve(ExecutionKey("audit", 1, 2, "a" * 40, "full"))
+        owner = ExecutionTenant("audit", 1, 2)
+        for outsider in (
+            ExecutionTenant("ci", 1, 2),
+            ExecutionTenant("audit", 3, 2),
+            ExecutionTenant("audit", 1, 3),
+        ):
+            with pytest.raises(ValueError):
+                store.receipt(outsider, correlation)
+            with pytest.raises(ValueError):
+                store.record_run(outsider, correlation, 42)
+        assert store.receipt(owner, correlation) is None
+        store.record_run(owner, correlation, 42)
+        assert store.receipt(owner, correlation) == 42
