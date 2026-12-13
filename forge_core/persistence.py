@@ -16,6 +16,15 @@ class ExecutionKey:
     base_sha: str = ""
 
 
+@dataclass(frozen=True)
+class ExecutionTenant:
+    """Identify the authorized capability and repository boundary."""
+
+    capability: str
+    installation_id: int
+    repository_id: int
+
+
 class ExecutionStore(Protocol):
     """Persist reservations and confirmed external workflow receipts."""
 
@@ -23,10 +32,10 @@ class ExecutionStore(Protocol):
         """Return a correlation identifier and whether it was newly reserved."""
         ...
 
-    def record_run(self, correlation: str, run_id: int) -> None:
+    def record_run(self, tenant: ExecutionTenant, correlation: str, run_id: int) -> None:
         """Record an immutable external execution receipt."""
         ...
 
-    def receipt(self, correlation: str) -> int | None:
+    def receipt(self, tenant: ExecutionTenant, correlation: str) -> int | None:
         """Return a confirmed receipt or None for a pending reservation."""
         ...
