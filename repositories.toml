@@ -69,3 +69,13 @@ quality_extras = []
 release = { branch = "main", pins = "installer" }
 static = { root = "navigationforge", docs = "docstrings", size_exceptions = false }
 documentation = { doxygen_docstrings = true, interface_contracts = true, markdown_links = true, mermaid_legends = true, mermaid_legend_class = "forge-diagram-legend" }
+
+[repositories."libAVForge"]
+adapter = "python"
+enabled = true
+branches = ["main"]
+agent_dispatch = false
+static = { root = "src/avforge", docs = "interfaces", size_exceptions = false }
+documentation = { doxygen_docstrings = true, interface_contracts = true, markdown_links = true, mermaid_legends = true, mermaid_legend_class = "forge-diagram-legend" }
+quality_extras = ["dev"]
+native_validation = true
