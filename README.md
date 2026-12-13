@@ -62,6 +62,11 @@ checks depend on ignored files, external services, hardware, or mutable
 editable dependencies. Hosted CI, publication, and commands with forwarded
 arguments always run fresh.
 
+Run `forge-ci test --live-tests` or `forge-ci validate --live-tests` on an
+interactive terminal to see the current pytest test update in place. Failure
+details and the final summary still print normally. Redirected output and
+hosted CI keep the ordinary pytest output.
+
 Recognized CI environments default to read-only quality. Explicit local
 `forge-ci quality --push` uses the existing publication safeguards. Only run these commands on trusted checkouts; tests,
 builds and dependency installation execute repository-controlled code.

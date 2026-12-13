@@ -27,6 +27,7 @@ from forge_ci.aggregate import (
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.environment import is_termux, provision, ruff_executable
 from forge_ci.github_tools import main as github_main
+from forge_ci.live_output import display_test_output
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
     DEFAULT_LOG_RETENTION,
@@ -81,6 +82,11 @@ def main(
     )
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--static-only", action="store_true")
+    parser.add_argument(
+        "--live-tests",
+        action="store_true",
+        help="Show the current pytest test in place",
+    )
     parser.add_argument(
         "--no-cache-results",
         action="store_true",
@@ -1029,6 +1035,22 @@ def main(
                         log.write((message + "\n").encode())
                         results.append((name, "CACHED PASS", 0.0, 0))
                         continue
+            live_tests = (
+                args.live_tests
+                and not hosted
+                and sys.stdout.isatty()
+                and os.environ.get("TERM") != "dumb"
+                and cache_stage == "pytest"
+            )
+            if live_tests:
+                executable_command = [
+                    *executable_command[:3],
+                    "-p",
+                    "forge_ci.pytest_live",
+                    "-vv",
+                    "--color=no",
+                    *executable_command[3:],
+                ]
             heading = "+ " + " ".join(executable_command)
             print(heading, flush=True)
             log.write((heading + "\n").encode())
@@ -1066,11 +1088,14 @@ def main(
                     if deadline:
                         timer.start()
                     try:
-                        while chunk := os.read(process.stdout.fileno(), 65536):
-                            sys.stdout.buffer.write(chunk)
-                            sys.stdout.buffer.flush()
-                            log.write(chunk)
-                            log.flush()
+                        if live_tests:
+                            display_test_output(process.stdout, log)
+                        else:
+                            while chunk := os.read(process.stdout.fileno(), 65536):
+                                sys.stdout.buffer.write(chunk)
+                                sys.stdout.buffer.flush()
+                                log.write(chunk)
+                                log.flush()
                         result = process.wait()
                     finally:
                         timer.cancel()
