@@ -9,6 +9,7 @@ from forge_audit.authorization import AuditGrant, AuditRequest, authorize, check
 from forge_audit.git_scope import git_bytes
 from forge_audit.cli import scan_repository
 from forge_audit.policy import load_policy
+from forge_audit.private_reports import retain
 
 
 def run(
@@ -32,15 +33,25 @@ def run(
         ).strip() != request.base_sha.encode():
             return 2
         policy = load_policy(profile)
+        secrets_config = os.environ.get("AUDIT_GITLEAKS_CONFIG")
+        config = Path(secrets_config).resolve(strict=True) if secrets_config else None
+        if config is not None and config.is_relative_to(root):
+            return 2
         args = argparse.Namespace(
             history=request.scope == "history",
             changed=request.scope == "changed",
             base=request.base_sha,
             commit_metadata=request.scope == "history",
             format="json",
-            gitleaks_config=None,
+            gitleaks_config=config,
         )
-        status, _ = scan_repository(args, root, policy)
+        status, report = scan_repository(args, root, policy)
+        reports = os.environ.get("AUDIT_REPORT_ROOT")
+        if reports:
+            destination = Path(reports).resolve(strict=True)
+            if destination.is_relative_to(root):
+                return 2
+            retain(destination, request, os.environ.get("AUDIT_REQUEST_ID", ""), report)
     except (OSError, ValueError, subprocess.CalledProcessError):
         return 2
     return status
