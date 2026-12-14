@@ -17,7 +17,7 @@ from forge_audit.service import submit_audit
 from forge_audit.webhook import pull_request
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState
-from forge_audit.app_credentials import api
+from forge_audit.app_credentials import AppCredentials, api
 from forge_ci.push_reservations import matching_run, release_rejected, reserve
 from forge_ci.registry import valid_repository
 from forge_ci.trigger_policy import permits_push
@@ -61,12 +61,24 @@ def dispatch_audit(body, signature):
     if scopes is None:
         return 204
     grant = AuditGrant(request.installation_id, request.repository_id, frozenset(scopes))
+    app = AppCredentials(config["client_id"], credentials / "audit-app-key")
+    def call_api(path, unused_token, payload):
+        """Mint and revoke a central credential for each API operation."""
+        credential = app.mint_dispatch(
+            config["central_installation_id"], config["central_repository_id"]
+        )
+        try:
+            repository = api(
+                f"/repositories/{config['central_repository_id']}", credential, "GET"
+            )
+            if repository["full_name"].casefold() != central_repository.casefold():
+                raise ValueError("Central repository identity mismatch")
+            return api(path, credential, "POST" if payload is not None else "GET", payload)
+        finally:
+            app.revoke(credential)
+
     transport = GitHubAuditTransport(
-        central_repository, "main",
-        lambda: (credentials / "audit-dispatch-token").read_text().strip(),
-        lambda path, credential, payload: api(
-            path, credential, "POST" if payload is not None else "GET", payload
-        ),
+        central_repository, "main", lambda: "", call_api
     )
     result = submit_audit(
         SQLiteExecutionStore(db), request, grant,
