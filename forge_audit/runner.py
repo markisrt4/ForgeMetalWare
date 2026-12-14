@@ -52,7 +52,7 @@ def run(
             if destination.is_relative_to(root):
                 return 2
             retain(destination, request, os.environ.get("AUDIT_REQUEST_ID", ""), report)
-    except (OSError, ValueError, subprocess.CalledProcessError):
+    except (OSError, TypeError, ValueError, subprocess.CalledProcessError):
         return 2
     return status
 
