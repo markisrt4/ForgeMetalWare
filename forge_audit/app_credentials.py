@@ -95,6 +95,24 @@ class AppCredentials:
             raise
         return token
 
+    def mint_dispatch(self, installation_id: int, repository_id: int) -> str:
+        """Issue an Actions-write token restricted to the central repository."""
+        if installation_id <= 0 or repository_id <= 0:
+            raise ValueError("Invalid central repository identity")
+        result = api(
+            f"/app/installations/{installation_id}/access_tokens",
+            self.jwt(),
+            "POST",
+            {
+                "repository_ids": [repository_id],
+                "permissions": {"actions": "write"},
+            },
+        )
+        token = result["token"]
+        if not isinstance(token, str) or not token or any(c.isspace() for c in token):
+            raise ValueError("Invalid dispatch token")
+        return token
+
     def revoke(self, token: str) -> None:
         """Revoke the temporary installation token."""
         api("/installation/token", token, "DELETE")
