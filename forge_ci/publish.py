@@ -46,8 +46,6 @@ class Publication:
             snapshot(root)
         elif status(root):
             raise ValueError("fix --push requires a clean working tree")
-        if original[1] != git(root, "rev-parse", "@{upstream}").strip():
-            raise ValueError("Local branch must match its upstream")
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
         remote = os.fsdecode(
             git(root, "config", "--get", f"branch.{branch}.remote").strip()
@@ -57,6 +55,14 @@ class Publication:
         )
         if remote == "." or not target.startswith("refs/heads/"):
             raise ValueError("A remote branch upstream is required")
+        git(root, "fetch", "--", remote)
+        self.upstream = git(root, "rev-parse", "@{upstream}").strip()
+        if subprocess.run(
+            ["git", "merge-base", "--is-ancestor", os.fsdecode(self.upstream), "HEAD"],
+            cwd=root,
+            check=False,
+        ).returncode != 0:
+            raise ValueError("Local branch is behind or diverged from its upstream")
         self.original = original
         self.remote = remote
         self.target = target
@@ -79,11 +85,14 @@ class Publication:
             or snapshot(root) != corrected
         ):
             raise ValueError("Files or branch changed during validation")
-        if original[1] != git(root, "rev-parse", "@{upstream}").strip():
+        git(root, "fetch", "--", self.remote)
+        if self.upstream != git(root, "rev-parse", "@{upstream}").strip():
             raise ValueError("Upstream changed during validation")
         if not corrected[0]:
-            print("No corrections to publish.")
-            return 0
+            if original[1] == self.upstream:
+                print("No corrections to publish.")
+                return 0
+            return self.push()
         paths = [os.fsdecode(entry[3:]) for entry in corrected[0].split(b"\0") if entry]
         git(root, "--literal-pathspecs", "add", "--", *paths)
         if git(root, "diff", "--cached", "--binary", "HEAD", "--") != corrected[1]:
@@ -100,9 +109,13 @@ class Publication:
             raise ValueError("Unexpected changes after commit; refusing push")
         if git(root, "diff", "--binary", "HEAD^", "HEAD", "--") != corrected[1]:
             raise ValueError("Commit differs from validated corrections")
+        return self.push()
+
+    def push(self) -> int:
+        """Publish using normal fast-forward-only Git push semantics."""
         subprocess.run(
             ["git", "push", "--", self.remote, f"HEAD:{self.target}"],
-            cwd=root,
+            cwd=self.root,
             check=True,
         )
         return 0
