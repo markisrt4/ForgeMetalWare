@@ -11,7 +11,8 @@ MAX_PAYLOAD = 1024 * 1024
 
 
 def pull_request(
-    body: bytes, signature: str, secret: bytes, event: str
+    body: bytes, signature: str, secret: bytes, event: str,
+    *, human_sender_ids: frozenset[int] = frozenset(),
 ) -> AuditRequest | None:
     """Extract supported pull request events from authenticated payloads."""
     if not secret or len(body) > MAX_PAYLOAD:
@@ -26,6 +27,13 @@ def pull_request(
     try:
         payload = json.loads(body)
         if payload["action"] not in {"opened", "reopened", "synchronize"}:
+            return None
+        sender = payload["sender"]
+        if (
+            sender["type"] != "User"
+            or type(sender["id"]) is not int
+            or sender["id"] not in human_sender_ids
+        ):
             return None
         installation = payload["installation"]["id"]
         repository = payload["repository"]["id"]
