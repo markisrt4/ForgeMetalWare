@@ -11,6 +11,13 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from forge_audit.authorization import AuditGrant
+from forge_audit.github_transport import GitHubAuditTransport
+from forge_audit.service import submit_audit
+from forge_audit.webhook import pull_request
+from forge_core.sqlite_store import SQLiteExecutionStore
+from forge_core.submission import SubmissionState
+from forge_audit.app_credentials import api
 from forge_ci.push_reservations import matching_run, release_rejected, reserve
 from forge_ci.registry import valid_repository
 from forge_ci.trigger_policy import permits_push
@@ -35,6 +42,38 @@ db.execute(
     "PRIMARY KEY (repository, branch, sha))"
 )
 db.commit()
+
+
+def dispatch_audit(body, signature):
+    """Dispatch opt-in audits without altering existing push validation."""
+    if os.environ.get("FORGE_AUDIT_ENABLED") != "1":
+        return 204
+    config = json.loads((credentials / "audit-dispatch").read_text())
+    request = pull_request(
+        body, signature, secret, "pull_request",
+        human_sender_ids=frozenset(config["human_sender_ids"]),
+    )
+    if request is None:
+        return 204
+    scopes = config["grants"].get(str(request.installation_id), {}).get(
+        str(request.repository_id)
+    )
+    if scopes is None:
+        return 204
+    grant = AuditGrant(request.installation_id, request.repository_id, frozenset(scopes))
+    transport = GitHubAuditTransport(
+        central_repository, "main",
+        lambda: (credentials / "audit-dispatch-token").read_text().strip(),
+        lambda path, credential, payload: api(
+            path, credential, "POST" if payload is not None else "GET", payload
+        ),
+    )
+    result = submit_audit(
+        SQLiteExecutionStore(db), request, grant,
+        Path(os.environ["FORGE_AUDIT_PROFILES"]),
+        transport.dispatch, transport.find_runs,
+    )
+    return 204 if result.state == SubmissionState.CONFIRMED else 503
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,6 +102,8 @@ class Handler(BaseHTTPRequestHandler):
             event = self.headers.get("X-GitHub-Event")
             if event == "ping":
                 return self.reply(204)
+            if event == "pull_request":
+                return self.reply(dispatch_audit(body, expected))
             if event != "push":
                 return self.reply(204)
             data = json.loads(body)
