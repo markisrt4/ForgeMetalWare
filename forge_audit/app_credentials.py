@@ -83,6 +83,16 @@ class AppCredentials:
         token = result["token"]
         if not isinstance(token, str) or not token or any(c.isspace() for c in token):
             raise ValueError("Invalid installation token")
+        try:
+            repository = api(f"/repositories/{access.grant.repository_id}", token, "GET")
+            if (
+                repository["id"] != access.grant.repository_id
+                or repository["full_name"].casefold() != access.repository.casefold()
+            ):
+                raise ValueError("Repository identity mismatch")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.revoke(token)
+            raise
         return token
 
     def revoke(self, token: str) -> None:
