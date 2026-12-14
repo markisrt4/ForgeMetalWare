@@ -38,7 +38,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         policy = load_policy(args.policy)
-    except (OSError, ValueError):
+    except (OSError, TypeError, ValueError):
         parser.error("Unable to load trusted audit policy")
     if args.all_repositories is not None:
         if policy.exceptions:
@@ -47,7 +47,7 @@ def main() -> int:
             parser.error("--checkout-root is required for registry scanning")
         try:
             roots = repository_paths(args.all_repositories, args.checkout_root)
-        except (OSError, ValueError):
+        except (OSError, TypeError, ValueError):
             parser.error("Unable to load trusted repository registry")
         if args.profile_dir is not None and any(
             args.profile_dir.resolve().is_relative_to(root.resolve()) for root in roots
@@ -58,7 +58,7 @@ def main() -> int:
         for root in roots:
             try:
                 selected = repository_policy(args.profile_dir, root) if args.profile_dir else policy
-            except (OSError, ValueError):
+            except (OSError, TypeError, ValueError):
                 status, report = 2, render_report([], 1, None, args.format)
             else:
                 status, report = scan_repository(args, root, selected)
@@ -69,7 +69,7 @@ def main() -> int:
     if args.profile_dir is not None:
         try:
             policy = repository_policy(args.profile_dir, root)
-        except (OSError, ValueError):
+        except (OSError, TypeError, ValueError):
             parser.error("Unable to load trusted repository profile")
     status, report = scan_repository(args, root, policy)
     print(report)
