@@ -40,20 +40,20 @@ def load_policy(path: Path | None) -> Policy:
         data = tomllib.load(stream)
     section = data.get("privacy", {})
     if not isinstance(section, dict):
-        raise ValueError("Invalid privacy policy")
+        raise TypeError("Invalid privacy policy")
     threshold = section.get("fail_on", "high")
     disabled = section.get("disabled_detectors", [])
     if not isinstance(threshold, str) or not isinstance(disabled, list):
-        raise ValueError("Invalid privacy policy")
+        raise TypeError("Invalid privacy policy")
     if not all(isinstance(item, str) for item in disabled):
         raise ValueError("Invalid detector list")
     exceptions = section.get("exceptions", [])
     if not isinstance(exceptions, list):
-        raise ValueError("Invalid audit exceptions")
+        raise TypeError("Invalid audit exceptions")
     rules: list[tuple[str, str, int, str]] = []
     for rule in exceptions:
         if not isinstance(rule, dict):
-            raise ValueError("Invalid audit exception")
+            raise TypeError("Invalid audit exception")
         detector = rule.get("detector")
         source = rule.get("path")
         line = rule.get("line")
