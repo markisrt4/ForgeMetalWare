@@ -1,5 +1,6 @@
 """Prepare GitHub checkouts without executing repository-controlled code."""
 
+import base64
 import os
 import re
 import subprocess
@@ -49,9 +50,13 @@ def checkout_repository(
     token = mint(access)
     try:
         env.update({
-            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_1": "http.followRedirects",
+            "GIT_CONFIG_VALUE_1": "false",
             "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-            "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {token}",
+            "GIT_CONFIG_VALUE_0": "Authorization: Basic " + base64.b64encode(
+                f"x-access-token:{token}".encode()
+            ).decode(),
         })
         git("init", str(root))
         git("-C", str(root), "remote", "add", "origin",
@@ -64,7 +69,8 @@ def checkout_repository(
             git("-C", str(root), "fetch", "--no-recurse-submodules", "origin",
                 request.base_sha)
     finally:
-        for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+        for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
+                    "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"):
             env.pop(key, None)
         revoke(token)
     git("-C", str(root), "checkout", "--detach", request.sha)
