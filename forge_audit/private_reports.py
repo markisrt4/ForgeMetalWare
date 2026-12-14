@@ -1,0 +1,56 @@
+"""Store audit findings outside public workflow artifacts."""
+
+import os
+import re
+import stat
+import time
+from pathlib import Path
+
+from forge_audit.authorization import AuditRequest
+
+
+def retain(root: Path, request: AuditRequest, correlation: str, report: str) -> None:
+    """Write a private report without replacing an existing receipt."""
+    if not re.fullmatch(r"[0-9a-f-]{36}", correlation):
+        raise ValueError("Invalid correlation")
+    if request.installation_id <= 0 or request.repository_id <= 0:
+        raise ValueError("Invalid tenant")
+    directory = root
+    for component in ("", str(request.installation_id), str(request.repository_id)):
+        directory = directory / component
+        directory.mkdir(mode=0o700, exist_ok=True)
+        info = directory.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+        ):
+            raise ValueError("Unsafe report directory")
+    path = directory / f"{correlation}.json"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(report)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def expire(directory: Path, days: int) -> int:
+    """Remove expired regular report files from a trusted tenant directory."""
+    if days < 1:
+        raise ValueError("Retention must be positive")
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Unsafe report directory")
+    cutoff = time.time() - days * 86400
+    removed = 0
+    for path in directory.iterdir():
+        info = path.lstat()
+        if (
+            re.fullmatch(r"[0-9a-f-]{36}\.json", path.name)
+            and stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.getuid()
+            and info.st_mtime < cutoff
+        ):
+            path.unlink()
+            removed += 1
+    return removed
