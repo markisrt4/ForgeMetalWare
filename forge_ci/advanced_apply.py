@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic
-from forge_ci.advanced_fix import apply_edits, return_none_edit, try_return_edit
+from forge_ci.advanced_fix import Edit, apply_edits, return_none_edit, try_return_edit
 
 
 def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
@@ -37,7 +37,13 @@ def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
         }
         if not edits:
             continue
-        corrected = apply_edits(source, list(edits)).encode("utf-8")
+        selected: list[Edit] = []
+        boundary = -1
+        for edit in sorted(edits, key=lambda item: (item.start, -item.end)):
+            if edit.start >= boundary:
+                selected.append(edit)
+                boundary = edit.end
+        corrected = apply_edits(source, selected).encode("utf-8")
         mode = path.stat().st_mode
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
@@ -50,5 +56,5 @@ def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
                 os.replace(temporary, path)
             finally:
                 temporary.unlink(missing_ok=True)
-        changed += len(edits)
+        changed += len(selected)
     return changed
