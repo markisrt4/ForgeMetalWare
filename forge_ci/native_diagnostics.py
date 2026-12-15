@@ -54,7 +54,9 @@ def run_logged(
                 chunk = reader.read(65536)
                 if chunk:
                     if renderer is None:
-                        print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
+                        print(
+                            chunk.decode("utf-8", errors="replace"), end="", flush=True
+                        )
                     else:
                         renderer.output(chunk)
                 elif finished.wait(0.05):
