@@ -37,7 +37,7 @@ from forge_ci.policy import (
     TOOL_VERSIONS,
     missing_stages,
 )
-from forge_ci.publish import Publication
+from forge_ci.publish import Publication, identity, record_corrections, resumable, status as git_status
 from forge_ci.python_adapter import commands
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.synchronize import synchronize
@@ -49,6 +49,7 @@ def main(
     *,
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
+    _correction_scope: bool = False,
 ) -> int:
     """Execute a configured repository's quality gates."""
     arguments = sys.argv[1:]
@@ -183,7 +184,7 @@ def main(
     ):
         parser.error("Ruff and mypy forwarding accepts paths only")
     root = args.repo.resolve()
-    if args.sync:
+    if args.sync and not _correction_scope:
         if args.action not in {"validate", "fix"}:
             parser.error("--sync requires validate or quality")
         try:
@@ -218,6 +219,28 @@ def main(
         args.action != "fix" or forwarded or args.extra or args.static_only
     ):
         parser.error("--push requires fix without extra or forwarded arguments")
+
+    correction_only = (
+        args.action == "fix"
+        and not args.push
+        and _publication is None
+        and "quality" not in arguments[:separator]
+    )
+    if correction_only and not _correction_scope and _config is None:
+        original = None
+        try:
+            if not git_status(root) or resumable(root):
+                original = identity(root)
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            pass
+        result = main(_correction_scope=True)
+        if original is not None:
+            try:
+                if identity(root) == original:
+                    record_corrections(root)
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                print(f"Correction receipt unavailable: {exc}", file=sys.stderr)
+        return result
 
     if args.action == "sync-tools":
         if args.extra:
@@ -882,11 +905,7 @@ def main(
             ):
                 plan = corrections + plan
             else:
-                plan = (
-                    [[sys.executable, "-I", "-m", "forge_ci.dependencies"]]
-                    if strict
-                    else []
-                ) + corrections
+                plan = corrections
     else:
         plan = (
             docs
@@ -955,7 +974,7 @@ def main(
             "NUMEXPR_NUM_THREADS",
         ):
             environment.setdefault(variable, "1")
-    if strict and args.action in {"validate", "fix"}:
+    if strict and args.action in {"validate", "fix"} and not correction_only:
         plan.insert(0, verify_command)
         dependency = [sys.executable, "-I", "-m", "forge_ci.dependencies"]
         plan.remove(dependency)
@@ -980,7 +999,7 @@ def main(
             [sys.executable, "-I", "-m", "forge_ci.dependencies"],
             [sys.executable, "-I", "-m", "forge_ci.environment_health"],
         ]
-    if args.action in {"validate", "fix", "check", "types", "test", "build", "doctor"}:
+    if not correction_only and args.action in {"validate", "fix", "check", "types", "test", "build", "doctor"}:
         plan.insert(0, [*revision_command, "check"])
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append(
