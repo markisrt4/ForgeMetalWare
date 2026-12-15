@@ -28,7 +28,10 @@ class GuiConfig:
     def parse(cls, value: object) -> GuiConfig:
         """Validate a repository GUI configuration."""
         if not isinstance(value, dict) or value.keys() - {
-            "backend", "width", "height", "depth"
+            "backend",
+            "width",
+            "height",
+            "depth",
         }:
             raise ValueError("Invalid testing.gui configuration")
         backend = value.get("backend", "xvfb")
@@ -60,8 +63,14 @@ def display_environment(
         yield environment.copy()
         return
     env = environment.copy()
-    for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY",
-                "XDG_RUNTIME_DIR", "MIR_SOCKET"):
+    for key in (
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "WAYLAND_SOCKET",
+        "XAUTHORITY",
+        "XDG_RUNTIME_DIR",
+        "MIR_SOCKET",
+    ):
         env.pop(key, None)
     env.update(QT_QPA_PLATFORM="xcb", GDK_BACKEND="x11", SDL_VIDEODRIVER="x11")
     if config.backend == "none":
@@ -69,21 +78,32 @@ def display_environment(
         return
     if not (sys.platform.startswith("linux") or android):
         raise OSError("Xvfb isolation requires Linux or Termux")
-    binaries = {name: shutil.which(name, path=env.get("PATH"))
-                for name in ("Xvfb", "xauth", "xdpyinfo")}
+    binaries = {
+        name: shutil.which(name, path=env.get("PATH"))
+        for name in ("Xvfb", "xauth", "xdpyinfo")
+    }
     if not all(binaries.values()):
-        hint = ("pkg install x11-repo; pkg search xvfb" if android else
-                "sudo apt install xvfb xauth x11-utils")
+        hint = (
+            "pkg install x11-repo; pkg search xvfb"
+            if android
+            else "sudo apt install xvfb xauth x11-utils"
+        )
         raise OSError(f"GUI isolation requires Xvfb, xauth and xdpyinfo. {hint}")
     with tempfile.TemporaryDirectory(prefix="forge-gui-") as directory:
         authority = Path(directory) / "Xauthority"
         authority.touch(mode=0o600)
         # X server owns display allocation; wildcard authority is private to this run.
         cookie = secrets.token_hex(16)
-        record = f"ffff 0000 0000 0012 4d49542d4d414749432d434f4f4b49452d31 0010 {cookie}\n"
+        record = (
+            f"ffff 0000 0000 0012 4d49542d4d414749432d434f4f4b49452d31 0010 {cookie}\n"
+        )
         subprocess.run(
             ["xauth", "-f", str(authority), "nmerge", "-"],
-            input=record.encode(), env=env, check=True, capture_output=True, timeout=10,
+            input=record.encode(),
+            env=env,
+            check=True,
+            capture_output=True,
+            timeout=10,
         )
         env["XAUTHORITY"] = str(authority)
         read_fd, write_fd = os.pipe()
@@ -92,11 +112,23 @@ def display_environment(
             with tempfile.TemporaryFile() as diagnostics:
                 try:
                     server = subprocess.Popen(
-                        ["Xvfb", "-displayfd", str(write_fd), "-screen", "0",
-                         f"{config.width}x{config.height}x{config.depth}",
-                         "-nolisten", "tcp", "-auth", str(authority)],
-                        env=env, pass_fds=(write_fd,), stdout=diagnostics,
-                        stderr=diagnostics, start_new_session=True,
+                        [
+                            "Xvfb",
+                            "-displayfd",
+                            str(write_fd),
+                            "-screen",
+                            "0",
+                            f"{config.width}x{config.height}x{config.depth}",
+                            "-nolisten",
+                            "tcp",
+                            "-auth",
+                            str(authority),
+                        ],
+                        env=env,
+                        pass_fds=(write_fd,),
+                        stdout=diagnostics,
+                        stderr=diagnostics,
+                        start_new_session=True,
                     )
                 finally:
                     os.close(write_fd)
@@ -114,7 +146,10 @@ def display_environment(
                             raise OSError("Invalid Xvfb display allocation")
                         env["DISPLAY"] = ":" + number.decode()
                         probe = subprocess.run(
-                            ["xdpyinfo"], env=env, capture_output=True, timeout=3,
+                            ["xdpyinfo"],
+                            env=env,
+                            capture_output=True,
+                            timeout=3,
                             check=False,
                         )
                         if probe.returncode == 0:
@@ -122,7 +157,10 @@ def display_environment(
                             return
                     time.sleep(0.05)
                 diagnostics.seek(0)
-                raise OSError("Xvfb startup failed: " + diagnostics.read().decode(errors="replace"))
+                raise OSError(
+                    "Xvfb startup failed: "
+                    + diagnostics.read().decode(errors="replace")
+                )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise OSError(f"GUI display setup failed: {exc}") from exc
         finally:

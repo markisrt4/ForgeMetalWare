@@ -25,8 +25,8 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
-from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.github_tools import main as github_main
+from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
     DEFAULT_LOG_RETENTION,
@@ -943,13 +943,17 @@ def main(
                 else 0
             )
             try:
-                test_gui = gui if command[:3] == [sys.executable, "-m", "pytest"] else None
+                test_gui = (
+                    gui if command[:3] == [sys.executable, "-m", "pytest"] else None
+                )
                 if test_gui is not None:
                     message = test_gui.description()
                     print(message, flush=True)
                     log.write((message + "\n").encode())
                     log.flush()
-                with display_environment(test_gui, environment, android=android) as test_environment:
+                with display_environment(
+                    test_gui, environment, android=android
+                ) as test_environment:
                     with subprocess.Popen(
                         executable_command,
                         cwd=root,
@@ -999,7 +1003,9 @@ def main(
                             if deadline:
                                 timer.join()
                         elapsed = time.monotonic() - started
-                        outcome = f"signal {-result}" if result < 0 else f"exit {result}"
+                        outcome = (
+                            f"signal {-result}" if result < 0 else f"exit {result}"
+                        )
                         message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
                         print(message, flush=True)
                         log.write((message + "\n").encode())
@@ -1014,7 +1020,9 @@ def main(
                         )
                         if failed:
                             status = 1
-                            blocked = args.fail_fast or prerequisite(command, args.action)
+                            blocked = args.fail_fast or prerequisite(
+                                command, args.action
+                            )
             except OSError as exc:
                 message = str(exc)
                 print(message, file=sys.stderr)
