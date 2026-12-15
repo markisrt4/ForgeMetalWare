@@ -10,6 +10,7 @@ from typing import Any
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_preflight import probe
 
 
 def build_directory(root: Path, settings: dict[str, Any]) -> Path:
@@ -115,6 +116,10 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             if executable is None:
                 raise ValueError(f"{name} is required")
             configure.append(f"-DCMAKE_{language}_COMPILER={executable}")
+            if language == "C" and sanitizer != "none":
+                status = probe(root, executable, sanitizer, environment)
+                if status:
+                    return status
     result = run_logged(
         subprocess.run, configure, cwd=root, env=environment, check=False
     )
