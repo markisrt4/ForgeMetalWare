@@ -25,6 +25,7 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
+from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.github_tools import main as github_main
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
@@ -526,8 +527,10 @@ def main(
             "timeout",
             "verbose",
             "discovery",
+            "gui",
         }:
             parser.error("Invalid testing configuration")
+        gui = GuiConfig.parse(testing["gui"]) if "gui" in testing else None
         discovery = testing.get("discovery", "default")
         if discovery not in ("default", "colocated"):
             parser.error("Invalid test discovery mode")
@@ -940,64 +943,78 @@ def main(
                 else 0
             )
             try:
-                with subprocess.Popen(
-                    executable_command,
-                    cwd=root,
-                    env=environment,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=bool(deadline) and os.name == "posix",
-                ) as process:
-                    assert process.stdout is not None
-                    expired = threading.Event()
-
-                    def terminate_test(
-                        child: subprocess.Popen[bytes], timed_out: threading.Event
-                    ) -> None:
-                        try:
-                            if os.name == "posix":
-                                os.killpg(child.pid, signal.SIGKILL)
-                            elif child.poll() is None:
-                                child.kill()
-                            else:
-                                return
-                            timed_out.set()
-                        except ProcessLookupError:
-                            pass
-
-                    timer = threading.Timer(
-                        deadline, terminate_test, args=(process, expired)
-                    )
-                    if deadline:
-                        timer.start()
-                    try:
-                        while chunk := os.read(process.stdout.fileno(), 65536):
-                            sys.stdout.buffer.write(chunk)
-                            sys.stdout.buffer.flush()
-                            log.write(chunk)
-                            log.flush()
-                        result = process.wait()
-                    finally:
-                        timer.cancel()
-                        if deadline:
-                            timer.join()
-                    elapsed = time.monotonic() - started
-                    outcome = f"signal {-result}" if result < 0 else f"exit {result}"
-                    message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
+                test_gui = gui if command[:3] == [sys.executable, "-m", "pytest"] else None
+                if test_gui is not None:
+                    message = test_gui.description()
                     print(message, flush=True)
                     log.write((message + "\n").encode())
                     log.flush()
-                    if expired.is_set():
-                        message = f"Pytest exceeded {deadline} seconds\n"
-                        print(message, end="", file=sys.stderr)
-                        log.write(message.encode())
-                    failed = bool(result or expired.is_set())
-                    results.append(
-                        (name, "FAIL" if failed else "PASS", elapsed, result)
-                    )
-                    if failed:
-                        status = 1
-                        blocked = args.fail_fast or prerequisite(command, args.action)
+                with display_environment(test_gui, environment, android=android) as test_environment:
+                    with subprocess.Popen(
+                        executable_command,
+                        cwd=root,
+                        env=test_environment,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=bool(deadline) and os.name == "posix",
+                    ) as process:
+                        assert process.stdout is not None
+                        expired = threading.Event()
+
+                        def terminate_test(
+                            child: subprocess.Popen[bytes], timed_out: threading.Event
+                        ) -> None:
+                            try:
+                                if os.name == "posix":
+                                    os.killpg(child.pid, signal.SIGKILL)
+                                elif child.poll() is None:
+                                    child.kill()
+                                else:
+                                    return
+                                timed_out.set()
+                            except ProcessLookupError:
+                                pass
+
+                        timer = threading.Timer(
+                            deadline, terminate_test, args=(process, expired)
+                        )
+                        if deadline:
+                            timer.start()
+                        try:
+                            while chunk := os.read(process.stdout.fileno(), 65536):
+                                sys.stdout.buffer.write(chunk)
+                                sys.stdout.buffer.flush()
+                                log.write(chunk)
+                                log.flush()
+                            result = process.wait()
+                        except BaseException:
+                            if process.poll() is None:
+                                if deadline and os.name == "posix":
+                                    os.killpg(process.pid, signal.SIGKILL)
+                                else:
+                                    process.kill()
+                            raise
+                        finally:
+                            timer.cancel()
+                            if deadline:
+                                timer.join()
+                        elapsed = time.monotonic() - started
+                        outcome = f"signal {-result}" if result < 0 else f"exit {result}"
+                        message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
+                        print(message, flush=True)
+                        log.write((message + "\n").encode())
+                        log.flush()
+                        if expired.is_set():
+                            message = f"Pytest exceeded {deadline} seconds\n"
+                            print(message, end="", file=sys.stderr)
+                            log.write(message.encode())
+                        failed = bool(result or expired.is_set())
+                        results.append(
+                            (name, "FAIL" if failed else "PASS", elapsed, result)
+                        )
+                        if failed:
+                            status = 1
+                            blocked = args.fail_fast or prerequisite(command, args.action)
             except OSError as exc:
                 message = str(exc)
                 print(message, file=sys.stderr)
