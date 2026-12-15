@@ -20,15 +20,15 @@ class Policy:
 
     def __post_init__(self) -> None:
         """Reject invalid severity thresholds."""
-        if "private_key" in self.disabled_detectors:
-            raise ValueError("Private key detection is mandatory")
+        if {"private_key", "credential"}.intersection(self.disabled_detectors):
+            raise ValueError("Key and credential detection is mandatory")
         if self.fail_on not in SEVERITIES:
             raise ValueError("Invalid audit severity threshold")
 
     def allows(self, detector: str, path: str, line: int, fingerprint: str) -> bool:
         """Match an exact detector, repository-relative path and line."""
         return (
-            detector != "private_key"
+            detector not in {"private_key", "credential"}
             and (detector, path, line, fingerprint) in self.exceptions
         )
 
@@ -67,7 +67,7 @@ def load_policy(path: Path | None) -> Policy:
         if (
             not isinstance(detector, str)
             or not detector
-            or detector == "private_key"
+            or detector in {"private_key", "credential"}
             or not isinstance(source, str)
             or not source
             or source.startswith("/")

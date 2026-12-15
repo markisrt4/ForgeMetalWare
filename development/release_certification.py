@@ -278,9 +278,50 @@ def certify(
     return False, f"{repo}@{sha}: validation outcome {outcome} ({source} {reference})"
 
 
+def certify_ordered(
+    context: Certification,
+    targets: list[tuple[str, str]],
+    dependencies: dict[str, set[str]],
+    history: list[dict[str, Any]],
+) -> list[tuple[bool, str]]:
+    """Run independent consumers concurrently and block descendants of failed gates."""
+    pending = dict(targets)
+    if len(pending) != len(targets) or any(
+        deps - pending.keys() for deps in dependencies.values()
+    ):
+        raise ValueError("Invalid certification graph")
+    outcomes: dict[str, tuple[bool, str]] = {}
+    with ThreadPoolExecutor(max_workers=12) as workers:
+        while pending:
+            ready = [
+                name
+                for name in pending
+                if dependencies.get(name, set()) <= outcomes.keys()
+            ]
+            if not ready:
+                raise ValueError("Cyclic certification graph")
+            jobs = {}
+            for name in ready:
+                branch = pending.pop(name)
+                failed = sorted(
+                    dep for dep in dependencies.get(name, set()) if not outcomes[dep][0]
+                )
+                if failed:
+                    outcomes[name] = (False, f"{name}: blocked by {', '.join(failed)}")
+                else:
+                    jobs[name] = workers.submit(certify, context, name, branch, history)
+            for name, job in jobs.items():
+                outcomes[name] = job.result()
+    return [outcomes[name] for name, _ in targets]
+
+
 def main() -> int:
     """Write certification results in registry order."""
-    targets = [line.split("\t")[:2] for line in sys.stdin.read().splitlines()]
+    rows = [line.split("\t") for line in sys.stdin.read().splitlines()]
+    targets = [(row[0], row[1]) for row in rows]
+    dependencies = {
+        row[0]: set(row[3].split(",")) for row in rows if len(row) > 3 and row[3]
+    }
     supplied_run = os.environ.get("FORGE_CI_CERTIFICATION_RUN_ID")
     correlation = supplied_run or os.environ["GITHUB_RUN_ID"]
     central = os.environ["GH_REPO"]
@@ -318,12 +359,7 @@ def main() -> int:
             for repo, _ in targets
         ]
     else:
-        with ThreadPoolExecutor(max_workers=min(len(targets), 12)) as workers:
-            submitted = [
-                workers.submit(certify, context, repo, branch, history)
-                for repo, branch in targets
-            ]
-            results = [future.result() for future in submitted]
+        results = certify_ordered(context, targets, dependencies, history)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
     with open(summary_path, "a", encoding="utf-8") as summary:
         print("### Consumer certification", file=summary)

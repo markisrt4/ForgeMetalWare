@@ -4,7 +4,7 @@ Use `forge-ci quality --check --quiet` to suppress dashboard and summary
 stdout. Errors on stderr remain visible. Use `forge-clipboard --json` for
 branch-local execution and issue timelines, or `--history` for retained reports.
 Raw historical reports remain snapshots even after resolution. The issues
-array deduplicates trimmed lines per adapter, invocation, configuration and
+array groups multiline diagnostics and deduplicates them per adapter, invocation, configuration and
 stage. Only a passing rerun of that gate closes an issue. Changing arguments
 can leave older issues open. Clear all three views with `forge-clipboard --clear`.
 Keep exports private. Termux native transfers above 240000 bytes are refused.
@@ -16,3 +16,11 @@ to test runtime startup. Set CMAKE_SYSTEM_NAME in cross toolchains so CMake
 detects cross compilation and skips execution. Link diagnostics are in
 CMakeFiles. For missing Clang UBSan archives on Ubuntu install the matching
 libclang-rt package, for example libclang-rt-18-dev for LLVM 18.
+
+Ruff source excerpts and hints stay with their rule. Mypy and compiler notes
+stay with the primary error. Pytest uses failure summary identities when
+available. Unrecognized output is retained as a bounded block. Older line
+records remain until a matching passing run or expiry. Use
+`forge-clipboard --active --summary` to inspect open issues. Passing runs
+do not overwrite the system clipboard. Archived snapshots remain available
+through --last, --history and --json.

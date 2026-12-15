@@ -1063,7 +1063,7 @@ def main(
                 retained = DiagnosticStore(root)
                 retained.append(message)
                 if diagnostics.get("clipboard_on_failure", True):
-                    copy(retained.render())
+                    copy(retained.active() or message)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
@@ -1261,7 +1261,7 @@ def main(
             try:
                 store = DiagnosticStore(root)
                 store.append(summary)
-                summary = store.render()
+                summary = store.active() or summary
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:

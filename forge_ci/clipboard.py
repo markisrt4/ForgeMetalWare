@@ -418,6 +418,11 @@ def main() -> int:
     parser.add_argument(
         "--json", action="store_true", help="Print retained reports as JSON"
     )
+    parser.add_argument(
+        "--active",
+        action="store_true",
+        help="Select open diagnostics even when stdin is redirected",
+    )
     args = parser.parse_args()
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
@@ -457,6 +462,7 @@ def main() -> int:
             return 1
     if (
         args.last
+        or args.active
         or args.status
         or args.history
         or args.json
@@ -465,7 +471,17 @@ def main() -> int:
     ):
         if (
             args.filename is not None
-            or sum((args.last, args.status, args.clear, args.history, args.json)) > 1
+            or sum(
+                (
+                    args.active,
+                    args.last,
+                    args.status,
+                    args.clear,
+                    args.history,
+                    args.json,
+                )
+            )
+            > 1
         ):
             parser.error("Choose one diagnostic session operation")
         try:
@@ -499,12 +515,12 @@ def main() -> int:
                         ]
                         print(f"Report {index}: " + " | ".join(header))
                 return 0
-            data = store.render(last=args.last)
+            data = store.render(last=True) if args.last else store.active()
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
             print(f"Diagnostic session unavailable: {exc}", file=sys.stderr)
             return 1
         if not data:
-            print("No retained diagnostics.")
+            print("No retained diagnostics." if args.last else "No active diagnostics.")
             return 0
         if args.summary:
             sys.stdout.buffer.write(data)

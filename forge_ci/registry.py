@@ -2,6 +2,7 @@
 
 import re
 import tomllib
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 
@@ -84,6 +85,31 @@ def valid_repository(repository: str) -> bool:
     )
 
 
+def order(names: list[str], edges: dict[str, list[str]]) -> list[str]:
+    """Require a closed, acyclic release graph rooted at the engine."""
+    if set(edges) - set(names) or "forge-ci" in names:
+        raise ValueError("Unknown release consumer")
+    graph: TopologicalSorter[str] = TopologicalSorter()
+    graph.add("forge-ci")
+    for name in sorted(names):
+        deps = edges.get(name, [])
+        if not isinstance(deps, list) or not all(
+            isinstance(dep, str) and dep in names for dep in deps
+        ):
+            raise ValueError("Unknown dependency")
+        graph.add(name, "forge-ci", *sorted(deps))
+    return list(graph.static_order())
+
+
+def release_dependencies(path: Path) -> dict[str, list[str]]:
+    """Read version-controlled consumer prerequisites shared by all release paths."""
+    with path.open("rb") as stream:
+        edges = tomllib.load(stream).get("release_dependencies", {})
+    if not isinstance(edges, dict):
+        raise TypeError("Invalid release dependencies")
+    return {key: value for key, value in edges.items()}
+
+
 def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
     """Return explicitly enrolled release targets and their pin layouts."""
     targets = []
@@ -111,7 +137,8 @@ def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
         ):
             raise ValueError("Invalid release enrollment")
         targets.append((repository, branch, pins))
-    return targets
+    names = order([item[0] for item in targets], release_dependencies(path))
+    return sorted(targets, key=lambda item: names.index(item[0]))
 
 
 def static_profile(path: Path, repository: str) -> tuple[str, str, str]:
@@ -215,6 +242,7 @@ if __name__ == "__main__":
     parser.add_argument("--static", metavar="REPOSITORY")
     parser.add_argument("--quality-extras", metavar="REPOSITORY")
     parser.add_argument("--quality-setup", metavar="REPOSITORY")
+    parser.add_argument("--with-dependencies", action="store_true")
     args = parser.parse_args()
     if args.quality_setup is not None:
         print(quality_setup(args.registry, args.quality_setup))
@@ -225,5 +253,9 @@ if __name__ == "__main__":
     else:
         if args.owner is None:
             parser.error("release target listing requires an owner")
+        dependencies = release_dependencies(args.registry)
         for target in release_targets(args.registry, args.owner):
-            print("\t".join(target))
+            fields = list(target)
+            if args.with_dependencies:
+                fields.append(",".join(dependencies.get(target[0], [])))
+            print("\t".join(fields))

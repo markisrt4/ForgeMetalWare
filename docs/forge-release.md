@@ -7,7 +7,7 @@ is offline and accepts a future stable version. For example,
 forge-release plan 0.11.0 --repository OWNER/forge-ci
 ```
 
-For additional ordering constraints supply a TOML file with `--graph`.
+To preview alternate prerequisites supply a TOML file with `--graph` to plan.
 The optional table describes dependencies between enrolled consumers.
 
 ```toml
@@ -15,9 +15,14 @@ The optional table describes dependencies between enrolled consumers.
 OpenRoadCode = ["libNavigationForge"]
 ```
 
-The engine precedes consumers. The order is advisory for planning.
-The existing package workflow owns distribution, pin updates and consumer
-certification. Its own registry order remains in effect.
+Commit actual prerequisites in the [release_dependencies] table of
+repositories.toml. Verification and publication reject external graph overrides.
+The engine precedes consumers. Both packaging and resume use the same
+topological order for pin edits. Unknown names and cycles stop the registry
+reader. Certification runs independent providers concurrently, then starts
+OpenRoadCode only if all five providers passed. A blocked dependent fails
+certification. Distribution and pin edits precede consumer certification,
+so a failure requires review and resume, without rolling back published assets.
 
 For verification use a clean main checkout, authenticated gh, and the
 private candidate directory from a successful nonpublishing package run.

@@ -112,6 +112,26 @@ class DiagnosticStore:
             self.reports(last=last)
         )
 
+    def active(self) -> bytes:
+        """Render only unresolved issues without altering historical snapshots."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT adapter,scope,stage,body FROM issues WHERE branch=? AND resolved IS NULL AND created>=? ORDER BY created DESC,rowid",
+                (self.branch, time.time() - 2592000),
+            ).fetchall()
+        if not rows:
+            return b""
+        lines = [f"Active diagnostics | {self.path.parent.parent.name} | {self.branch}"]
+        seen = set()
+        for adapter, scope, stage, body in rows:
+            group = "Ruff" if stage.startswith("Ruff ") else stage
+            key = (adapter, scope, group, body)
+            if key in seen:
+                continue
+            seen.add(key)
+            lines.append(f"[{adapter} / {stage} / {scope[:8]}]\n{body}")
+        return ("\n\n".join(lines) + "\n").encode()
+
     def clear(self) -> None:
         """Clear only the current branch's diagnostic reports."""
         with self.connect() as connection:

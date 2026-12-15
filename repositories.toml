@@ -69,3 +69,7 @@ quality_extras = []
 release = { branch = "main", pins = "installer" }
 static = { root = "navigationforge", docs = "docstrings", size_exceptions = false }
 documentation = { doxygen_docstrings = true, interface_contracts = true, markdown_links = true, mermaid_legends = true, mermaid_legend_class = "forge-diagram-legend" }
+
+# Certify the application after its enrolled library providers.
+[release_dependencies]
+OpenRoadCode = ["libMusicForge", "libNavigationForge", "libNetworkForge", "libSDRForge", "libWeatherForge"]

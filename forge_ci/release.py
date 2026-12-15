@@ -10,12 +10,16 @@ import subprocess
 import sys
 import tomllib
 from contextlib import closing
-from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
 
 from forge_ci.onboarding_release import verify_checksums
-from forge_ci.registry import release_targets, valid_repository
+from forge_ci.registry import (
+    order,
+    release_dependencies,
+    release_targets,
+    valid_repository,
+)
 from forge_ci.release_pins import verify_pins
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
@@ -27,22 +31,6 @@ def version_tuple(value: str) -> tuple[int, ...]:
     if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
         raise ValueError("Expected a stable major.minor.patch version")
     return tuple(map(int, value.split(".")))
-
-
-def order(names: list[str], edges: dict[str, list[str]]) -> list[str]:
-    """Require a closed, acyclic release graph rooted at the engine."""
-    if set(edges) - set(names) or "forge-ci" in names:
-        raise ValueError("Unknown release consumer")
-    graph: TopologicalSorter[str] = TopologicalSorter()
-    graph.add("forge-ci")
-    for name in sorted(names):
-        deps = edges.get(name, [])
-        if not isinstance(deps, list) or not all(
-            isinstance(dep, str) and dep in names for dep in deps
-        ):
-            raise ValueError("Unknown dependency")
-        graph.add(name, "forge-ci", *sorted(deps))
-    return list(graph.static_order())
 
 
 def verify_candidate(directory: Path, version: str, sha: str) -> str:
@@ -94,14 +82,18 @@ def release(args: argparse.Namespace) -> int:
     targets = release_targets(root / "repositories.toml", repo.split("/")[0])
     if not targets:
         raise ValueError("Empty release enrollment")
-    edges = (
-        tomllib.loads(args.graph.read_text()).get("dependencies", {})
-        if args.graph
-        else {}
-    )
-    if not isinstance(edges, dict):
-        raise TypeError("Invalid graph")
+    edges = release_dependencies(root / "repositories.toml")
+    if args.graph:
+        if args.action != "plan":
+            raise ValueError(
+                "Custom graphs are for planning only. Commit dependencies in repositories.toml before verification."
+            )
+        custom = tomllib.loads(args.graph.read_text()).get("dependencies", {})
+        if not isinstance(custom, dict):
+            raise TypeError("Invalid graph")
+        edges = {**edges, **custom}
     names = order([name for name, _, _ in targets], edges)
+    targets.sort(key=lambda target: names.index(target[0]))
     version = args.version
     version_tuple(version)
     tag = "v" + version

@@ -12,6 +12,7 @@ def scan_secrets(root: Path, *, history: bool, config: Path) -> int:
             [
                 "gitleaks",
                 mode,
+                *(["--log-opts=--all HEAD"] if history else []),
                 "--redact=100",
                 "--no-banner",
                 "--exit-code=10",

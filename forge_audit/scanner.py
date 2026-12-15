@@ -25,10 +25,15 @@ _PATTERNS = (
     ),
     ("vin_candidate", r"\b[A-HJ-NPR-Z0-9]{17}\b"),
     ("phone_candidate", r"(?<!\d)(?:\+1[ -]?)?\(?\d{3}\)?[ -]\d{3}[ -]\d{4}(?!\d)"),
+    (
+        "credential",
+        r"(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\b[\x22\x27]?\s*[:=]\s*[\x22\x27][^\s\x22\x27]{12,}[\x22\x27]",
+    ),
     ("private_key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
 )
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 _IPV6 = re.compile(r"(?<![\w:])[0-9a-fA-F:]*:[0-9a-fA-F:]+(?![\w:])")
+_IPV6_DOCUMENTATION = ipaddress.IPv6Network("3fff::/20")
 _IPV6_EXAMPLE = ipaddress.IPv6Network("2001:db8::/32")
 _EXAMPLE_NETWORKS = tuple(
     ipaddress.ip_network(value)
@@ -49,7 +54,11 @@ def scan_text(text: str, identities: tuple[str, ...] = ()) -> list[Finding]:
                     findings.append(Finding(number, detector, "medium"))
                 continue
             if re.search(pattern, line):
-                severity = "critical" if detector == "private_key" else "medium"
+                severity = (
+                    "critical"
+                    if detector in {"private_key", "credential"}
+                    else "medium"
+                )
                 findings.append(Finding(number, detector, severity))
         if any(value and value.casefold() in line.casefold() for value in identities):
             findings.append(Finding(number, "private_identity", "high"))
@@ -73,7 +82,7 @@ def scan_text(text: str, identities: tuple[str, ...] = ()) -> list[Finding]:
                 ipv6.is_loopback
                 or ipv6.is_unspecified
                 or ipv6 in _IPV6_EXAMPLE
-                or ipv6 in ipaddress.IPv6Network("3fff::/20")
+                or ipv6 in _IPV6_DOCUMENTATION
             ):
                 continue
             findings.append(Finding(number, "ipv6", "medium"))

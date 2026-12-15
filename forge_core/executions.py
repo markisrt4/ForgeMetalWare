@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import IO
 
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.diagnostics import findings
 
 Stage = tuple[str, str, float, int | None]
 
@@ -35,16 +36,16 @@ def record(
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             now = time.time()
-            details: list[str] = []
+            details: dict[str, list[str]] = {}
             for label, start, end in ranges:
                 log.seek(start)
-                details.extend(
-                    label + " | " + line.strip()
-                    for line in log.read(min(end - start, 65536))
-                    .decode(errors="replace")
-                    .splitlines()
-                    if line.strip() and not line.startswith("+ ")
-                )
+                text = log.read(min(end - start, 65536)).decode(errors="replace")
+                if end - start > 65536:
+                    log.seek(end - 65536)
+                    text += "\n[intermediate output omitted]\n" + log.read(
+                        65536
+                    ).decode(errors="replace")
+                details.setdefault(label, []).extend(findings(label, text))
             log.seek(position)
             payload = json.dumps(
                 {
@@ -74,10 +75,9 @@ def record(
             for name, outcome, _, _ in stages:
                 if outcome not in {"WARN", "FAIL"}:
                     continue
-                # Stage-specific diagnostics are attached by the log writer.
-                lines = [line for line in details if line.startswith(name + " | ")]
-                for line in set(lines or [name]):
-                    body = re.sub(r"\b\d+\.\d+s\b", "<time>", line)[:2048]
+                lines = details.get(name, [])
+                for line in dict.fromkeys(lines or [name]):
+                    body = re.sub(r"\b\d+\.\d+s\b", "<time>", line)[:4096]
                     db.execute(
                         "INSERT OR REPLACE INTO issues VALUES (?,?,?,?,?,?,NULL)",
                         (store.branch, adapter, identity, name, body, now),

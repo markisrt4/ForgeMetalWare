@@ -66,18 +66,20 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
             offset = end + (length % 2)
         return metadata
     if content.startswith(b"\xff\xd8"):
-        findings = []
+        findings: list[Finding] = []
         offset = 2
-        while offset + 4 <= len(content):
+        while offset + 2 <= len(content):
             if content[offset] != 255:
-                break
+                return None
             marker = content[offset + 1]
-            if marker in (0xDA, 0xD9):
-                break
+            if marker == 0xD9:
+                return findings
+            if marker == 0xDA:
+                return findings if content.endswith(b"\xff\xd9") else None
             length = int.from_bytes(content[offset + 2 : offset + 4], "big")
             if length < 2 or offset + 2 + length > len(content):
                 return None
-            if marker == 0xE1:
+            if marker in (0xE1, 0xED, 0xFE):
                 findings.append(Finding(1, "image_metadata_candidate", "medium"))
                 payload = content[offset + 4 : offset + 2 + length]
                 if payload.startswith(b"Exif\x00\x00") and has_gps_directory(
@@ -85,7 +87,7 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
                 ):
                     findings.append(Finding(1, "image_gps_metadata", "high"))
             offset += 2 + length
-        return findings
+        return None
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
         offset = 8
         findings = []

@@ -175,7 +175,7 @@ def validate_native(
             try:
                 store = DiagnosticStore(root)
                 store.append(report)
-                report = store.render()
+                report = store.active() or report
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if copy(report):

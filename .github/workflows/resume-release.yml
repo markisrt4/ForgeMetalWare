@@ -23,7 +23,7 @@ jobs:
   rollout:
     if: github.ref == 'refs/heads/main' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    timeout-minutes: 235
     steps:
       - uses: actions/checkout@v6
         with:

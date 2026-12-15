@@ -155,10 +155,16 @@ def scan_repository(
             if binary_findings is not None:
                 findings = binary_findings
             else:
-                if b"\0" in content:
+                if content.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+                    encoding = "utf-32"
+                elif content.startswith((b"\xff\xfe", b"\xfe\xff")):
+                    encoding = "utf-16"
+                elif b"\0" in content:
                     omissions["unsupported_binary"] += 1
                     continue
-                findings = scan_text(content.decode("utf-8"), identities)
+                else:
+                    encoding = "utf-8-sig"
+                findings = scan_text(content.decode(encoding), identities)
         except (OSError, UnicodeError, ValueError, subprocess.CalledProcessError):
             omissions["unreadable_or_unsupported"] += 1
             continue

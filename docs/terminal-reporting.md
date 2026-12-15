@@ -7,15 +7,16 @@ to request streaming output.
 
 Full subprocess logs remain separate from the live display. Failed and advisory
 stages are retained in the Git worktree metadata directory in a SQLite database.
-Native stage output is currently displayed after each subprocess completes.
+Native output streams from a separate log reader.
 
 ## Clipboard operations
 
-- `forge-clipboard`: copy retained reports from an interactive terminal.
+- `forge-clipboard`: copy active diagnostics from an interactive terminal.
+- `forge-clipboard --active --summary` prints open issues even with redirected input.
 - `forge-clipboard --last`: copy the latest retained report.
 - `forge-clipboard --status`: count retained reports.
 - `forge-clipboard --clear`: clear reports for the current branch.
-- `forge-clipboard --summary`: print retained reports in an interactive terminal.
+- `forge-clipboard --summary`: print open issues in an interactive terminal.
 - `forge-clipboard --full < logfile`: copy an explicit log without filtering.
 
 Reports are retained for up to 30 days, with pruning on insertion. Storage is
