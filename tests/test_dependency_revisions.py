@@ -213,10 +213,14 @@ def test_sync_from_selected_interpreter(monkeypatch, tmp_path, mode, expected):
     monkeypatch.setattr(sys, "executable", str(environment))
 
     def install(command, **kwargs):
+        if command == [str(environment), "-m", "forge_ci.dependencies"]:
+            assert mode in {"updated", "matching"}
+            return subprocess.CompletedProcess(command, 0)
         assert command[:4] == [str(environment), "-m", "pip", "install"]
         assert command[-1] == REQUIREMENT
-        assert "--no-deps" in command and "--force-reinstall" in command
-        assert kwargs["stderr"] == subprocess.DEVNULL
+        assert "--no-deps" not in command
+        assert ("--dry-run" in command) == (mode == "dry-run")
+        assert kwargs["check"] is False
         if mode == "updated":
             installed(monkeypatch, tmp_path, git_metadata())
         return subprocess.CompletedProcess(command, int(mode == "failed"))
@@ -225,7 +229,7 @@ def test_sync_from_selected_interpreter(monkeypatch, tmp_path, mode, expected):
     monkeypatch.setattr(revisions.subprocess, "run", runner)
     flags = ["--dry-run"] if mode == "dry-run" else []
     assert revisions.main(["sync", "Example.Pkg", *flags], root=tmp_path) == expected
-    assert runner.call_count == (0 if mode in {"dry-run", "matching"} else 1)
+    assert runner.call_count == (2 if mode in {"updated", "matching"} else 1)
 
 
 def test_actual_interpreter_selection_uses_its_metadata(tmp_path):
