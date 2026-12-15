@@ -12,7 +12,7 @@ forge-ci fix --advanced --push
 ```
 
 Advanced application adds a selected Ruff safe-fix pass before ordinary
-corrections. The default selection is TRY004, TRY300, TRY301 and SIM117.
+corrections. The default selection is RET501, TRY004, TRY300, TRY301 and SIM117.
 Repeat `--rule` to select multiple rules for that additional pass.
 Ordinary corrections still follow repository configuration.
 
@@ -22,10 +22,16 @@ existing clipboard transport when available. Dry-run exit codes are zero for
 no violations, one for reported violations and two for execution or parsing
 failure.
 
-TRY004 and RET501 have source-preserving review candidates. Changing exception
-types requires review of callers and handlers. Custom candidates are not
-automatically applied. Other rules may remain unresolved if Ruff has no safe
-fix. Advanced application is not a blanket unsafe-fix mode.
+RET501 and restricted TRY300 candidates can be applied automatically. TRY300
+moves only terminal literal returns out of eligible try blocks into else blocks.
+Returns with potentially exception-producing expressions remain review-only.
+TRY004 exception type changes and TRY301 helper extraction require review of
+callers, handlers and control flow. Overlapping edits are deferred to another
+pass. Residual diagnostics are printed and copied to the clipboard when
+available. This report precedes ordinary Ruff corrections and is not a
+substitute for the final quality gate. Explicit rule selection may inspect
+rules beyond the repository's configured selection. Advanced application is
+not a blanket unsafe-fix mode.
 
 Publication requires full validation and rejects behind or diverged branches.
 Ahead-only branches can publish validated commits even when no corrections
