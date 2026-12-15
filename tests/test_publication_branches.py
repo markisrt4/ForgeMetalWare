@@ -10,9 +10,7 @@ from forge_ci.publish import Publication
 
 def git(root: Path, *args: str) -> None:
     """Run a Git fixture command."""
-    subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True
-    )
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
 
 
 @pytest.fixture

@@ -14,12 +14,22 @@ def git_bytes(root: Path, *args: str) -> bytes:
 
 def changed_paths(root: Path, base: str) -> list[bytes]:
     """Return committed changed paths relative to a verified base commit."""
-    commit = git_bytes(
-        root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"
-    ).decode("ascii").strip()
+    commit = (
+        git_bytes(root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
+        .decode("ascii")
+        .strip()
+    )
     return git_bytes(
-        root, "diff", "--no-ext-diff", "--no-renames", "--name-only",
-        "--diff-filter=ACMT", "-z", commit, "HEAD", "--"
+        root,
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--name-only",
+        "--diff-filter=ACMT",
+        "-z",
+        commit,
+        "HEAD",
+        "--",
     ).split(b"\0")
 
 
@@ -28,9 +38,9 @@ def historical_blobs(root: Path) -> Iterator[tuple[str, bytes]]:
     seen: set[tuple[str, bytes]] = set()
     commits = git_bytes(root, "rev-list", "--all", "HEAD").splitlines()
     for commit in commits:
-        entries = git_bytes(
-            root, "ls-tree", "-r", "-z", commit.decode("ascii")
-        ).split(b"\0")
+        entries = git_bytes(root, "ls-tree", "-r", "-z", commit.decode("ascii")).split(
+            b"\0"
+        )
         for entry in entries:
             if not entry:
                 continue

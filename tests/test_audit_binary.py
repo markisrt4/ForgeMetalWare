@@ -31,12 +31,21 @@ def test_gps_metadata(order: str, marker: bytes) -> None:
     assert has_gps_directory(tiff)
     assert not has_gps_directory(tiff[:-1])
     payload = b"Exif\x00\x00" + tiff
-    jpeg = b"\xff\xd8\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + b"\xff\xd9"
+    jpeg = (
+        b"\xff\xd8\xff\xe1"
+        + struct.pack(">H", len(payload) + 2)
+        + payload
+        + b"\xff\xd9"
+    )
     assert Finding(1, "image_gps_metadata", "high") in (inspect_binary(jpeg) or [])
     png = (
         b"\x89PNG\r\n\x1a\n"
         + struct.pack(">I", len(tiff))
-        + b"eXIf" + tiff + bytes(4)
-        + bytes(4) + b"IEND" + bytes(4)
+        + b"eXIf"
+        + tiff
+        + bytes(4)
+        + bytes(4)
+        + b"IEND"
+        + bytes(4)
     )
     assert Finding(1, "image_gps_metadata", "high") in (inspect_binary(png) or [])

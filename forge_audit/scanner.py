@@ -19,7 +19,10 @@ _PATTERNS = (
     ("mac", r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b"),
     ("personal_path", r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[^\s/\\]+"),
     ("hostname", r"\b(?:[\w-]+\.)+(?:local|internal|lan|home|corp)\b"),
-    ("gps_candidate", r"(?i)\b(?:latitude|longitude|lat|lon|lng)\s*[:=]\s*-?\d{1,3}\.\d{3,}"),
+    (
+        "gps_candidate",
+        r"(?i)\b(?:latitude|longitude|lat|lon|lng)\s*[:=]\s*-?\d{1,3}\.\d{3,}",
+    ),
     ("vin_candidate", r"\b[A-HJ-NPR-Z0-9]{17}\b"),
     ("phone_candidate", r"(?<!\d)(?:\+1[ -]?)?\(?\d{3}\)?[ -]\d{3}[ -]\d{4}(?!\d)"),
     ("private_key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),

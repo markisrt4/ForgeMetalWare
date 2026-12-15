@@ -16,12 +16,15 @@ def commit_records(root: Path, identities: tuple[str, ...]) -> Iterator[Record]:
         content = git_bytes(root, "cat-file", "commit", oid)
         headers, _, message = content.partition(b"\n\n")
         fields = [
-            line for line in headers.splitlines()
+            line
+            for line in headers.splitlines()
             if line.startswith((b"author ", b"committer "))
         ]
         fields.append(message)
         for index, field in enumerate(fields, 1):
-            for finding in scan_text(field.decode("utf-8", errors="replace"), identities):
+            for finding in scan_text(
+                field.decode("utf-8", errors="replace"), identities
+            ):
                 yield Record(
                     finding.line,
                     finding.detector,

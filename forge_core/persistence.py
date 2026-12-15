@@ -32,7 +32,9 @@ class ExecutionStore(Protocol):
         """Return a correlation identifier and whether it was newly reserved."""
         ...
 
-    def record_run(self, tenant: ExecutionTenant, correlation: str, run_id: int) -> None:
+    def record_run(
+        self, tenant: ExecutionTenant, correlation: str, run_id: int
+    ) -> None:
         """Record an immutable external execution receipt."""
         ...
 

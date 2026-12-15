@@ -11,8 +11,12 @@ MAX_PAYLOAD = 1024 * 1024
 
 
 def pull_request(
-    body: bytes, signature: str, secret: bytes, event: str,
-    *, human_sender_ids: frozenset[int] = frozenset(),
+    body: bytes,
+    signature: str,
+    secret: bytes,
+    event: str,
+    *,
+    human_sender_ids: frozenset[int] = frozenset(),
 ) -> AuditRequest | None:
     """Extract supported pull request events from authenticated payloads."""
     if not secret or len(body) > MAX_PAYLOAD:

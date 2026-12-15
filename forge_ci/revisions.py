@@ -501,7 +501,10 @@ def synchronize(
 
 
 def reconcile_requirements(
-    statuses: list[tuple[Dependency, Status]], *, dry_run: bool, json_output: bool = False
+    statuses: list[tuple[Dependency, Status]],
+    *,
+    dry_run: bool,
+    json_output: bool = False,
 ) -> bool:
     """Resolve declared requirements together, preserving exact source pins."""
     targets: list[str] = []
@@ -532,10 +535,7 @@ def reconcile_requirements(
         return False
     if dry_run:
         return True
-    return all(
-        inspect(dep).result == "matching"
-        for dep, _ in statuses
-    )
+    return all(inspect(dep).result == "matching" for dep, _ in statuses)
 
 
 def check(
@@ -712,8 +712,13 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             dep.name
             for dep, status in statuses
             if repair_policy(dep, status) == "manual"
-            or (repair_policy(dep, status) == "replace-local" and not args.replace_local)
-            or (status.result == "matching" and (status.editable or status.provenance == "local"))
+            or (
+                repair_policy(dep, status) == "replace-local" and not args.replace_local
+            )
+            or (
+                status.result == "matching"
+                and (status.editable or status.provenance == "local")
+            )
         ]
         if protected:
             print("Protected dependencies: " + ", ".join(protected), file=sys.stderr)
@@ -737,18 +742,25 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             ).returncode
         success = resolved and health in {None, 0}
         if args.json:
-            print(json.dumps({
-                "action": "sync",
-                "dry_run": args.dry_run,
-                "resolved": resolved,
-                "health_exit": health,
-                "success": success,
-                "dependencies": [
-                    {"name": dep.name, "before": status.result,
-                     "after": None if args.dry_run else inspect(dep).result}
-                    for dep, status in active
-                ],
-            }))
+            print(
+                json.dumps(
+                    {
+                        "action": "sync",
+                        "dry_run": args.dry_run,
+                        "resolved": resolved,
+                        "health_exit": health,
+                        "success": success,
+                        "dependencies": [
+                            {
+                                "name": dep.name,
+                                "before": status.result,
+                                "after": None if args.dry_run else inspect(dep).result,
+                            }
+                            for dep, status in active
+                        ],
+                    }
+                )
+            )
         return int(not success)
     failures = [
         status

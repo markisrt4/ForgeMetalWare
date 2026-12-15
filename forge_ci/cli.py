@@ -841,13 +841,25 @@ def main(
                 rules = args.rule or ["TRY004", "TRY300", "TRY301", "SIM117"]
                 corrections.insert(
                     0,
-                    ["ruff", "check", "--fix", "--fix-only", "--no-unsafe-fixes",
-                     "--select", ",".join(rules), "."],
+                    [
+                        "ruff",
+                        "check",
+                        "--fix",
+                        "--fix-only",
+                        "--no-unsafe-fixes",
+                        "--select",
+                        ",".join(rules),
+                        ".",
+                    ],
                 )
             if forwarded:
                 for command in corrections:
                     command[-1:] = ["--", *forwarded]
-            if args.push or _publication is not None or "quality" in arguments[:separator]:
+            if (
+                args.push
+                or _publication is not None
+                or "quality" in arguments[:separator]
+            ):
                 plan = corrections + plan
             else:
                 plan = (

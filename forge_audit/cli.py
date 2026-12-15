@@ -57,7 +57,11 @@ def main() -> int:
         identities = tuple(os.environ.get("FORGE_AUDIT_IDENTITIES", "").splitlines())
         for root in roots:
             try:
-                selected = repository_policy(args.profile_dir, root) if args.profile_dir else policy
+                selected = (
+                    repository_policy(args.profile_dir, root)
+                    if args.profile_dir
+                    else policy
+                )
             except (OSError, TypeError, ValueError):
                 status, report = 2, render_report([], 1, None, args.format)
             else:
@@ -117,8 +121,13 @@ def scan_repository(
             elif args.changed:
                 spec = "HEAD:" + os.fsdecode(raw_path)
                 entry = git_bytes(
-                    root, "--literal-pathspecs", "ls-tree", "-z", "HEAD",
-                    "--", os.fsdecode(raw_path),
+                    root,
+                    "--literal-pathspecs",
+                    "ls-tree",
+                    "-z",
+                    "HEAD",
+                    "--",
+                    os.fsdecode(raw_path),
                 )
                 if not entry.startswith((b"100644 blob ", b"100755 blob ")):
                     skipped += 1
@@ -159,10 +168,15 @@ def scan_repository(
             ):
                 continue
             failed = failed or policy.fails(finding.severity)
-            records.append(Record(
-                finding.line, finding.detector, finding.severity,
-                safe_path(os.fsdecode(raw_path), identities), oid,
-            ))
+            records.append(
+                Record(
+                    finding.line,
+                    finding.detector,
+                    finding.severity,
+                    safe_path(os.fsdecode(raw_path), identities),
+                    oid,
+                )
+            )
     if args.commit_metadata:
         try:
             for record in commit_records(root, identities):

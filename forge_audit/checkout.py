@@ -49,28 +49,53 @@ def checkout_repository(
 
     token = mint(access)
     try:
-        env.update({
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_1": "http.followRedirects",
-            "GIT_CONFIG_VALUE_1": "false",
-            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-            "GIT_CONFIG_VALUE_0": "Authorization: Basic " + base64.b64encode(
-                f"x-access-token:{token}".encode()
-            ).decode(),
-        })
+        env.update(
+            {
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_1": "http.followRedirects",
+                "GIT_CONFIG_VALUE_1": "false",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": "Authorization: Basic "
+                + base64.b64encode(f"x-access-token:{token}".encode()).decode(),
+            }
+        )
         git("init", str(root))
-        git("-C", str(root), "remote", "add", "origin",
-            f"https://github.com/{access.repository}.git")
+        git(
+            "-C",
+            str(root),
+            "remote",
+            "add",
+            "origin",
+            f"https://github.com/{access.repository}.git",
+        )
         if request.scope == "history":
-            git("-C", str(root), "fetch", "--no-recurse-submodules", "origin",
-                "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*")
+            git(
+                "-C",
+                str(root),
+                "fetch",
+                "--no-recurse-submodules",
+                "origin",
+                "+refs/heads/*:refs/remotes/origin/*",
+                "+refs/tags/*:refs/tags/*",
+            )
         git("-C", str(root), "fetch", "--no-recurse-submodules", "origin", request.sha)
         if request.base_sha:
-            git("-C", str(root), "fetch", "--no-recurse-submodules", "origin",
-                request.base_sha)
+            git(
+                "-C",
+                str(root),
+                "fetch",
+                "--no-recurse-submodules",
+                "origin",
+                request.base_sha,
+            )
     finally:
-        for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-                    "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"):
+        for key in (
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_KEY_0",
+            "GIT_CONFIG_VALUE_0",
+            "GIT_CONFIG_KEY_1",
+            "GIT_CONFIG_VALUE_1",
+        ):
             env.pop(key, None)
         revoke(token)
     git("-C", str(root), "checkout", "--detach", request.sha)

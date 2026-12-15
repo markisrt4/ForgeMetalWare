@@ -24,20 +24,26 @@ def test_sender(
     sender_type: str, sender_id: int, head_id: int, event: str, accepted: bool
 ) -> None:
     """Accept only approved same-repository pull request events."""
-    body = json.dumps({
-        "action": "synchronize",
-        "sender": {"type": sender_type, "id": sender_id},
-        "installation": {"id": 1},
-        "repository": {"id": 2},
-        "pull_request": {
-            "head": {"repo": {"id": head_id}, "sha": "a" * 40},
-            "base": {"repo": {"id": 2}, "sha": "b" * 40},
-        },
-    }).encode()
+    body = json.dumps(
+        {
+            "action": "synchronize",
+            "sender": {"type": sender_type, "id": sender_id},
+            "installation": {"id": 1},
+            "repository": {"id": 2},
+            "pull_request": {
+                "head": {"repo": {"id": head_id}, "sha": "a" * 40},
+                "base": {"repo": {"id": 2}, "sha": "b" * 40},
+            },
+        }
+    ).encode()
     secret = b"test-secret"
     signature = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
-    result = pull_request(body, signature, secret, event, human_sender_ids=frozenset({7}))
-    assert result == (AuditRequest(1, 2, "a" * 40, "changed", "b" * 40) if accepted else None)
+    result = pull_request(
+        body, signature, secret, event, human_sender_ids=frozenset({7})
+    )
+    assert result == (
+        AuditRequest(1, 2, "a" * 40, "changed", "b" * 40) if accepted else None
+    )
     assert pull_request(body, signature, secret, event) is None
     with pytest.raises(ValueError):
         pull_request(body, "sha256=" + "0" * 64, secret, event)

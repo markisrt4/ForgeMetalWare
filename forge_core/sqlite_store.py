@@ -50,7 +50,9 @@ class SQLiteExecutionStore:
             raise RuntimeError("Execution reservation unavailable")
         return str(row[0]), inserted == 1
 
-    def record_run(self, tenant: ExecutionTenant, correlation: str, run_id: int) -> None:
+    def record_run(
+        self, tenant: ExecutionTenant, correlation: str, run_id: int
+    ) -> None:
         """Persist a receipt without replacing an existing external run ID."""
         if run_id <= 0:
             raise ValueError("Invalid execution run ID")
@@ -59,8 +61,14 @@ class SQLiteExecutionStore:
                 "UPDATE forge_executions_v1 SET run_id=? WHERE request_id=? "
                 "AND capability=? AND installation_id=? AND repository_id=? "
                 "AND (run_id IS NULL OR run_id=?)",
-                (run_id, correlation, tenant.capability, tenant.installation_id,
-                 tenant.repository_id, run_id),
+                (
+                    run_id,
+                    correlation,
+                    tenant.capability,
+                    tenant.installation_id,
+                    tenant.repository_id,
+                    run_id,
+                ),
             ).rowcount
             if changed != 1:
                 raise ValueError("Unknown or conflicting execution receipt")
@@ -70,7 +78,12 @@ class SQLiteExecutionStore:
         row = self._db.execute(
             "SELECT run_id FROM forge_executions_v1 WHERE request_id=? "
             "AND capability=? AND installation_id=? AND repository_id=?",
-            (correlation, tenant.capability, tenant.installation_id, tenant.repository_id),
+            (
+                correlation,
+                tenant.capability,
+                tenant.installation_id,
+                tenant.repository_id,
+            ),
         ).fetchone()
         if row is None:
             raise ValueError("Unknown execution reservation")

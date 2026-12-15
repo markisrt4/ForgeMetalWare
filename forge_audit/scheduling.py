@@ -29,5 +29,7 @@ def submit_batch(
         request = AuditRequest(
             grant.installation_id, grant.repository_id, resolve_head(grant), scope
         )
-        results.append(submit_audit(store, request, grant, profiles, dispatch, find_runs))
+        results.append(
+            submit_audit(store, request, grant, profiles, dispatch, find_runs)
+        )
     return results

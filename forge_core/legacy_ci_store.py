@@ -43,10 +43,13 @@ class LegacyCIStore:
     def reserve(self, repository: str, sha: str, branch: str, correlation: str) -> bool:
         """Reserve a revision while preserving existing duplicate semantics."""
         with self._db:
-            return self._db.execute(
-                "INSERT OR IGNORE INTO agent_runs VALUES (?, ?, ?, ?, NULL)",
-                (repository, sha, branch, correlation),
-            ).rowcount == 1
+            return (
+                self._db.execute(
+                    "INSERT OR IGNORE INTO agent_runs VALUES (?, ?, ?, ?, NULL)",
+                    (repository, sha, branch, correlation),
+                ).rowcount
+                == 1
+            )
 
     def reject(self, correlation: str) -> None:
         """Release only an unconfirmed reservation after definite rejection."""

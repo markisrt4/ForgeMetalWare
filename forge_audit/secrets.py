@@ -10,8 +10,13 @@ def scan_secrets(root: Path, *, history: bool, config: Path) -> int:
     try:
         result = subprocess.run(
             [
-                "gitleaks", mode, "--redact=100", "--no-banner",
-                "--exit-code=10", "--config", str(config.resolve()),
+                "gitleaks",
+                mode,
+                "--redact=100",
+                "--no-banner",
+                "--exit-code=10",
+                "--config",
+                str(config.resolve()),
                 str(root.resolve()),
             ],
             cwd=root,

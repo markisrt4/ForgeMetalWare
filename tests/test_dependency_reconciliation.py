@@ -16,7 +16,9 @@ def test_matching_revision_still_resolves_transitive_dependencies() -> None:
     dep = revisions.Dependency("libmusicforge", target)
     status = revisions.Status(dep.name, "installed", result="matching")
     with (
-        patch.object(revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run,
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+        ) as run,
         patch.object(revisions, "inspect", return_value=status),
     ):
         assert revisions.reconcile_requirements([(dep, status)], dry_run=False)
@@ -30,7 +32,9 @@ def test_dry_run_resolves_missing_revision_without_installing() -> None:
     dep = revisions.Dependency("example", "example>=1")
     status = revisions.Status(dep.name, ">=1")
     with (
-        patch.object(revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run,
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+        ) as run,
         patch.object(revisions, "inspect") as inspect,
     ):
         assert revisions.reconcile_requirements([(dep, status)], dry_run=True)
@@ -43,7 +47,9 @@ def test_resolver_failure_stops_verification() -> None:
     dep = revisions.Dependency("example", "example>=1")
     status = revisions.Status(dep.name, ">=1")
     with (
-        patch.object(revisions.subprocess, "run", return_value=SimpleNamespace(returncode=1)),
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=1)
+        ),
         patch.object(revisions, "inspect") as inspect,
     ):
         assert not revisions.reconcile_requirements([(dep, status)], dry_run=False)
@@ -55,7 +61,9 @@ def test_post_install_revision_mismatch_fails() -> None:
     dep = revisions.Dependency("example", "example")
     status = revisions.Status(dep.name, "installed", result="revision-mismatch")
     with (
-        patch.object(revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+        ),
         patch.object(revisions, "inspect", return_value=status),
     ):
         assert not revisions.reconcile_requirements([(dep, status)], dry_run=False)

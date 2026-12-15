@@ -38,11 +38,11 @@ def test_scoped_exception(tmp_path: Path) -> None:
     fingerprint = "a" * 64
     path = tmp_path / "policy.toml"
     path.write_text(
-        '[privacy]\n'
-        '[[privacy.exceptions]]\n'
+        "[privacy]\n"
+        "[[privacy.exceptions]]\n"
         'detector = "private_identity"\n'
         'path = "docs/credits.md"\n'
-        'line = 12\n'
+        "line = 12\n"
         'reason = "Public attribution"\n'
         f'sha256 = "{fingerprint}"\n',
         encoding="utf-8",

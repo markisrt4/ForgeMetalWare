@@ -30,7 +30,9 @@ def render_report(
         results = [
             {
                 "ruleId": record.detector,
-                "level": "error" if record.severity in ("high", "critical") else "warning",
+                "level": "error"
+                if record.severity in ("high", "critical")
+                else "warning",
                 "message": {"text": "Privacy candidate: " + record.detector},
                 "locations": [
                     {
@@ -44,15 +46,19 @@ def render_report(
             }
             for record in records
         ]
-        return json.dumps({
-            "version": "2.1.0",
-            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-            "runs": [{
-                "tool": {"driver": {"name": "forge-audit"}},
-                "results": results,
-                "properties": summary,
-            }],
-        })
+        return json.dumps(
+            {
+                "version": "2.1.0",
+                "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+                "runs": [
+                    {
+                        "tool": {"driver": {"name": "forge-audit"}},
+                        "results": results,
+                        "properties": summary,
+                    }
+                ],
+            }
+        )
     return "\n".join(
         [json.dumps(asdict(record)) for record in records] + [json.dumps(summary)]
     )
@@ -66,19 +72,23 @@ def render_registry(reports: list[tuple[str, int, str]], format_name: str) -> st
             for run in json.loads(report)["runs"]:
                 run["properties"].update(repository=name, status=status)
                 runs.append(run)
-        return json.dumps({
-            "version": "2.1.0",
-            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-            "runs": runs,
-        })
+        return json.dumps(
+            {
+                "version": "2.1.0",
+                "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+                "runs": runs,
+            }
+        )
     if format_name == "json":
-        return json.dumps({
-            "status": max((status for _, status, _ in reports), default=2),
-            "repositories": [
-                {"repository": name, "status": status, **json.loads(report)}
-                for name, status, report in reports
-            ],
-        })
+        return json.dumps(
+            {
+                "status": max((status for _, status, _ in reports), default=2),
+                "repositories": [
+                    {"repository": name, "status": status, **json.loads(report)}
+                    for name, status, report in reports
+                ],
+            }
+        )
     return "\n".join(
         json.dumps({"repository": name, "status": status, **json.loads(line)})
         for name, status, report in reports

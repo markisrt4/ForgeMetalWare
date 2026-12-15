@@ -6,8 +6,8 @@ import subprocess
 from pathlib import Path
 
 from forge_audit.authorization import AuditGrant, AuditRequest, authorize, check_result
-from forge_audit.git_scope import git_bytes
 from forge_audit.cli import scan_repository
+from forge_audit.git_scope import git_bytes
 from forge_audit.policy import load_policy
 from forge_audit.private_reports import retain
 
@@ -28,9 +28,13 @@ def run(
             return 2
         if git_bytes(root, "status", "--porcelain", "--untracked-files=all").strip():
             return 2
-        if request.base_sha is not None and git_bytes(
-            root, "rev-parse", "--verify", request.base_sha + "^{commit}"
-        ).strip() != request.base_sha.encode():
+        if (
+            request.base_sha is not None
+            and git_bytes(
+                root, "rev-parse", "--verify", request.base_sha + "^{commit}"
+            ).strip()
+            != request.base_sha.encode()
+        ):
             return 2
         policy = load_policy(profile)
         secrets_config = os.environ.get("AUDIT_GITLEAKS_CONFIG")
@@ -73,7 +77,9 @@ def main() -> int:
             frozenset(os.environ["AUDIT_GRANTED_SCOPES"].split(",")),
         )
         status = run(
-            request, grant, Path(os.environ["AUDIT_PROFILES"]),
+            request,
+            grant,
+            Path(os.environ["AUDIT_PROFILES"]),
             Path(os.environ["AUDIT_CHECKOUT"]),
         )
     except (KeyError, ValueError, OSError):

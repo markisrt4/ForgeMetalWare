@@ -21,10 +21,13 @@ def publish(
     ):
         raise ValueError("Unauthorized check publication")
     result = check_result(status)
-    send(request.repository_id, {
-        "name": "Forge Audit",
-        "head_sha": request.sha,
-        "status": "completed",
-        "conclusion": result["conclusion"],
-        "output": {"title": "Forge Audit", "summary": result["summary"]},
-    })
+    send(
+        request.repository_id,
+        {
+            "name": "Forge Audit",
+            "head_sha": request.sha,
+            "status": "completed",
+            "conclusion": result["conclusion"],
+            "output": {"title": "Forge Audit", "summary": result["summary"]},
+        },
+    )

@@ -25,7 +25,10 @@ class Policy:
 
     def allows(self, detector: str, path: str, line: int, fingerprint: str) -> bool:
         """Match an exact detector, repository-relative path and line."""
-        return detector != "private_key" and (detector, path, line, fingerprint) in self.exceptions
+        return (
+            detector != "private_key"
+            and (detector, path, line, fingerprint) in self.exceptions
+        )
 
     def fails(self, severity: str) -> bool:
         """Return whether a finding reaches the failure threshold."""

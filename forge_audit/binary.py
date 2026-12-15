@@ -15,11 +15,11 @@ def has_gps_directory(data: bytes) -> bool:
     offset = int.from_bytes(data[4:8], order)
     if offset < 8 or offset + 2 > len(data):
         return False
-    count = int.from_bytes(data[offset:offset + 2], order)
+    count = int.from_bytes(data[offset : offset + 2], order)
     if offset + 2 + count * 12 + 4 > len(data):
         return False
     for start in range(offset + 2, offset + 2 + count * 12, 12):
-        entry = data[start:start + 12]
+        entry = data[start : start + 12]
         if int.from_bytes(entry[:2], order) != 0x8825:
             continue
         if int.from_bytes(entry[2:4], order) != 4:
@@ -29,7 +29,7 @@ def has_gps_directory(data: bytes) -> bool:
         gps = int.from_bytes(entry[8:12], order)
         if gps < 8 or gps + 2 > len(data):
             continue
-        size = int.from_bytes(data[gps:gps + 2], order)
+        size = int.from_bytes(data[gps : gps + 2], order)
         if size and gps + 2 + size * 12 + 4 <= len(data):
             return True
     return False
@@ -46,13 +46,15 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
             marker = content[offset + 1]
             if marker in (0xDA, 0xD9):
                 break
-            length = int.from_bytes(content[offset + 2:offset + 4], "big")
+            length = int.from_bytes(content[offset + 2 : offset + 4], "big")
             if length < 2 or offset + 2 + length > len(content):
                 return None
             if marker == 0xE1:
                 findings.append(Finding(1, "image_metadata_candidate", "medium"))
-                payload = content[offset + 4:offset + 2 + length]
-                if payload.startswith(b"Exif\x00\x00") and has_gps_directory(payload[6:]):
+                payload = content[offset + 4 : offset + 2 + length]
+                if payload.startswith(b"Exif\x00\x00") and has_gps_directory(
+                    payload[6:]
+                ):
                     findings.append(Finding(1, "image_gps_metadata", "high"))
             offset += 2 + length
         return findings
@@ -60,13 +62,15 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
         offset = 8
         findings = []
         while offset + 12 <= len(content):
-            length = int.from_bytes(content[offset:offset + 4], "big")
-            kind = content[offset + 4:offset + 8]
+            length = int.from_bytes(content[offset : offset + 4], "big")
+            kind = content[offset + 4 : offset + 8]
             if offset + 12 + length > len(content):
                 return None
             if kind in (b"eXIf", b"tEXt", b"iTXt", b"zTXt"):
                 findings.append(Finding(1, "image_metadata_candidate", "medium"))
-            if kind == b"eXIf" and has_gps_directory(content[offset + 8:offset + 8 + length]):
+            if kind == b"eXIf" and has_gps_directory(
+                content[offset + 8 : offset + 8 + length]
+            ):
                 findings.append(Finding(1, "image_gps_metadata", "high"))
             if kind == b"IEND":
                 return findings

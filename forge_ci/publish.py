@@ -57,11 +57,20 @@ class Publication:
             raise ValueError("A remote branch upstream is required")
         git(root, "fetch", "--", remote)
         self.upstream = git(root, "rev-parse", "@{upstream}").strip()
-        if subprocess.run(
-            ["git", "merge-base", "--is-ancestor", os.fsdecode(self.upstream), "HEAD"],
-            cwd=root,
-            check=False,
-        ).returncode != 0:
+        if (
+            subprocess.run(
+                [
+                    "git",
+                    "merge-base",
+                    "--is-ancestor",
+                    os.fsdecode(self.upstream),
+                    "HEAD",
+                ],
+                cwd=root,
+                check=False,
+            ).returncode
+            != 0
+        ):
             raise ValueError("Local branch is behind or diverged from its upstream")
         self.original = original
         self.remote = remote
