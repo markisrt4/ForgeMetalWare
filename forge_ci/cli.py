@@ -28,6 +28,7 @@ from forge_ci.aggregate import (
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.environment import is_termux, provision, ruff_executable
 from forge_ci.github_tools import main as github_main
+from forge_ci.live_output import display_test_output
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
     DEFAULT_LOG_RETENTION,
@@ -41,6 +42,7 @@ from forge_ci.policy import (
 from forge_ci.publish import Publication, identity, record_corrections, resumable
 from forge_ci.publish import status as git_status
 from forge_ci.python_adapter import commands
+from forge_ci.stage_cache import StageCache
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
@@ -111,6 +113,16 @@ def main(
     parser.add_argument("--rule", action="append", default=[])
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument(
+        "--live-tests",
+        action="store_true",
+        help="Show the current pytest test in place",
+    )
+    parser.add_argument(
+        "--no-cache-results",
+        action="store_true",
+        help="Run Python stages without cached results",
+    )
+    parser.add_argument(
         "--check", action="store_true", help="Read-only quality validation"
     )
     parser.add_argument(
@@ -171,6 +183,10 @@ def main(
         parser.error("--advanced requires fix without forwarded arguments or extras")
     if not args.advanced and (args.dry_run or args.rule):
         parser.error("--dry-run and --rule require fix --advanced")
+    hosted = any(
+        os.environ.get(key, "").lower() in {"1", "true"}
+        for key in ("CI", "GITHUB_ACTIONS")
+    )
     if args.check and args.action != "quality":
         parser.error("--check requires quality")
     if args.check and args.push:
@@ -179,10 +195,6 @@ def main(
         args.action = "validate"
         args.static_only = True
     elif args.action == "quality":
-        hosted = any(
-            os.environ.get(key, "").lower() in {"1", "true"}
-            for key in ("CI", "GITHUB_ACTIONS")
-        )
         if hosted and args.push:
             parser.error(
                 "Hosted quality publication requires the explicit correction path"
@@ -1067,6 +1079,11 @@ def main(
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
+    cache = None
+    if args.action in {"validate", "types", "test"} and not (
+        args.no_cache_results or hosted or forwarded or publication is not None
+    ):
+        cache = StageCache(root, environment)
     status = 0
     results: list[tuple[str, str, float, int | None]] = []
     blocked = False
@@ -1155,6 +1172,43 @@ def main(
                 if command[:3] == [sys.executable, "-m", "pytest"]
                 else 0
             )
+            cache_stage = (
+                command[2]
+                if len(command) >= 3 and command[:2] == [sys.executable, "-m"]
+                else ""
+            )
+            cache_key = None
+            if cache is not None and cache_stage in {"mypy", "pytest"}:
+                cache_key = cache.key(executable_command, deadline)
+                if cache_key is not None:
+                    completed_at = cache.lookup(cache_stage, cache_key)
+                    if completed_at is not None:
+                        message = f"CACHED PASS {name} (completed {completed_at})"
+                        print(message, flush=True)
+                        log.write((message + "\n").encode())
+                        results.append((name, "CACHED PASS", 0.0, 0))
+                        continue
+            live_tests = (
+                args.live_tests
+                and not hosted
+                and sys.stdout.isatty()
+                and os.environ.get("TERM") != "dumb"
+                and cache_stage == "pytest"
+            )
+            if live_tests:
+                executable_command = [
+                    *executable_command[:3],
+                    "-p",
+                    "forge_ci.pytest_live",
+                    "-vv",
+                    "--color=no",
+                    *executable_command[3:],
+                ]
+            heading = "+ " + " ".join(executable_command)
+            print(heading, flush=True)
+            log.write((heading + "\n").encode())
+            log.flush()
+            started = time.monotonic()
             try:
                 with subprocess.Popen(
                     executable_command,
@@ -1187,10 +1241,13 @@ def main(
                     if deadline:
                         timer.start()
                     try:
-                        while chunk := os.read(process.stdout.fileno(), 65536):
-                            log.write(chunk)
-                            log.flush()
-                            renderer.output(chunk)
+                        if live_tests:
+                            display_test_output(process.stdout, log)
+                        else:
+                            while chunk := os.read(process.stdout.fileno(), 65536):
+                                log.write(chunk)
+                                log.flush()
+                                renderer.output(chunk)
                         result = process.wait()
                     finally:
                         timer.cancel()
@@ -1213,6 +1270,13 @@ def main(
                     )
                     if expired.is_set():
                         outcome = "FAIL"
+                    if (
+                        outcome == "PASS"
+                        and cache is not None
+                        and cache_key is not None
+                        and cache.key(executable_command, deadline) == cache_key
+                    ):
+                        cache.record(cache_stage, cache_key)
                     failed = outcome == "FAIL"
                     results.append((name, outcome, elapsed, result))
                     if failed:

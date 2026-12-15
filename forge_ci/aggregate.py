@@ -79,6 +79,8 @@ def validation_summary(
         ("Skipped", "SKIP"),
     ):
         lines.append(f"{label}: {sum(row[1] == outcome for row in results)}")
+    if cached := sum(row[1] == "CACHED PASS" for row in results):
+        lines.append(f"Cached passes: {cached}")
     overall = "FAILED" if status else "PASSED"
     if not status and any(row[1] == "WARN" for row in results):
         overall = "PASSED WITH WARNINGS"
