@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.10.4"
+version = "0.11.0"
 requires-python = ">=3.11"
 description = "Shared Forge development quality tools"
 dependencies = ["packaging>=24"]

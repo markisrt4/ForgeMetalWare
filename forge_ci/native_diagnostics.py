@@ -21,6 +21,10 @@ from forge_ci.policy import DEFAULT_LOG_RETENTION
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.executions import record
 from forge_core.live_report import LiveReport, StageEvent
+from forge_core.process_control import run_owned
+
+_standard_runner = subprocess.run
+
 
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
 
@@ -36,6 +40,8 @@ def run_logged(
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Capture native tool output when a diagnostic session is active."""
+    if runner is _standard_runner:
+        runner = run_owned
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
@@ -130,7 +136,7 @@ def validate_native(
         token = _active_log.set(log)
         try:
             for name, action in stages:
-                if status and fail_fast:
+                if status == 130 or (status and fail_fast):
                     results.append((name, "SKIP", 0.0, None))
                     renderer.stage(StageEvent(name, "SKIP"))
                     continue
@@ -141,6 +147,11 @@ def validate_native(
                 log.write((name + "\n").encode())
                 try:
                     code = action()
+                except KeyboardInterrupt:
+                    renderer.cancel()
+                    log.write(b"Native validation cancelled by user.\n")
+                    log.flush()
+                    code = 130
                 except (
                     OSError,
                     ValueError,
@@ -150,12 +161,11 @@ def validate_native(
                     print(str(exc), file=sys.stderr)
                     log.write((str(exc) + "\n").encode())
                     code = 1
-                results.append(
-                    (name, "FAIL" if code else "PASS", time.monotonic() - started, code)
-                )
+                outcome = "CANCELLED" if code == 130 else "FAIL" if code else "PASS"
+                results.append((name, outcome, time.monotonic() - started, code))
                 renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
                 if code:
-                    status = 1
+                    status = 130 if code == 130 else 1
                     labeled.append((name, start, log.tell()))
                     ranges.append((start, log.tell()))
         finally:

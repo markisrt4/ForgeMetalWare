@@ -1,0 +1,92 @@
+"""Shared cancellation control for owned subprocess groups."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import time
+from typing import Any
+
+
+def group_alive(pid: int) -> bool:
+    """Determine whether an owned POSIX process group still exists."""
+    try:
+        os.killpg(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def signal_process(process: subprocess.Popen[Any], sig: int) -> None:
+    """Signal an owned process group or its non-POSIX leader."""
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, sig)
+        elif process.poll() is None:
+            if sig == signal.SIGINT:
+                process.terminate()
+            else:
+                process.kill()
+    except ProcessLookupError:
+        pass
+
+
+def cancel_process(process: subprocess.Popen[Any], *, grace: float = 5.0) -> None:
+    """Interrupt a subprocess group and escalate if it survives."""
+    try:
+        signal_process(process, signal.SIGINT)
+        deadline = time.monotonic() + grace
+
+        while time.monotonic() < deadline:
+            process.poll()
+            alive = (
+                group_alive(process.pid)
+                if os.name == "posix"
+                else process.poll() is None
+            )
+            if not alive:
+                break
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal_process(process, signal.SIGKILL)
+        process.wait()
+
+
+def run_owned(
+    command: list[str],
+    *,
+    timeout: float | None = None,
+    check: bool = False,
+    input: str | bytes | None = None,
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[Any]:
+    """Run a command with explicit subprocess-group ownership."""
+    if input is not None:
+        kwargs["stdin"] = subprocess.PIPE
+
+    with subprocess.Popen(
+        command,
+        start_new_session=os.name == "posix",
+        **kwargs,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(input=input, timeout=timeout)
+        except KeyboardInterrupt:
+            cancel_process(process)
+            raise
+        except BaseException:
+            signal_process(process, signal.SIGKILL)
+            process.wait()
+            raise
+
+        result = subprocess.CompletedProcess(
+            command, process.returncode, stdout, stderr
+        )
+        if check:
+            result.check_returncode()
+        return result

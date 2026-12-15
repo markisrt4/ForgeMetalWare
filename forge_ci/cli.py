@@ -57,6 +57,7 @@ from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.executions import record
 from forge_core.live_report import LiveReport, StageEvent
+from forge_core.process_control import cancel_process
 
 
 def main(
@@ -374,9 +375,11 @@ def main(
                 ):
                     return main(_config=python_config)
                 python_status = main(_config=python_config)
-                if python_status and args.fail_fast:
+                if python_status == 130 or (python_status and args.fail_fast):
                     return python_status
                 native_status = main(_config=native_config)
+                if native_status == 130:
+                    return 130
                 return int(bool(python_status or native_status))
             config = {key: value for key, value in config.items() if key != "native"}
             config["language"] = "python"
@@ -1294,23 +1297,7 @@ def main(
                         log.write((message + "\n").encode())
                         log.flush()
                         timer.cancel()
-                        try:
-                            if os.name == "posix":
-                                os.killpg(process.pid, signal.SIGINT)
-                            elif process.poll() is None:
-                                process.terminate()
-                            process.wait(timeout=5)
-                        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                            try:
-                                if os.name == "posix":
-                                    os.killpg(process.pid, signal.SIGKILL)
-                                elif process.poll() is None:
-                                    process.kill()
-                            except ProcessLookupError:
-                                pass
-                            process.wait()
-                        except ProcessLookupError:
-                            process.wait()
+                        cancel_process(process)
                         raise
                     except BaseException:
                         if process.poll() is None:
