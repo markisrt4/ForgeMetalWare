@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -42,16 +43,32 @@ def run_logged(
     log.write((heading + "\n").encode())
     log.flush()
     start = log.tell()
+    renderer = _active_renderer.get()
+    finished = threading.Event()
+
+    def follow() -> None:
+        # Use a separate descriptor so reading cannot move the writer's offset.
+        with Path(log.name).open("rb") as reader:
+            reader.seek(start)
+            while True:
+                chunk = reader.read(65536)
+                if chunk:
+                    if renderer is None:
+                        print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
+                    else:
+                        renderer.output(chunk)
+                elif finished.wait(0.05):
+                    if reader.tell() >= os.fstat(reader.fileno()).st_size:
+                        break
+
+    follower = threading.Thread(target=follow, daemon=True)
+    follower.start()
     try:
         return runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     finally:
-        log.seek(start)
-        while chunk := log.read(65536):
-            renderer = _active_renderer.get()
-            if renderer is None:
-                print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
-            else:
-                renderer.output(chunk)
+        log.flush()
+        finished.set()
+        follower.join()
         log.seek(0, os.SEEK_END)
 
 

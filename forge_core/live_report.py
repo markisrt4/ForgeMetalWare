@@ -95,7 +95,8 @@ class LiveReport:
         for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
-            "\n".join(self.recent_lines()) or "Waiting for output...", style=self.activity_style(),
+            "\n".join(self.recent_lines()) or "Waiting for output...",
+            style=self.activity_style(),
         )
         return panel(
             group(
@@ -165,7 +166,8 @@ class LiveReport:
             r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean
         )
         if (
-            progress and any(marker in progress[1] for marker in "FEX")
+            progress
+            and any(marker in progress[1] for marker in "FEX")
             or re.match(r"^\s*(?:FAILED|ERROR)\s+", clean)
             or re.search(r"\b[1-9]\d* (?:failed|errors?)\b", clean)
         ):

@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import json
 import os
 import re
 import shlex
@@ -403,6 +404,10 @@ def main() -> int:
         "--clear", action="store_true", help="Clear current branch reports"
     )
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--history", action="store_true", help="List retained reports")
+    parser.add_argument(
+        "--json", action="store_true", help="Print retained reports as JSON"
+    )
     args = parser.parse_args()
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
@@ -446,7 +451,10 @@ def main() -> int:
         or args.clear
         or (args.filename is None and sys.stdin.isatty())
     ):
-        if args.filename is not None or sum((args.last, args.status, args.clear)) > 1:
+        if (
+            args.filename is not None
+            or sum((args.last, args.status, args.clear, args.history, args.json)) > 1
+        ):
             parser.error("Choose one diagnostic session operation")
         try:
             store = DiagnosticStore(args.repo)
@@ -456,6 +464,27 @@ def main() -> int:
                 return 0
             if args.status:
                 print(f"Retained reports: {len(store.reports())}")
+                return 0
+            if args.history or args.json:
+                reports = store.reports()
+                if args.json:
+                    print(
+                        json.dumps(
+                            {
+                                "branch": store.branch,
+                                "reports": [
+                                    report.decode("utf-8", errors="replace")
+                                    for report in reports
+                                ],
+                            }
+                        )
+                    )
+                else:
+                    for index, report in enumerate(reports, 1):
+                        header = report.decode("utf-8", errors="replace").splitlines()[
+                            :4
+                        ]
+                        print(f"Report {index}: " + " | ".join(header))
                 return 0
             data = store.render(last=args.last)
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
