@@ -36,7 +36,7 @@ class LiveReport:
             module = importlib.import_module("rich.live")
             self.live = module.Live("", refresh_per_second=4, transient=True)
             self.live.start()
-        except (ImportError, OSError):
+        except (ImportError, OSError, RuntimeError, ValueError):
             self.live = None
 
     def refresh(self) -> None:
@@ -55,7 +55,7 @@ class LiveReport:
             )
             lines.extend(["", "Recent activity:", *self.activity])
             self.live.update(module.Text("\n".join(lines)))
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             self.close()
 
     def stage(self, event: StageEvent) -> None:
@@ -81,4 +81,7 @@ class LiveReport:
         """Restore the terminal before printing permanent results."""
         if self.live is not None:
             live, self.live = self.live, None
-            live.stop()
+            try:
+                live.stop()
+            except (OSError, RuntimeError, ValueError):
+                pass
