@@ -1204,7 +1204,10 @@ def main(
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
                 if copy(summary):
-                    print("Accumulated diagnostics submitted to clipboard transport.", flush=True)
+                    print(
+                        "Accumulated diagnostics submitted to clipboard transport.",
+                        flush=True,
+                    )
                 else:
                     print(
                         "Clipboard unavailable; diagnostic output remains available.",
