@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,7 @@ from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
+from forge_core.diagnostic_store import DiagnosticStore
 
 
 def main(
@@ -1170,7 +1172,7 @@ def main(
                 status = 1
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
-            if results[-1][1] in {"WARN", "FAIL"}:
+            if results[-1][1] in {"WARN", "FAIL"} or "forge_ci.advanced_cli" in command:
                 diagnostic_ranges.append((stage_start, log.tell()))
         if publication is not None and not status and _publication is None:
             stage_start = log.tell()
@@ -1190,17 +1192,24 @@ def main(
         print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
-        if clipboard and (status or any(row[1] == "WARN" for row in results)):
+        if status or any(row[1] == "WARN" for row in results) or args.advanced:
             summary = quality_report(
                 root, log, diagnostic_ranges, summary_text, log_path
             )
-            if copy(summary):
-                print("Diagnostic report submitted to clipboard transport.", flush=True)
-            else:
-                print(
-                    "Clipboard unavailable; diagnostic output remains available.",
-                    file=sys.stderr,
-                )
+            try:
+                store = DiagnosticStore(root)
+                store.append(summary)
+                summary = store.render()
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            if clipboard:
+                if copy(summary):
+                    print("Accumulated diagnostics submitted to clipboard transport.", flush=True)
+                else:
+                    print(
+                        "Clipboard unavailable; diagnostic output remains available.",
+                        file=sys.stderr,
+                    )
         if log_path is not None:
             print(f"Diagnostic log: {log_path}", flush=True)
             print(
