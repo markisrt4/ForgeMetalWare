@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 import importlib
 import os
+import re
 import sys
 import time
 from collections import Counter, deque
@@ -37,6 +38,8 @@ class LiveReport:
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=4)
         self.partial = ""
+        self.pytest_active = False
+        self.pytest_failed = False
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         if plain or not sys.stdout.isatty() or os.environ.get("CI"):
             return
@@ -92,7 +95,7 @@ class LiveReport:
         for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
-            "\n".join(self.recent_lines()) or "Waiting for output...", style="dim"
+            "\n".join(self.recent_lines()) or "Waiting for output...", style=self.activity_style(),
         )
         return panel(
             group(
@@ -118,6 +121,8 @@ class LiveReport:
         """Record a stage transition and preserve planned stage order."""
         if event.outcome == "RUN":
             self.stage_started = time.monotonic()
+            self.pytest_active = False
+            self.pytest_failed = False
         for index, previous in enumerate(self.events):
             if previous.name == event.name and previous.outcome in {"WAIT", "RUN"}:
                 self.events[index] = event
@@ -139,12 +144,38 @@ class LiveReport:
         """Assemble logical lines across arbitrary subprocess read boundaries."""
         for character in self.decoder.decode(chunk):
             if character == "\n":
+                self.observe_pytest(self.partial)
                 self.activity.append(self.partial)
                 self.partial = ""
             elif character == "\r":
                 self.partial = ""
             else:
                 self.partial = (self.partial + character)[-160:]
+
+        self.observe_pytest(self.partial)
+
+    def observe_pytest(self, line: str) -> None:
+        """Track standard pytest progress without clearing observed failures."""
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if clean.startswith("+ ") and re.search(r"(?:^|\s)-m\s+pytest(?:\s|$)", clean):
+            self.pytest_active = True
+        if not self.pytest_active:
+            return
+        progress = re.fullmatch(
+            r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean
+        )
+        if (
+            progress and any(marker in progress[1] for marker in "FEX")
+            or re.match(r"^\s*(?:FAILED|ERROR)\s+", clean)
+            or re.search(r"\b[1-9]\d* (?:failed|errors?)\b", clean)
+        ):
+            self.pytest_failed = True
+
+    def activity_style(self) -> str:
+        """Keep pytest activity green until a failure marker is observed."""
+        if not self.pytest_active:
+            return "dim"
+        return "red" if self.pytest_failed else "green"
 
     def recent_lines(self) -> list[str]:
         """Include the unfinished line without treating chunks as new lines."""
