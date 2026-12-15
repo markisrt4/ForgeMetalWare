@@ -44,3 +44,24 @@ def apply_edits(source: str, edits: list[Edit]) -> str:
         previous = edit.start
     ast.parse(source)
     return source
+
+
+def return_none_edit(source: str, row: int) -> Edit | None:
+    """Remove an explicit None return while preserving the return statement."""
+    lines = source.splitlines(keepends=True)
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Return) or node.lineno != row:
+            continue
+        value = node.value
+        if not isinstance(value, ast.Constant) or value.value is not None:
+            continue
+        if node.end_lineno != row or node.end_col_offset is None:
+            continue
+        line = lines[row - 1]
+        start = len(line.encode("utf-8")[:node.col_offset].decode("utf-8"))
+        end = len(line.encode("utf-8")[:node.end_col_offset].decode("utf-8"))
+        if line[start:end].strip() != "return None":
+            continue
+        offset = sum(map(len, lines[:row - 1]))
+        return Edit(offset + start, offset + end, "return")
+    return None
