@@ -4,7 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic, classification
-from forge_ci.advanced_fix import Edit, apply_edits, exception_edit, return_none_edit, try_return_edit
+from forge_ci.advanced_fix import (
+    Edit,
+    apply_edits,
+    exception_edit,
+    return_none_edit,
+    try_return_edit,
+)
 
 
 @dataclass(frozen=True)
