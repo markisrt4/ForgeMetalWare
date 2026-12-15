@@ -357,3 +357,37 @@ to validate and publish safe corrections. Use `forge-ci fix` followed by
 `forge-ci validate` when publication is not authorized. Use `--include-existing`
 only after reviewing existing unstaged tracked changes. Formal CI does not
 apply corrections unless explicitly requested.
+
+
+## GUI regression testing
+
+Opt in to isolated GUI tests in the repository's Forge CI TOML configuration:
+
+```toml
+[testing.gui]
+backend = "xvfb"
+width = 1280
+height = 720
+depth = 24
+```
+
+On Debian/Ubuntu (including GitHub Actions), install the runtime dependencies:
+
+```sh
+sudo apt-get install xvfb xauth x11-utils
+```
+
+On Termux, enable the X11 repository and check availability of Xvfb,
+xauth and xdpyinfo for the installed distribution. Missing dependencies
+fail the test stage rather than falling back to the desktop.
+
+Run `forge-ci test` or `forge-ci validate` normally. Each pytest stage
+receives its own authenticated virtual display. Tk, Qt and GTK can use
+the X11 backend without opening windows on the active desktop.
+
+Use `backend = "interactive"` only for deliberate desktop testing.
+Use `backend = "none"` to remove inherited display access without
+starting a server. Omitting the GUI section preserves existing behavior
+and does not require Xvfb. This is environment isolation, not a security
+sandbox for untrusted test code. Native GPU and hardware validation
+remain separate.
