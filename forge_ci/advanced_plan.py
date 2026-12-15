@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic, classification
-from forge_ci.advanced_fix import Edit, apply_edits, exception_edit, return_none_edit
+from forge_ci.advanced_fix import Edit, apply_edits, exception_edit, return_none_edit, try_return_edit
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ def plan(root: Path, diagnostics: list[Diagnostic]) -> list[Candidate]:
         path = root / diagnostic.filename
         edit = None
         disposition = classification(diagnostic.code)
-        if diagnostic.code in {"TRY004", "RET501"}:
+        if diagnostic.code in {"TRY004", "RET501", "TRY300"}:
             try:
                 resolved = path.resolve(strict=True)
                 if (
@@ -38,10 +38,14 @@ def plan(root: Path, diagnostics: list[Diagnostic]) -> list[Candidate]:
                 edit = (
                     exception_edit(source, diagnostic.row, diagnostic.column)
                     if diagnostic.code == "TRY004"
+                    else try_return_edit(source, diagnostic.row)
+                    if diagnostic.code == "TRY300"
                     else return_none_edit(source, diagnostic.row)
                 )
                 if edit is not None:
                     apply_edits(source, [edit])
+                    if diagnostic.code in {"RET501", "TRY300"}:
+                        disposition = "automatic"
             except (OSError, ValueError, SyntaxError):
                 edit = None
         candidates.append(Candidate(diagnostic, disposition, edit))
