@@ -443,7 +443,7 @@ def main(
                             )
                         )
                     return validate_native(
-                        root, native_stages, fail_fast=args.fail_fast
+                        root, native_stages, fail_fast=args.fail_fast, plain=args.plain or args.verbose
                     )
                 if args.action in {"build", "types", "test"}:
                     return run(root, roots, variants, args.action)
