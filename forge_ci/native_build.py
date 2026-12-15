@@ -118,7 +118,10 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             configure.append(f"-DCMAKE_{language}_COMPILER={executable}")
             if sanitizer != "none":
                 status = probe(
-                    root, executable, sanitizer, environment,
+                    root,
+                    executable,
+                    sanitizer,
+                    environment,
                     language="c" if language == "C" else "c++",
                 )
                 if status:

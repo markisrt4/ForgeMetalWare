@@ -22,8 +22,12 @@ def runtime_guidance(compiler: str, diagnostic: str) -> str:
 
 
 def probe(
-    root: Path, compiler: str, sanitizer: str, environment: dict[str, str],
-    *, language: str = "c"
+    root: Path,
+    compiler: str,
+    sanitizer: str,
+    environment: dict[str, str],
+    *,
+    language: str = "c",
 ) -> int:
     """Compile and link a minimal program using the requested sanitizer."""
     with tempfile.TemporaryDirectory(prefix="forge-native-probe-") as directory:
