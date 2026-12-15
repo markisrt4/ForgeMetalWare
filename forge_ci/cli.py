@@ -79,6 +79,9 @@ def main(
         "--fail-fast", action="store_true", help="Stop after the first failed stage"
     )
     parser.add_argument("--extra", action="append", default=[])
+    parser.add_argument("--advanced", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--rule", action="append", default=[])
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument(
         "--check", action="store_true", help="Read-only quality validation"
@@ -127,6 +130,17 @@ def main(
     separator = arguments.index("--") if "--" in arguments else len(arguments)
     args = parser.parse_args(arguments[:separator])
     forwarded = arguments[separator + 1 :]
+    if args.advanced:
+        if args.action != "fix" or args.push or args.sync or forwarded or args.extra:
+            parser.error("Advanced review requires standalone fix without publication")
+        from forge_ci.advanced_cli import main as advanced_main
+
+        review_args = ["--repo", str(args.repo)]
+        for rule in args.rule:
+            review_args.extend(["--rule", rule])
+        return advanced_main(review_args)
+    if args.dry_run or args.rule:
+        parser.error("--dry-run and --rule require fix --advanced")
     if args.check and args.action != "quality":
         parser.error("--check requires quality")
     if args.check and args.push:
