@@ -14,8 +14,17 @@ def git(root: Path, *args: str) -> None:
 def test_retained_reports(tmp_path: Path) -> None:
     """Retain distinct reports across independent store instances."""
     git(tmp_path, "init")
-    git(tmp_path, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-        "commit", "--allow-empty", "-m", "Initial")
+    git(
+        tmp_path,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Initial",
+    )
     store = DiagnosticStore(tmp_path)
     store.append(b"first failure")
     store.append(b"second failure")
