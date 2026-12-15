@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from forge_ci.publish import Publication
+from forge_ci.publish import Publication, record_corrections, resumable
 
 
 def git(root: Path, *args: str) -> None:
@@ -71,3 +71,46 @@ def test_remote_changes_during_validation(repositories: tuple[Path, Path]) -> No
     git(other, "push")
     with pytest.raises(ValueError, match="Upstream changed"):
         publication.finish()
+
+
+def test_resume_recorded_corrections(repositories: tuple[Path, Path]) -> None:
+    local, other = repositories
+    (local / "sample.txt").write_text("corrected", encoding="utf-8")
+    record_corrections(local)
+    assert resumable(local)
+    publication = Publication(local)
+    publication.capture()
+    assert publication.finish() == 0
+    git(other, "pull", "--ff-only")
+    assert (other / "sample.txt").read_text(encoding="utf-8") == "corrected"
+    assert not resumable(local)
+
+
+def test_modified_receipt_rejected(repositories: tuple[Path, Path]) -> None:
+    local, _ = repositories
+    path = local / "sample.txt"
+    path.write_text("corrected", encoding="utf-8")
+    record_corrections(local)
+    path.write_text("manual edit", encoding="utf-8")
+    assert not resumable(local)
+    with pytest.raises(ValueError, match="clean working tree"):
+        Publication(local)
+
+
+def test_failed_validation_can_resume(repositories: tuple[Path, Path]) -> None:
+    local, _ = repositories
+    publication = Publication(local)
+    (local / "sample.txt").write_text("corrected", encoding="utf-8")
+    publication.capture()
+    assert resumable(local)
+    retry = Publication(local)
+    retry.capture()
+    assert retry.finish() == 0
+
+
+def test_untracked_changes_invalidate_receipt(repositories: tuple[Path, Path]) -> None:
+    local, _ = repositories
+    (local / "sample.txt").write_text("corrected", encoding="utf-8")
+    record_corrections(local)
+    (local / "unrelated.txt").write_text("manual", encoding="utf-8")
+    assert not resumable(local)

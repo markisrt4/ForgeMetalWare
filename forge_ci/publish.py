@@ -1,6 +1,9 @@
 """Publish deterministic corrections from a clean tracked checkout."""
 
+import hashlib
+import json
 import os
+import tempfile
 import subprocess
 from pathlib import Path
 
@@ -35,6 +38,44 @@ def snapshot(root: Path) -> tuple[bytes, bytes]:
     return changes, git(root, "diff", "--binary", "HEAD", "--")
 
 
+def correction_manifest(root: Path) -> Path:
+    """Locate transaction metadata outside the tracked working tree."""
+    return Path(os.fsdecode(git(root, "rev-parse", "--absolute-git-dir").strip())) / "forge-corrections.json"
+
+
+def correction_receipt(root: Path) -> dict[str, object]:
+    """Bind corrections to the exact branch, revision and tracked diff."""
+    changes, diff = snapshot(root)
+    return {
+        "identity": [os.fsdecode(value) for value in identity(root)],
+        "status": hashlib.sha256(changes).hexdigest(),
+        "diff": hashlib.sha256(diff).hexdigest(),
+    }
+
+
+def resumable(root: Path) -> bool:
+    """Recognize only an unchanged previously recorded correction snapshot."""
+    try:
+        path = correction_manifest(root)
+        return not path.is_symlink() and json.loads(path.read_text(encoding="utf-8")) == correction_receipt(root)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
+def record_corrections(root: Path) -> None:
+    """Atomically record the current tracked correction snapshot."""
+    path = correction_manifest(root)
+    receipt = correction_receipt(root)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(receipt, stream)
+            stream.flush()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 class Publication:
     """Guard a single correction and validation transaction."""
 
@@ -44,8 +85,8 @@ class Publication:
         original = identity(root)
         if include_existing:
             snapshot(root)
-        elif status(root):
-            raise ValueError("fix --push requires a clean working tree")
+        elif status(root) and not resumable(root):
+            raise ValueError("fix --push requires a clean working tree or recorded corrections")
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
         remote = os.fsdecode(
             git(root, "config", "--get", f"branch.{branch}.remote").strip()
@@ -82,6 +123,8 @@ class Publication:
         if identity(self.root) != self.original:
             raise ValueError("Branch or revision changed during correction")
         self.corrected = snapshot(self.root)
+        if not self.include_existing:
+            record_corrections(self.root)
 
     def finish(self) -> int:
         """Publish only the contents captured before successful validation."""
@@ -97,6 +140,8 @@ class Publication:
         git(root, "fetch", "--", self.remote)
         if self.upstream != git(root, "rev-parse", "@{upstream}").strip():
             raise ValueError("Upstream changed during validation")
+        if identity(root) != original or snapshot(root) != corrected:
+            raise ValueError("Files or branch changed during remote verification")
         if not corrected[0]:
             if original[1] == self.upstream:
                 print("No corrections to publish.")
