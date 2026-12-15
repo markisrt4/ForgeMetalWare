@@ -18,8 +18,12 @@ from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.policy import DEFAULT_LOG_RETENTION
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.live_report import LiveReport, StageEvent
 
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
+
+
+_active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", default=None)
 
 
 def run_logged(
@@ -41,7 +45,11 @@ def run_logged(
     finally:
         log.seek(start)
         while chunk := log.read(65536):
-            print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
+            renderer = _active_renderer.get()
+            if renderer is None:
+                print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
+            else:
+                renderer.output(chunk)
         log.seek(0, os.SEEK_END)
 
 
@@ -50,6 +58,7 @@ def validate_native(
     stages: list[tuple[str, Callable[[], int]]],
     *,
     fail_fast: bool,
+    plain: bool = False,
 ) -> int:
     """Execute native gates with persistent logs and focused clipboard diagnostics."""
     state = os.environ.get("XDG_STATE_HOME") or tempfile.gettempdir()
@@ -76,6 +85,8 @@ def validate_native(
         suffix=".log",
         delete=False,
     ) as log:
+        renderer = LiveReport(plain=plain)
+        renderer_token = _active_renderer.set(renderer)
         token = _active_log.set(log)
         try:
             for name, action in stages:
@@ -84,7 +95,8 @@ def validate_native(
                     continue
                 start = log.tell()
                 started = time.monotonic()
-                print(name, flush=True)
+                renderer.stage(StageEvent(name, "RUN"))
+                renderer.output((name + "\n").encode())
                 log.write((name + "\n").encode())
                 try:
                     code = action()
@@ -100,10 +112,14 @@ def validate_native(
                 results.append(
                     (name, "FAIL" if code else "PASS", time.monotonic() - started, code)
                 )
+                renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
                 if code:
                     status = 1
                     ranges.append((start, log.tell()))
         finally:
+            was_live = renderer.live is not None
+            renderer.close()
+            _active_renderer.reset(renderer_token)
             _active_log.reset(token)
         summary = validation_summary(results, status)
         print(summary, flush=True)
@@ -111,6 +127,8 @@ def validate_native(
         log.flush()
         if status:
             report = quality_report(root, log, ranges, summary, log.name)
+            if was_live:
+                print(report.decode("utf-8", errors="replace"), flush=True)
             try:
                 store = DiagnosticStore(root)
                 store.append(report)
