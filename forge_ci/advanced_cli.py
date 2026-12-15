@@ -6,7 +6,23 @@ from pathlib import Path
 
 from forge_ci.advanced_apply import apply_safe
 from forge_ci.advanced_diagnostics import parse_diagnostics
-from forge_ci.advanced_plan import plan
+from forge_ci.advanced_plan import Candidate, plan
+
+
+def format_report(candidates: list[Candidate], label: str) -> str:
+    """Format unresolved diagnostics for terminal and clipboard review."""
+    report: list[str] = []
+    for candidate in candidates:
+        diagnostic = candidate.diagnostic
+        disposition = candidate.disposition
+        if candidate.edit is not None:
+            disposition += " (replacement available)"
+        report.append(
+            f"{diagnostic.filename}:{diagnostic.row}:{diagnostic.column}: "
+            f"{diagnostic.code} {disposition}"
+        )
+    report.append(f"{label}: {len(candidates)} violations; no files modified during review.")
+    return "\n".join(report)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,24 +57,18 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 diagnostics = parse_diagnostics(result.stdout)
             remaining = plan(root, diagnostics)
-            print(f"Advanced verification: {len(remaining)} remaining violations")
+            report = format_report(remaining, "Advanced verification")
+            print(report)
+            if remaining:
+                from forge_ci.clipboard import copy
+
+                copy(report.encode("utf-8"))
             return 0
         candidates = plan(root, diagnostics)
     except (OSError, ValueError, TypeError):
         print("Unable to generate advanced correction plan.")
         return 2
-    report: list[str] = []
-    for candidate in candidates:
-        diagnostic = candidate.diagnostic
-        disposition = candidate.disposition
-        if candidate.edit is not None:
-            disposition += " (replacement available)"
-        report.append(
-            f"{diagnostic.filename}:{diagnostic.row}:{diagnostic.column}: "
-            f"{diagnostic.code} {disposition}"
-        )
-    report.append(f"Advanced review: {len(candidates)} violations; no files modified.")
-    output = "\n".join(report)
+    output = format_report(candidates, "Advanced review")
     print(output)
     if candidates:
         from forge_ci.clipboard import copy
