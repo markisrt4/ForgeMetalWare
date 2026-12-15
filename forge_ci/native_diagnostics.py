@@ -23,7 +23,9 @@ from forge_core.live_report import LiveReport, StageEvent
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
 
 
-_active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", default=None)
+_active_renderer: ContextVar[LiveReport | None] = ContextVar(
+    "native_renderer", default=None
+)
 
 
 def run_logged(
