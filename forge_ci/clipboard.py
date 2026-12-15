@@ -343,9 +343,10 @@ def copy(data: bytes, *, verify: bool = False) -> bool:
         with open("/dev/tty", "wb") as terminal:
             terminal.write(b"\x1b]52;c;" + base64.b64encode(data) + b"\x07")
         print("OSC 52 transmitted; clipboard delivery is unconfirmed.", file=sys.stderr)
-        return True
     except OSError:
         return False
+    else:
+        return True
 
 
 def verify_termux(data: bytes) -> bool:

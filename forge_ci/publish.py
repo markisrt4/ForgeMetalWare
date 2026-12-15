@@ -3,8 +3,8 @@
 import hashlib
 import json
 import os
-import tempfile
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -40,7 +40,10 @@ def snapshot(root: Path) -> tuple[bytes, bytes]:
 
 def correction_manifest(root: Path) -> Path:
     """Locate transaction metadata outside the tracked working tree."""
-    return Path(os.fsdecode(git(root, "rev-parse", "--absolute-git-dir").strip())) / "forge-corrections.json"
+    return (
+        Path(os.fsdecode(git(root, "rev-parse", "--absolute-git-dir").strip()))
+        / "forge-corrections.json"
+    )
 
 
 def correction_receipt(root: Path) -> dict[str, object]:
@@ -57,7 +60,9 @@ def resumable(root: Path) -> bool:
     """Recognize only an unchanged previously recorded correction snapshot."""
     try:
         path = correction_manifest(root)
-        return not path.is_symlink() and json.loads(path.read_text(encoding="utf-8")) == correction_receipt(root)
+        return not path.is_symlink() and json.loads(
+            path.read_text(encoding="utf-8")
+        ) == correction_receipt(root)
     except (OSError, ValueError, subprocess.CalledProcessError):
         return False
 
@@ -66,7 +71,9 @@ def record_corrections(root: Path) -> None:
     """Atomically record the current tracked correction snapshot."""
     path = correction_manifest(root)
     receipt = correction_receipt(root)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as stream:
         temporary = Path(stream.name)
         try:
             json.dump(receipt, stream)
@@ -86,7 +93,9 @@ class Publication:
         if include_existing:
             snapshot(root)
         elif status(root) and not resumable(root):
-            raise ValueError("fix --push requires a clean working tree or recorded corrections")
+            raise ValueError(
+                "fix --push requires a clean working tree or recorded corrections"
+            )
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
         remote = os.fsdecode(
             git(root, "config", "--get", f"branch.{branch}.remote").strip()

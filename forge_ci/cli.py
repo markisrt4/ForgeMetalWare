@@ -37,7 +37,8 @@ from forge_ci.policy import (
     TOOL_VERSIONS,
     missing_stages,
 )
-from forge_ci.publish import Publication, identity, record_corrections, resumable, status as git_status
+from forge_ci.publish import Publication, identity, record_corrections, resumable
+from forge_ci.publish import status as git_status
 from forge_ci.python_adapter import commands
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.synchronize import synchronize
@@ -999,7 +1000,15 @@ def main(
             [sys.executable, "-I", "-m", "forge_ci.dependencies"],
             [sys.executable, "-I", "-m", "forge_ci.environment_health"],
         ]
-    if not correction_only and args.action in {"validate", "fix", "check", "types", "test", "build", "doctor"}:
+    if not correction_only and args.action in {
+        "validate",
+        "fix",
+        "check",
+        "types",
+        "test",
+        "build",
+        "doctor",
+    }:
         plan.insert(0, [*revision_command, "check"])
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append(
