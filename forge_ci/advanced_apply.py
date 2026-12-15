@@ -5,16 +5,16 @@ import tempfile
 from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic
-from forge_ci.advanced_fix import apply_edits, return_none_edit
+from forge_ci.advanced_fix import apply_edits, return_none_edit, try_return_edit
 
 
 def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
-    """Apply explicit None return corrections only; preserve other contracts."""
+    """Apply conservative return corrections; preserve exception contracts."""
     root = root.resolve(strict=True)
     changed = 0
     paths: dict[Path, list[Diagnostic]] = {}
     for diagnostic in diagnostics:
-        if diagnostic.code != "RET501":
+        if diagnostic.code not in {"RET501", "TRY300"}:
             continue
         path = root / diagnostic.filename
         resolved = path.resolve(strict=True)
@@ -33,7 +33,7 @@ def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
         edits = {
             edit
             for finding in findings
-            if (edit := return_none_edit(source, finding.row)) is not None
+            if (edit := (try_return_edit(source, finding.row) if finding.code == "TRY300" else return_none_edit(source, finding.row))) is not None
         }
         if not edits:
             continue
