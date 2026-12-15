@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     if candidates:
         from forge_ci.clipboard import copy
 
-        copy(output)
+        copy(output.encode("utf-8"))
     return int(bool(candidates))
 
 
