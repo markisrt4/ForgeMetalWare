@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import importlib
 import os
 import sys
@@ -35,7 +36,8 @@ class LiveReport:
         self.title = title
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=4)
-        self.started = time.monotonic()
+        self.partial = ""
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         if plain or not sys.stdout.isatty() or os.environ.get("CI"):
             return
         if os.environ.get("TERM") == "dumb":
@@ -90,7 +92,7 @@ class LiveReport:
         for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
-            "\n".join(self.activity) or "Waiting for output...", style="dim"
+            "\n".join(self.recent_lines()) or "Waiting for output...", style="dim"
         )
         return panel(
             group(
@@ -130,10 +132,26 @@ class LiveReport:
             sys.stdout.buffer.write(chunk)
             sys.stdout.buffer.flush()
             return
-        self.activity.extend(
-            line[:160] for line in chunk.decode("utf-8", errors="replace").splitlines()
-        )
+        self.capture_activity(chunk)
         self.refresh()
+
+    def capture_activity(self, chunk: bytes) -> None:
+        """Assemble logical lines across arbitrary subprocess read boundaries."""
+        for character in self.decoder.decode(chunk):
+            if character == "\n":
+                self.activity.append(self.partial)
+                self.partial = ""
+            elif character == "\r":
+                self.partial = ""
+            else:
+                self.partial = (self.partial + character)[-160:]
+
+    def recent_lines(self) -> list[str]:
+        """Include the unfinished line without treating chunks as new lines."""
+        lines = list(self.activity)
+        if self.partial:
+            lines.append(self.partial)
+        return lines[-4:]
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
