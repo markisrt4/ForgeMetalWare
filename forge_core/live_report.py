@@ -39,6 +39,8 @@ class LiveReport:
         self.activity: deque[str] = deque(maxlen=4)
         self.pending_cr = False
         self.partial = ""
+        self.cancelling = False
+        self.pytest_percent: int | None = None
         self.pytest_active = False
         self.pytest_failed = False
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -65,12 +67,23 @@ class LiveReport:
         events = list(self.events)
         counts = Counter(event.outcome for event in events)
         completed = sum(
-            counts[key] for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP")
+            counts[key]
+            for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "CANCELLED")
         )
         total = len(events)
+        percent = int(100 * completed / total) if total else 0
+        progress_style = (
+            "yellow"
+            if self.cancelling or counts["CANCELLED"]
+            else "red"
+            if counts["FAIL"]
+            else "green"
+            if total and completed == total
+            else "cyan"
+        )
         heading = rich_text(
             f"{self.title} | {time.monotonic() - self.started:.1f}s | "
-            f"{completed}/{total} stages",
+            f"{completed}/{total} stages ({percent}%)",
             style="bold cyan",
         )
         grid = table(expand=True, box=None, pad_edge=False)
@@ -81,6 +94,7 @@ class LiveReport:
             "PASS": "green",
             "CACHED PASS": "green",
             "FAIL": "bold red",
+            "CANCELLED": "bold yellow",
             "WARN": "yellow",
             "RUN": "bold cyan",
             "WAIT": "dim",
@@ -96,19 +110,56 @@ class LiveReport:
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
         stats = rich_text()
-        for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "WAIT"):
+        compact = self.live is not None and self.live.console.width < 90
+        for key in (
+            "PASS",
+            "CACHED PASS",
+            "FAIL",
+            "WARN",
+            "SKIP",
+            "CANCELLED",
+            "WAIT",
+        ):
+            if compact and not counts[key]:
+                continue
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
             "\n".join(self.recent_lines()) or "Waiting for output...",
             style=self.activity_style(),
         )
+        pytest_progress = []
+        if self.pytest_active and self.pytest_percent is not None:
+            pytest_progress = [
+                rich_text(
+                    f"Pytest progress: {self.pytest_percent}%",
+                    style="bold cyan",
+                ),
+                bar(
+                    total=100,
+                    completed=self.pytest_percent,
+                    complete_style=progress_style,
+                    finished_style=progress_style,
+                ),
+            ]
         return panel(
             group(
                 heading,
-                bar(total=max(total, 1), completed=completed),
+                bar(
+                    total=max(total, 1),
+                    completed=completed,
+                    complete_style=progress_style,
+                    finished_style=progress_style,
+                ),
                 grid,
+                *pytest_progress,
                 panel(activity, title="Recent activity"),
                 stats,
+                rich_text(
+                    "Cancelling... Ctrl+C to force termination"
+                    if self.cancelling
+                    else "Ctrl+C to cancel",
+                    style="bold yellow" if self.cancelling else "dim",
+                ),
             ),
             title="Forge CI",
             border_style="cyan",
@@ -126,6 +177,7 @@ class LiveReport:
         """Record a stage transition and preserve planned stage order."""
         if event.outcome == "RUN":
             self.stage_started = time.monotonic()
+            self.pytest_percent = None
             self.pytest_active = False
             self.pytest_failed = False
         for index, previous in enumerate(self.events):
@@ -167,6 +219,18 @@ class LiveReport:
             self.pytest_active = True
         if not self.pytest_active:
             return
+        percentage = re.fullmatch(
+            r"(?:\S+\.py\s+)?[.FEsxX]+\s+"
+            r"\[\s*(\d{1,3})%\]\s*"
+            r"|\S+\.py::.+?\s+"
+            r"(?:PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS|XFAILED|XPASSED)"
+            r"\s+\[\s*(\d{1,3})%\]\s*",
+            clean,
+        )
+        if percentage:
+            value = int(percentage[1] or percentage[2])
+            if 0 <= value <= 100:
+                self.pytest_percent = max(self.pytest_percent or 0, value)
         progress = re.fullmatch(
             r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean
         )
@@ -177,6 +241,11 @@ class LiveReport:
             or re.search(r"\b[1-9]\d* (?:failed|errors?)\b", clean)
         ):
             self.pytest_failed = True
+
+    def cancel(self) -> None:
+        """Show cancellation while subprocess cleanup is in progress."""
+        self.cancelling = True
+        self.refresh()
 
     def activity_style(self) -> str:
         """Keep pytest activity green until a failure marker is observed."""

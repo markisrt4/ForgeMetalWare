@@ -1253,7 +1253,7 @@ def main(
                         env=test_environment,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,
-                        start_new_session=bool(deadline) and os.name == "posix",
+                        start_new_session=os.name == "posix",
                     ) as process,
                 ):
                     assert process.stdout is not None
@@ -1287,9 +1287,34 @@ def main(
                                 log.flush()
                                 renderer.output(chunk)
                         result = process.wait()
+                    except KeyboardInterrupt:
+                        renderer.cancel()
+                        message = "Cancelling validation..."
+                        renderer.output((message + "\n").encode())
+                        log.write((message + "\n").encode())
+                        log.flush()
+                        timer.cancel()
+                        try:
+                            if os.name == "posix":
+                                os.killpg(process.pid, signal.SIGINT)
+                            elif process.poll() is None:
+                                process.terminate()
+                            process.wait(timeout=5)
+                        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                            try:
+                                if os.name == "posix":
+                                    os.killpg(process.pid, signal.SIGKILL)
+                                elif process.poll() is None:
+                                    process.kill()
+                            except ProcessLookupError:
+                                pass
+                            process.wait()
+                        except ProcessLookupError:
+                            process.wait()
+                        raise
                     except BaseException:
                         if process.poll() is None:
-                            if deadline and os.name == "posix":
+                            if os.name == "posix":
                                 os.killpg(process.pid, signal.SIGKILL)
                             else:
                                 process.kill()
@@ -1327,6 +1352,12 @@ def main(
                     if failed:
                         status = 1
                         blocked = args.fail_fast or prerequisite(command, args.action)
+            except KeyboardInterrupt:
+                status = 130
+                blocked = True
+                results.append((name, "CANCELLED", time.monotonic() - started, 130))
+                log.write(b"Validation cancelled by user.\n")
+                log.flush()
             except OSError as exc:
                 message = str(exc)
                 print(message, file=sys.stderr)
