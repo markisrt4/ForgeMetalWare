@@ -116,8 +116,11 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             if executable is None:
                 raise ValueError(f"{name} is required")
             configure.append(f"-DCMAKE_{language}_COMPILER={executable}")
-            if language == "C" and sanitizer != "none":
-                status = probe(root, executable, sanitizer, environment)
+            if sanitizer != "none":
+                status = probe(
+                    root, executable, sanitizer, environment,
+                    language="c" if language == "C" else "c++",
+                )
                 if status:
                     return status
     result = run_logged(
