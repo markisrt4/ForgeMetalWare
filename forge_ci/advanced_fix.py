@@ -65,3 +65,37 @@ def return_none_edit(source: str, row: int) -> Edit | None:
         offset = sum(map(len, lines[: row - 1]))
         return Edit(offset + start, offset + end, "return")
     return None
+
+
+def try_return_edit(source: str, row: int) -> Edit | None:
+    """Move a terminal literal return into else."""
+    lines = source.splitlines(keepends=True)
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Try) or node.orelse or node.finalbody:
+            continue
+        if not node.handlers or len(node.body) < 2:
+            continue
+        tail = node.body[-1]
+        if not isinstance(tail, ast.Return) or tail.lineno != row:
+            continue
+        if tail.end_lineno != row or node.end_lineno is None:
+            continue
+        # Only constants cannot introduce an exception outside the handler.
+        if tail.value is not None and not isinstance(tail.value, ast.Constant):
+            continue
+        line = lines[row - 1]
+        indent = line[: len(line) - len(line.lstrip())]
+        parent = lines[node.lineno - 1][: node.col_offset]
+        if not indent.startswith(parent) or indent == parent:
+            continue
+        if not line.lstrip().startswith("return"):
+            continue
+        last = lines[node.end_lineno - 1]
+        newline = "\r\n" if line.endswith("\r\n") else "\n"
+        if not line.endswith("\n") or not last.endswith("\n"):
+            continue
+        start = sum(map(len, lines[: row - 1]))
+        end = sum(map(len, lines[: node.end_lineno]))
+        middle = "".join(lines[row : node.end_lineno])
+        return Edit(start, end, middle + parent + "else:" + newline + line)
+    return None
