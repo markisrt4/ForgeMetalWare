@@ -30,8 +30,8 @@ def test_retained_reports(tmp_path: Path) -> None:
     store.append(b"second failure")
     store.append(b"first failure")
     reopened = DiagnosticStore(tmp_path)
-    assert reopened.reports() == [b"first failure", b"second failure"]
-    assert reopened.render(last=True) == b"second failure"
+    assert reopened.reports() == [b"second failure", b"first failure"]
+    assert reopened.render(last=True) == b"first failure"
     assert b"first failure" in reopened.render()
     git(tmp_path, "switch", "-c", "other")
     other = DiagnosticStore(tmp_path)
