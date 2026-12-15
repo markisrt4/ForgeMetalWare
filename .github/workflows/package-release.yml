@@ -1,7 +1,17 @@
 name: Package release candidate
+run-name: Forge release / ${{ inputs.request_id || 'manual' }}
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        type: string
+        required: false
+      expected_sha:
+        type: string
+        required: false
+      manifest_sha256:
+        type: string
+        required: false
       publish:
         description: Publish a versioned GitHub release
         type: boolean
@@ -46,6 +56,17 @@ jobs:
         with:
           name: forge-ci-wheel-${{ github.sha }}
           path: dist
+      - name: Bind CLI approval to the exact revision and assets
+        if: inputs.request_id != '' || inputs.expected_sha != '' || inputs.manifest_sha256 != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          REQUEST: ${{ inputs.request_id }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUEST" =~ ^[0-9a-f-]{36}$ ]]
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$MANIFEST" = "$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)"
       - name: Check distribution credentials
         env:
           GH_TOKEN: ${{ secrets.FORGE_RELEASE_TOKEN }}

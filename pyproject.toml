@@ -14,6 +14,7 @@ terminal = ["rich>=13"]
 
 [project.scripts]
 forge-ci = "forge_ci.cli:main"
+forge-release = "forge_ci.release:main"
 forge-audit = "forge_audit.cli:main"
 forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
