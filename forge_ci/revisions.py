@@ -535,7 +535,16 @@ def reconcile_requirements(
         return False
     if dry_run:
         return True
-    return all(inspect(dep).result == "matching" for dep, _ in statuses)
+    verified = True
+    for dep, _ in statuses:
+        status = inspect(dep)
+        if status.result != "matching":
+            print(
+                f"{dep.name}: verification after installation failed ({status.result}).",
+                file=sys.stderr,
+            )
+            verified = False
+    return verified
 
 
 def check(
@@ -722,6 +731,9 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         ]
         if protected:
             print("Protected dependencies: " + ", ".join(protected), file=sys.stderr)
+            for dep, status in statuses:
+                if dep.name in protected:
+                    print(repair_instructions(root, dep, status), file=sys.stderr)
             if args.json:
                 print(json.dumps({"success": False, "protected": protected}))
             return 1
@@ -730,9 +742,16 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             for dep, status in statuses
             if status.result != "optional-missing" or args.names
         ]
-        resolved = reconcile_requirements(
-            active, dry_run=args.dry_run, json_output=args.json
-        )
+        if args.dry_run and any(
+            repair_policy(dep, status) == "replace-local" for dep, status in active
+        ):
+            for dep, status in active:
+                synchronize(dep, status, dry_run=True, replace_local=args.replace_local)
+            resolved = True
+        else:
+            resolved = reconcile_requirements(
+                active, dry_run=args.dry_run, json_output=args.json
+            )
         health: int | None = None
         if resolved and not args.dry_run:
             health = subprocess.run(
