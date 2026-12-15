@@ -4,6 +4,7 @@ import argparse
 import subprocess
 from pathlib import Path
 
+from forge_ci.advanced_apply import apply_safe
 from forge_ci.advanced_diagnostics import parse_diagnostics
 from forge_ci.advanced_plan import plan
 
@@ -13,6 +14,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--rule", action="append", default=[])
+    parser.add_argument("--fix", action="store_true")
     args = parser.parse_args(argv)
     root = args.repo.resolve()
     command = ["ruff", "check", "--no-fix", "--no-fix-only", "--output-format", "json"]
@@ -26,7 +28,12 @@ def main(argv: list[str] | None = None) -> int:
         if result.returncode not in (0, 1):
             print(result.stderr)
             return 2
-        candidates = plan(root, parse_diagnostics(result.stdout))
+        diagnostics = parse_diagnostics(result.stdout)
+        if args.fix:
+            changed = apply_safe(root, diagnostics)
+            print(f"Advanced corrections applied: {changed}")
+            return 0
+        candidates = plan(root, diagnostics)
     except (OSError, ValueError, TypeError):
         print("Unable to generate advanced correction plan.")
         return 2
