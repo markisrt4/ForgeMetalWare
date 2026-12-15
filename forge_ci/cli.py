@@ -824,7 +824,14 @@ def main(
             if forwarded:
                 for command in corrections:
                     command[-1:] = ["--", *forwarded]
-            plan = corrections + plan
+            if args.push or _publication is not None or "quality" in arguments[:separator]:
+                plan = corrections + plan
+            else:
+                plan = (
+                    [[sys.executable, "-I", "-m", "forge_ci.dependencies"]]
+                    if strict
+                    else []
+                ) + corrections
     else:
         plan = (
             docs
