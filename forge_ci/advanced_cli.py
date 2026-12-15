@@ -32,6 +32,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.fix:
             changed = apply_safe(root, diagnostics)
             print(f"Advanced corrections applied: {changed}")
+            if changed:
+                result = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False
+                )
+                if result.returncode not in (0, 1):
+                    print(result.stderr)
+                    return 2
+                diagnostics = parse_diagnostics(result.stdout)
+            remaining = plan(root, diagnostics)
+            print(f"Advanced verification: {len(remaining)} remaining violations")
             return 0
         candidates = plan(root, diagnostics)
     except (OSError, ValueError, TypeError):
