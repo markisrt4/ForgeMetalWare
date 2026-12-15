@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic, classification
-from forge_ci.advanced_fix import Edit, apply_edits, exception_edit
+from forge_ci.advanced_fix import Edit, apply_edits, exception_edit, return_none_edit
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ def plan(root: Path, diagnostics: list[Diagnostic]) -> list[Candidate]:
         path = root / diagnostic.filename
         edit = None
         disposition = classification(diagnostic.code)
-        if diagnostic.code == "TRY004":
+        if diagnostic.code in {"TRY004", "RET501"}:
             try:
                 resolved = path.resolve(strict=True)
                 if (
@@ -35,7 +35,11 @@ def plan(root: Path, diagnostics: list[Diagnostic]) -> list[Candidate]:
                 ):
                     raise ValueError("Invalid correction source")
                 source = resolved.read_bytes().decode("utf-8")
-                edit = exception_edit(source, diagnostic.row, diagnostic.column)
+                edit = (
+                    exception_edit(source, diagnostic.row, diagnostic.column)
+                    if diagnostic.code == "TRY004"
+                    else return_none_edit(source, diagnostic.row)
+                )
                 if edit is not None:
                     apply_edits(source, [edit])
             except (OSError, ValueError, SyntaxError):
