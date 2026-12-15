@@ -19,6 +19,15 @@ release = { branch = "main", pins = "installer" }
 static = { root = "src/musicforge", docs = "docstrings", size_exceptions = false }
 documentation = { doxygen_docstrings = true, interface_contracts = true, markdown_links = true, mermaid_legends = true, mermaid_legend_class = "forge-diagram-legend" }
 
+[repositories.libMessagingForge]
+native_validation = true
+quality_setup = "ci/setup_quality_env.sh"
+adapter = "python"
+enabled = false
+release = { branch = "main", pins = "installer" }
+static = { root = "src/messagingforge", docs = "interfaces", size_exceptions = false }
+documentation = { doxygen_docstrings = true, interface_contracts = true, markdown_links = true, mermaid_legends = true, mermaid_legend_class = "forge-diagram-legend" }
+
 [repositories.libNetworkForge]
 native_validation = true
 quality_setup = "ci/setup_quality_env.sh"
