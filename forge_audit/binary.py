@@ -1,5 +1,7 @@
 """Recognize image metadata containers without decoding image pixels."""
 
+from typing import Literal
+
 from forge_audit.scanner import Finding
 
 
@@ -7,7 +9,7 @@ def has_gps_directory(data: bytes) -> bool:
     """Recognize a bounded TIFF GPS directory without retaining coordinates."""
     if len(data) < 8 or data[:2] not in (b"II", b"MM"):
         return False
-    order = "little" if data[:2] == b"II" else "big"
+    order: Literal["little", "big"] = "little" if data[:2] == b"II" else "big"
     if int.from_bytes(data[2:4], order) != 42:
         return False
     offset = int.from_bytes(data[4:8], order)
