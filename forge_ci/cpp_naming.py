@@ -55,7 +55,7 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         body = class_body(clean, match.end())
         if not body:
             continue
-        pure = bool(PURE.search(body))
+        # A shared implementation body distinguishes an abstract base from\n        # a conventional pure interface, unless explicitly named as an interface.\n        pure = bool(PURE.search(body)) and (\n            name.endswith("If") or "{" not in body\n        )
         if pure:
             interfaces.append(name)
             if not INTERFACE_NAME.fullmatch(name):
@@ -69,7 +69,7 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         findings.append(("CPP002", "Interface filename must be snake_case ending in _if"))
     if interfaces and concrete:
         findings.append(("CPP006", "Separate interface and concrete class definitions"))
-    if path.stem.endswith("_if") and concrete:
+    elif path.stem.endswith("_if") and concrete:
         findings.append(("CPP006", "Concrete class definition in interface file"))
     return findings
 
