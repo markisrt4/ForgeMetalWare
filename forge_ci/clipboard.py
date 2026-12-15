@@ -395,9 +395,13 @@ def main() -> int:
     parser.add_argument(
         "--verify", action="store_true", help="Verify Termux clipboard readback"
     )
-    parser.add_argument("--last", action="store_true", help="Copy latest retained report")
+    parser.add_argument(
+        "--last", action="store_true", help="Copy latest retained report"
+    )
     parser.add_argument("--status", action="store_true", help="Count retained reports")
-    parser.add_argument("--clear", action="store_true", help="Clear current branch reports")
+    parser.add_argument(
+        "--clear", action="store_true", help="Clear current branch reports"
+    )
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     args = parser.parse_args()
     if args.probe:
@@ -436,8 +440,11 @@ def main() -> int:
         except OSError as exc:
             print(f"Clipboard listener: {exc}", file=sys.stderr)
             return 1
-    if args.last or args.status or args.clear or (
-        args.filename is None and sys.stdin.isatty()
+    if (
+        args.last
+        or args.status
+        or args.clear
+        or (args.filename is None and sys.stdin.isatty())
     ):
         if args.filename is not None or sum((args.last, args.status, args.clear)) > 1:
             parser.error("Choose one diagnostic session operation")
