@@ -26,7 +26,7 @@ def format_report(candidates: list[Candidate], label: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Inspect configured Ruff violations without modifying source files."""
+    """Inspect Ruff violations and optionally apply conservative corrections."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--rule", action="append", default=[])
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
                 copy(report.encode("utf-8"))
             return 0
         candidates = plan(root, diagnostics)
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, SyntaxError):
         print("Unable to generate advanced correction plan.")
         return 2
     output = format_report(candidates, "Advanced review")
