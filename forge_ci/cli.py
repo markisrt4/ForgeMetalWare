@@ -46,6 +46,7 @@ from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.live_report import LiveReport, StageEvent
 
 
 def main(
@@ -84,6 +85,8 @@ def main(
     )
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--advanced", action="store_true")
+    parser.add_argument("--plain", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--rule", action="append", default=[])
     parser.add_argument("--static-only", action="store_true")
@@ -1059,6 +1062,8 @@ def main(
             print(f"Diagnostic log: {named_log.name}", flush=True)
         else:
             log = stack.enter_context(tempfile.TemporaryFile())
+        renderer = LiveReport(plain=args.plain or args.verbose)
+        stack.callback(renderer.close)
         for command in plan:
             name = stage_name(command)
             if blocked:
@@ -1091,7 +1096,8 @@ def main(
                 [ruff_executable(), *command[1:]] if command[0] == "ruff" else command
             )
             heading = "+ " + " ".join(executable_command)
-            print(heading, flush=True)
+            renderer.stage(StageEvent(name, "RUN"))
+            renderer.output((heading + "\n").encode())
             log.write((heading + "\n").encode())
             log.flush()
             started = time.monotonic()
@@ -1133,10 +1139,9 @@ def main(
                         timer.start()
                     try:
                         while chunk := os.read(process.stdout.fileno(), 65536):
-                            sys.stdout.buffer.write(chunk)
-                            sys.stdout.buffer.flush()
                             log.write(chunk)
                             log.flush()
+                            renderer.output(chunk)
                         result = process.wait()
                     finally:
                         timer.cancel()
@@ -1145,7 +1150,7 @@ def main(
                     elapsed = time.monotonic() - started
                     outcome = f"signal {-result}" if result < 0 else f"exit {result}"
                     message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
-                    print(message, flush=True)
+                    renderer.output((message + "\n").encode())
                     log.write((message + "\n").encode())
                     log.flush()
                     if expired.is_set():
@@ -1172,8 +1177,11 @@ def main(
                 status = 1
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
+            renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
             if results[-1][1] in {"WARN", "FAIL"} or "forge_ci.advanced_cli" in command:
                 diagnostic_ranges.append((stage_start, log.tell()))
+        was_live = renderer.live is not None
+        renderer.close()
         if publication is not None and not status and _publication is None:
             stage_start = log.tell()
             try:
@@ -1196,6 +1204,8 @@ def main(
             summary = quality_report(
                 root, log, diagnostic_ranges, summary_text, log_path
             )
+            if was_live:
+                print(summary.decode("utf-8", errors="replace"), flush=True)
             try:
                 store = DiagnosticStore(root)
                 store.append(summary)
