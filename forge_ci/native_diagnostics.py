@@ -59,9 +59,11 @@ def run_logged(
                         )
                     else:
                         renderer.output(chunk)
-                elif finished.wait(0.05):
-                    if reader.tell() >= os.fstat(reader.fileno()).st_size:
-                        break
+                elif (
+                    finished.wait(0.05)
+                    and reader.tell() >= os.fstat(reader.fileno()).st_size
+                ):
+                    break
 
     follower = threading.Thread(target=follow, daemon=True)
     follower.start()
