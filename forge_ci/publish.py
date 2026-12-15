@@ -123,6 +123,8 @@ class Publication:
         if identity(self.root) != self.original:
             raise ValueError("Branch or revision changed during correction")
         self.corrected = snapshot(self.root)
+        if not self.include_existing:
+            record_corrections(self.root)
 
     def finish(self) -> int:
         """Publish only the contents captured before successful validation."""
@@ -138,6 +140,8 @@ class Publication:
         git(root, "fetch", "--", self.remote)
         if self.upstream != git(root, "rev-parse", "@{upstream}").strip():
             raise ValueError("Upstream changed during validation")
+        if identity(root) != original or snapshot(root) != corrected:
+            raise ValueError("Files or branch changed during remote verification")
         if not corrected[0]:
             if original[1] == self.upstream:
                 print("No corrections to publish.")
