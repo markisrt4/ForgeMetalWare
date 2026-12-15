@@ -10,9 +10,9 @@ trap 'rm -rf -- "$work"' EXIT
 revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain --untracked-files=no)"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
-ruff check forge_ci tests scripts forge_ci_engine development infrastructure webhook
-ruff format --check forge_ci tests scripts forge_ci_engine development infrastructure webhook
-python -m mypy --strict forge_ci forge_ci_engine/check_docstrings.py forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+ruff check forge_ci forge_core forge_audit tests scripts forge_ci_engine development infrastructure webhook
+ruff format --check forge_ci forge_core forge_audit tests scripts forge_ci_engine development infrastructure webhook
+python -m mypy --strict forge_ci forge_core forge_audit forge_ci_engine/check_docstrings.py forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
 for script in scripts/*.sh forge_ci_engine/*.sh development/*.sh infrastructure/*.sh; do
     bash -n "$script"
 done
@@ -26,6 +26,9 @@ python -m venv "$work/installed"
     cd "$work"
     "$work/installed/bin/python" -I -c 'import forge_ci, forge_ci_engine.check_docstrings'
     "$work/installed/bin/forge-ci" --help
+    "$work/installed/bin/forge-audit" --help
+    "$work/installed/bin/forge-release" --help
+    "$work/installed/bin/python" -I -c 'from importlib.resources import files; assert files("forge_ci").joinpath("preflight.cmake").is_file()'
     "$work/installed/bin/python" -I -m forge_ci.provision --help
     "$work/installed/bin/python" -I -m forge_ci.native_packages --help
     "$work/installed/bin/python" -I -c 'from importlib.resources import files; assert files("forge_ci_engine").joinpath("install_quality_doxygen.sh").is_file()'

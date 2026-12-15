@@ -1,0 +1,20 @@
+# Inventory only. No CI activation, workflow grants or release enrollment.
+schema_version = 1
+
+[repositories.OpenRoadCode]
+[repositories.openroadcode-android-bridge]
+[repositories.openroadcode-os]
+[repositories.openroadcode-site]
+[repositories."mrtechforge.github.io"]
+[repositories.forge-ci]
+[repositories.forge-ci-dist]
+[repositories.forge-platform]
+[repositories.libAVForge]
+[repositories.libAutomotiveForge]
+[repositories.libEarthForge]
+[repositories.libMessagingForge]
+[repositories.libMusicForge]
+[repositories.libNavigationForge]
+[repositories.libNetworkForge]
+[repositories.libSDRForge]
+[repositories.libWeatherForge]

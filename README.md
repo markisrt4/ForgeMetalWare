@@ -379,3 +379,10 @@ Quality validation persists its full diagnostic log by default. Automatic clipbo
 reports include repository identity, the validation summary, the log location,
 and output from warning and failed stages only. Explicit `persist_logs = false`
 continues to disable persistence. Clipboard delivery does not affect gate status.
+
+## ForgeMetalWare development
+
+The installed package exposes forge-ci, forge-audit and forge-release.
+See the [0.11.0 candidate checklist](docs/releases/0.11.0.md) for validation,
+privacy boundaries and release authorization. The published 0.10.4 assets
+remain unchanged.

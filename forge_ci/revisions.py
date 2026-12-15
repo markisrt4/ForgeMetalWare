@@ -766,7 +766,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                     {
                         "action": "sync",
                         "dry_run": args.dry_run,
-                        "resolved": resolved,
+                        "resolved": None if args.dry_run else resolved,
+                        "plan_succeeded": resolved if args.dry_run else None,
                         "health_exit": health,
                         "success": success,
                         "dependencies": [

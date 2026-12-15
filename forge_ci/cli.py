@@ -102,6 +102,9 @@ def main(
     )
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--advanced", action="store_true")
+    parser.add_argument(
+        "--quiet", action="store_true", help="Suppress validation stdout"
+    )
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")

@@ -200,7 +200,7 @@ def release(args: argparse.Namespace) -> int:
             and r["head_repository"]["id"] == remote["id"]
         ]
 
-    if state.is_symlink():
+    if state.is_symlink() or (args.action == "recover" and not state.is_file()):
         raise ValueError("Unsafe release store")
     with closing(sqlite3.connect(state, timeout=10)) as db:
         os.chmod(state, 0o600)

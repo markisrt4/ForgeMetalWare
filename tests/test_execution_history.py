@@ -51,3 +51,28 @@ def test_resolution(tmp_path: Path) -> None:
                 ).fetchone()[0] == int(bool(code) or name == "ruff")
         store.clear()
         assert store.history() == {"executions": [], "issues": []}
+
+
+def test_parallel_stores(tmp_path: Path) -> None:
+    """Independent writers must retain every completed execution."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def writer(index: int) -> None:
+        record(
+            tmp_path,
+            "native",
+            [("build", "FAIL", 0.0, 1)],
+            1,
+            io.BytesIO(b"failure"),
+            [("build", 0, 7)],
+            str(index),
+        )
+
+    with patch(
+        "forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")
+    ):
+        store = DiagnosticStore(tmp_path)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(writer, range(10)))
+        with store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM executions").fetchone()[0] == 10

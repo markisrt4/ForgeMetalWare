@@ -130,3 +130,38 @@ def test_build_directory_cannot_contain_source(tmp_path: Path) -> None:
     source.mkdir(parents=True)
     with pytest.raises(ValueError):
         build(tmp_path, {"source_directory": "apps/native", "directory": "apps"})
+
+
+def test_probe_timeout(tmp_path: Path) -> None:
+    """Fail before the build when CMake cannot finish its checks."""
+    import subprocess
+
+    (tmp_path / "CMakeLists.txt").touch()
+    with (
+        patch("forge_ci.native_build.platform_tool", return_value="cmake"),
+        patch(
+            "forge_ci.native_build.run_logged",
+            side_effect=subprocess.TimeoutExpired("cmake", 180),
+        ) as run,
+        pytest.raises(ValueError, match="timed out"),
+    ):
+        build(tmp_path, {})
+    assert run.call_count == 1
+
+
+def test_default_toolchain_probe(tmp_path: Path) -> None:
+    """Leave driver choice with CMake and preserve environment flags."""
+    import os
+
+    (tmp_path / "CMakeLists.txt").touch()
+    with (
+        patch.dict(os.environ, {"CFLAGS": "-g"}),
+        patch("forge_ci.native_build.platform_tool", return_value="cmake"),
+        patch("forge_ci.native_build.run_logged") as run,
+    ):
+        run.return_value.returncode = 0
+        assert build(tmp_path, {"sanitizer": "undefined"}) == 0
+    configure = run.call_args_list[0]
+    assert not any("_COMPILER=" in flag for flag in configure.args[1])
+    assert any(flag.endswith("preflight.cmake") for flag in configure.args[1])
+    assert configure.kwargs["env"]["CFLAGS"].startswith("-g -fsanitize=undefined")
