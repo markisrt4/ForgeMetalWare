@@ -38,3 +38,29 @@ def test_unsafe_directory(tmp_path: Path) -> None:
     root.symlink_to(target, target_is_directory=True)
     with pytest.raises(ValueError):
         retain(root, AuditRequest(1, 2, "a" * 40, "full"), "a" * 36, "{}")
+
+
+def test_retention_without_hard_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Publish atomically when Python does not expose hard links."""
+    monkeypatch.delattr(os, "link", raising=False)
+
+    root = tmp_path / "reports"
+    request = AuditRequest(1, 2, "a" * 40, "full")
+    correlation = "b" * 36
+
+    retain(root, request, correlation, '{"original": true}')
+
+    directory = root / "1" / "2"
+    path = directory / f"{correlation}.json"
+
+    assert path.read_text() == '{"original": true}'
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert directory.stat().st_mode & 0o777 == 0o700
+
+    with pytest.raises(FileExistsError):
+        retain(root, request, correlation, '{"replacement": true}')
+
+    assert path.read_text() == '{"original": true}'
+    assert list(directory.iterdir()) == [path]

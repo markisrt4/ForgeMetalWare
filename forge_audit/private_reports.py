@@ -1,5 +1,7 @@
 """Store audit findings outside public workflow artifacts."""
 
+import ctypes
+import errno
 import os
 import re
 import stat
@@ -8,6 +10,56 @@ import time
 from pathlib import Path
 
 from forge_audit.authorization import AuditRequest
+
+
+def publish_report(temporary: Path, destination: Path) -> None:
+    """Atomically publish a completed report without replacing a receipt."""
+    link = getattr(os, "link", None)
+    if link is not None:
+        try:
+            link(temporary, destination)
+        except OSError as exc:
+            if exc.errno not in {
+                errno.ENOSYS,
+                errno.ENOTSUP,
+                errno.EOPNOTSUPP,
+            }:
+                raise
+        else:
+            return
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    rename = getattr(libc, "renameat2", None)
+    if rename is None:
+        raise OSError(
+            errno.ENOTSUP,
+            "Atomic no-replace report publication is unavailable",
+        )
+
+    rename.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    ]
+    rename.restype = ctypes.c_int
+
+    at_fdcwd = -100
+    rename_noreplace = 1
+
+    if (
+        rename(
+            at_fdcwd,
+            os.fsencode(temporary),
+            at_fdcwd,
+            os.fsencode(destination),
+            rename_noreplace,
+        )
+        != 0
+    ):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
 
 
 def retain(root: Path, request: AuditRequest, correlation: str, report: str) -> None:
@@ -36,7 +88,7 @@ def retain(root: Path, request: AuditRequest, correlation: str, report: str) -> 
             stream.write(report)
             stream.flush()
             os.fsync(stream.fileno())
-            os.link(temporary, path)
+            publish_report(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
