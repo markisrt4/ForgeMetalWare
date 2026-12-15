@@ -2,8 +2,8 @@
 
 import hashlib
 import os
-import stat
 import sqlite3
+import stat
 import subprocess
 import time
 from collections.abc import Iterator
