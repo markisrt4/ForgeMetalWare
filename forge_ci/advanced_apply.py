@@ -33,7 +33,14 @@ def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
         edits = {
             edit
             for finding in findings
-            if (edit := (try_return_edit(source, finding.row) if finding.code == "TRY300" else return_none_edit(source, finding.row))) is not None
+            if (
+                edit := (
+                    try_return_edit(source, finding.row)
+                    if finding.code == "TRY300"
+                    else return_none_edit(source, finding.row)
+                )
+            )
+            is not None
         }
         if not edits:
             continue

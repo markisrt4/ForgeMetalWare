@@ -21,7 +21,9 @@ def format_report(candidates: list[Candidate], label: str) -> str:
             f"{diagnostic.filename}:{diagnostic.row}:{diagnostic.column}: "
             f"{diagnostic.code} {disposition}"
         )
-    report.append(f"{label}: {len(candidates)} violations; no files modified during review.")
+    report.append(
+        f"{label}: {len(candidates)} violations; no files modified during review."
+    )
     return "\n".join(report)
 
 

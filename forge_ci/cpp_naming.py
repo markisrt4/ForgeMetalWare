@@ -7,9 +7,7 @@ from forge_ci.native_adapter import sources
 
 HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx"}
 CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
-TOKEN = re.compile(
-    r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
-)
+TOKEN = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*(?:final\s*)?(?::[^;{}]+)?\s*\{")
 PURE = re.compile(r"\)\s*[^;{}]*?=\s*0\s*;")
 INTERFACE_NAME = re.compile(r"[A-Z][A-Za-z0-9]*If")
@@ -47,7 +45,9 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
     findings: list[tuple[str, str]] = []
     expected = ".hpp" if suffix.lower() in HEADER_SUFFIXES else ".cpp"
     if suffix != expected:
-        findings.append(("CPP003" if expected == ".hpp" else "CPP004", f"Use {expected}"))
+        findings.append(
+            ("CPP003" if expected == ".hpp" else "CPP004", f"Use {expected}")
+        )
     interfaces = []
     concrete = []
     for match in CLASS.finditer(clean):
@@ -56,20 +56,25 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         if not body:
             continue
         # Distinguish abstract bases with shared implementation from interfaces.
-        pure = bool(PURE.search(body)) and (
-            name.endswith("If") or "{" not in body
-        )
+        pure = bool(PURE.search(body)) and (name.endswith("If") or "{" not in body)
         if pure:
             interfaces.append(name)
             if not INTERFACE_NAME.fullmatch(name):
-                findings.append(("CPP001", f"{name}: interface name must be PascalCase with If suffix"))
+                findings.append(
+                    (
+                        "CPP001",
+                        f"{name}: interface name must be PascalCase with If suffix",
+                    )
+                )
         elif name.endswith("If"):
             findings.append(("CPP005", f"{name}: concrete class must not end in If"))
             concrete.append(name)
         else:
             concrete.append(name)
     if interfaces and not INTERFACE_FILE.fullmatch(path.stem):
-        findings.append(("CPP002", "Interface filename must be snake_case ending in _if"))
+        findings.append(
+            ("CPP002", "Interface filename must be snake_case ending in _if")
+        )
     if interfaces and concrete:
         findings.append(("CPP006", "Separate interface and concrete class definitions"))
     elif path.stem.endswith("_if") and concrete:
