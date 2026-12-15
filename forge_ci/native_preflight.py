@@ -22,13 +22,14 @@ def runtime_guidance(compiler: str, diagnostic: str) -> str:
 
 
 def probe(
-    root: Path, compiler: str, sanitizer: str, environment: dict[str, str]
+    root: Path, compiler: str, sanitizer: str, environment: dict[str, str],
+    *, language: str = "c"
 ) -> int:
     """Compile and link a minimal program using the requested sanitizer."""
     with tempfile.TemporaryDirectory(prefix="forge-native-probe-") as directory:
         target = Path(directory) / "probe"
         flags = [] if sanitizer == "none" else [f"-fsanitize={sanitizer}"]
-        command = [compiler, *flags, "-x", "c", "-", "-o", str(target)]
+        command = [compiler, *flags, "-x", language, "-", "-o", str(target)]
         result = subprocess.run(
             command,
             input=b"int main(void) { return 0; }\n",
