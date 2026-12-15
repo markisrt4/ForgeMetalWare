@@ -7,8 +7,12 @@ from forge_ci.native_adapter import sources
 
 HEADER_SUFFIXES = {".h", ".hh", ".hpp", ".hxx"}
 CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
-TOKEN = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
-CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*(?:final\s*)?(?::[^;{}]+)?\s*\{")
+TOKEN = re.compile(
+    r'R"([^ ()\\\t\n]{0,16})\([\s\S]*?\)\1"|//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+)
+CLASS = re.compile(
+    r"\b(?:class|struct)\s+(\w+)\s*(?:<[^;{}]*>\s*)?(?:final\s*)?(?::[^;{}]+)?\s*\{"
+)
 PURE = re.compile(r"\)\s*[^;{}]*?=\s*0\s*;")
 INTERFACE_NAME = re.compile(r"[A-Z][A-Za-z0-9]*If")
 INTERFACE_FILE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*_if")

@@ -19,6 +19,7 @@ from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.policy import DEFAULT_LOG_RETENTION
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.executions import record
 from forge_core.live_report import LiveReport, StageEvent
 
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
@@ -65,15 +66,26 @@ def run_logged(
                 ):
                     break
 
-    follower = threading.Thread(target=follow, daemon=True)
+    errors: list[Exception] = []
+
+    def monitor() -> None:
+        try:
+            follow()
+        except (OSError, ValueError, RuntimeError) as exc:
+            errors.append(exc)
+
+    follower = threading.Thread(target=monitor, daemon=True)
     follower.start()
     try:
-        return runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
+        result = runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     finally:
         log.flush()
         finished.set()
         follower.join()
         log.seek(0, os.SEEK_END)
+    if errors:
+        raise OSError("Native log streaming failed") from errors[0]
+    return result
 
 
 def validate_native(
@@ -99,6 +111,7 @@ def validate_native(
         except OSError as exc:
             print(f"Log retention warning: {exc}", file=sys.stderr)
     results: list[tuple[str, str, float, int | None]] = []
+    labeled: list[tuple[str, int, int]] = []
     ranges: list[tuple[int, int]] = []
     status = 0
     with tempfile.NamedTemporaryFile(
@@ -143,12 +156,14 @@ def validate_native(
                 renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
                 if code:
                     status = 1
+                    labeled.append((name, start, log.tell()))
                     ranges.append((start, log.tell()))
         finally:
             was_live = renderer.live is not None
             renderer.close()
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
+        record(root, "native", results, status, log, labeled, repr(sys.argv[1:]))
         summary = validation_summary(results, status)
         print(summary, flush=True)
         log.write((summary + "\n").encode())

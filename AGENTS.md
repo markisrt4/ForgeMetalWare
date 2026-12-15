@@ -16,3 +16,7 @@ quality gates and initiates formal CI. Explicit agent dispatch requires trusted 
 
 Diagnostic clipboard recovery commands must be printed on a standalone line,
 without a label or prefix, ready to copy and execute directly.
+
+For C++ use PascalCase interface names ending in If, snake_case _if.hpp
+headers and _if.cpp implementations. Keep concrete classes in separate
+.hpp and .cpp files without the If suffix. Preserve C naming conventions.

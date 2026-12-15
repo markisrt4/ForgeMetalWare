@@ -4,13 +4,27 @@ import hashlib
 import json
 import os
 import subprocess
+import re
 import tempfile
 from pathlib import Path
 
 
 def git(root: Path, *args: str) -> bytes:
     """Run Git without shell interpretation."""
-    return subprocess.check_output(["git", *args], cwd=root)
+    try:
+        return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or b"").decode(errors="replace")
+        detail = re.sub(r"(?i)(?:https?|ssh|git)://\S+", "[remote]", detail)
+        detail = re.sub(
+            r"(?im)^.*(?:authorization|password|token|bearer|credential|cookie|secret|gh[pousr]_|github_pat_).*$",
+            "[redacted]",
+            detail,
+        )
+        operation = args[0] if args[0] != "--literal-pathspecs" else "add"
+        raise ValueError(
+            f"git {operation} exited {exc.returncode}: {detail.strip()[:4096]}"
+        ) from None
 
 
 def identity(root: Path) -> tuple[bytes, bytes, bytes]:
@@ -176,9 +190,5 @@ class Publication:
 
     def push(self) -> int:
         """Publish using normal fast-forward-only Git push semantics."""
-        subprocess.run(
-            ["git", "push", "--", self.remote, f"HEAD:{self.target}"],
-            cwd=self.root,
-            check=True,
-        )
+        git(self.root, "push", "--", self.remote, f"HEAD:{self.target}")
         return 0

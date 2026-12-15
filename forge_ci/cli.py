@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from typing import IO, Any
 
@@ -46,6 +46,7 @@ from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.executions import record
 from forge_core.live_report import LiveReport, StageEvent
 
 
@@ -57,6 +58,22 @@ def main(
 ) -> int:
     """Execute a configured repository's quality gates."""
     arguments = sys.argv[1:]
+    if (
+        "--quiet"
+        in arguments[: arguments.index("--") if "--" in arguments else len(arguments)]
+    ):
+        original_args = sys.argv
+        arguments.remove("--quiet")
+        try:
+            sys.argv = [original_args[0], *arguments]
+            with open(os.devnull, "w") as sink, redirect_stdout(sink):
+                return main(
+                    _config=_config,
+                    _publication=_publication,
+                    _correction_scope=_correction_scope,
+                )
+        finally:
+            sys.argv = original_args
     action_index = 2 if arguments[:1] == ["--repo"] else 0
     if arguments[action_index : action_index + 1] in (["repositories"], ["onboard"]):
         from forge_ci.onboarding import main as onboarding_main
@@ -1027,10 +1044,30 @@ def main(
         try:
             publication = Publication(root, include_existing=args.include_existing)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            message = f"Publication stopped: {exc}\n".encode()
+            with tempfile.TemporaryFile() as early:
+                early.write(message)
+                record(
+                    root,
+                    "python",
+                    [("Publication", "FAIL", 0.0, 1)],
+                    1,
+                    early,
+                    [("Publication", 0, len(message))],
+                    repr(arguments),
+                )
+            try:
+                retained = DiagnosticStore(root)
+                retained.append(message)
+                if diagnostics.get("clipboard_on_failure", True):
+                    copy(retained.render())
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError):
+                print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
     status = 0
     results: list[tuple[str, str, float, int | None]] = []
     blocked = False
+    labeled: list[tuple[str, int, int]] = []
     diagnostic_ranges: list[tuple[int, int]] = []
     clipboard = diagnostics.get("clipboard_on_failure", True)
     with ExitStack() as stack:
@@ -1096,6 +1133,7 @@ def main(
                     log.write((message + "\n").encode())
                     status = 1
                     blocked = True
+                    labeled.append(("Publication snapshot", stage_start, log.tell()))
                     diagnostic_ranges.append((stage_start, log.tell()))
                     results.append(("Publication snapshot", "FAIL", 0.0, 1))
                     results.append((name, "SKIP", 0.0, None))
@@ -1187,6 +1225,7 @@ def main(
                 blocked = args.fail_fast or prerequisite(command, args.action)
             renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
             if results[-1][1] in {"WARN", "FAIL"} or "forge_ci.advanced_cli" in command:
+                labeled.append((name, stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
         was_live = renderer.live is not None
         renderer.close()
@@ -1203,7 +1242,9 @@ def main(
                 status = 1
             results.append(("Publication", "FAIL" if status else "PASS", 0.0, status))
             if status:
+                labeled.append(("Publication", stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
+        record(root, "python", results, status, log, labeled, repr(arguments))
         summary_text = validation_summary(results, status)
         print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())

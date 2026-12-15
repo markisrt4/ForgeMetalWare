@@ -37,6 +37,7 @@ class LiveReport:
         self.title = title
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=4)
+        self.pending_cr = False
         self.partial = ""
         self.pytest_active = False
         self.pytest_failed = False
@@ -144,13 +145,14 @@ class LiveReport:
     def capture_activity(self, chunk: bytes) -> None:
         """Assemble logical lines across arbitrary subprocess read boundaries."""
         for character in self.decoder.decode(chunk):
+            if self.pending_cr and character != "\n":
+                self.partial = ""
+            self.pending_cr = character == "\r"
             if character == "\n":
                 self.observe_pytest(self.partial)
                 self.activity.append(self.partial)
                 self.partial = ""
-            elif character == "\r":
-                self.partial = ""
-            else:
+            elif not self.pending_cr:
                 self.partial = (self.partial + character)[-160:]
 
         self.observe_pytest(self.partial)

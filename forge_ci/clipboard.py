@@ -309,6 +309,16 @@ def copy_native(data: bytes) -> bool:
     ):
         return False
     command = clipboard_command()
+    if (
+        command
+        and Path(command[0]).name == "termux-clipboard-set"
+        and len(data) > 240000
+    ):
+        print(
+            "Clipboard limit exceeded. Use forge-clipboard --last or --json.",
+            file=sys.stderr,
+        )
+        return False
     if command is None:
         return False
     try:
@@ -448,6 +458,8 @@ def main() -> int:
     if (
         args.last
         or args.status
+        or args.history
+        or args.json
         or args.clear
         or (args.filename is None and sys.stdin.isatty())
     ):
@@ -472,6 +484,7 @@ def main() -> int:
                         json.dumps(
                             {
                                 "branch": store.branch,
+                                **store.history(),
                                 "reports": [
                                     report.decode("utf-8", errors="replace")
                                     for report in reports

@@ -1,6 +1,7 @@
 """Persist diagnostic reports independently of terminal and clipboard delivery."""
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -41,6 +42,12 @@ class DiagnosticStore:
         finally:
             os.close(descriptor)
         with self.connect() as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS executions (branch TEXT, created REAL, payload TEXT)"
+            )
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS issues (branch TEXT, adapter TEXT, scope TEXT, stage TEXT, body TEXT, created REAL, resolved REAL, PRIMARY KEY(branch,adapter,scope,stage,body))"
+            )
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS reports ("
                 "branch TEXT NOT NULL, digest TEXT NOT NULL, "
@@ -108,4 +115,28 @@ class DiagnosticStore:
     def clear(self) -> None:
         """Clear only the current branch's diagnostic reports."""
         with self.connect() as connection:
+            connection.execute("DELETE FROM executions WHERE branch=?", (self.branch,))
+            connection.execute("DELETE FROM issues WHERE branch=?", (self.branch,))
             connection.execute("DELETE FROM reports WHERE branch = ?", (self.branch,))
+
+    def history(self) -> dict[str, object]:
+        """Return execution and issue timelines for this branch."""
+        with self.connect() as db:
+            db.row_factory = sqlite3.Row
+            params = (self.branch, time.time() - 2592000)
+            return {
+                "executions": [
+                    {"created": r[0], **json.loads(r[1])}
+                    for r in db.execute(
+                        "SELECT created,payload FROM executions WHERE branch=? AND created>=? ORDER BY created",
+                        params,
+                    )
+                ],
+                "issues": [
+                    dict(r)
+                    for r in db.execute(
+                        "SELECT adapter,scope,stage,body,created,resolved FROM issues WHERE branch=? AND created>=? ORDER BY created",
+                        params,
+                    )
+                ],
+            }

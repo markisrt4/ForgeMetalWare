@@ -10,7 +10,6 @@ from typing import Any
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import run_logged
-from forge_ci.native_preflight import probe
 
 
 def build_directory(root: Path, settings: dict[str, Any]) -> Path:
@@ -112,24 +111,30 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             ("C", "gcc" if compiler == "gcc" else "clang"),
             ("CXX", "g++" if compiler == "gcc" else "clang++"),
         ):
-            executable = platform_tool(name)
-            if executable is None:
-                raise ValueError(f"{name} is required")
-            configure.append(f"-DCMAKE_{language}_COMPILER={executable}")
-            if sanitizer != "none":
-                status = probe(
-                    root,
-                    executable,
-                    sanitizer,
-                    environment,
-                    language="c" if language == "C" else "c++",
-                )
-                if status:
-                    return status
-    result = run_logged(
-        subprocess.run, configure, cwd=root, env=environment, check=False
+            configure.append(
+                f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}"
+            )
+    configure.append(
+        f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}"
     )
+    try:
+        result = run_logged(
+            subprocess.run,
+            configure,
+            cwd=root,
+            env=environment,
+            check=False,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(
+            "CMake configuration or toolchain probe timed out after 180s"
+        ) from exc
     if result.returncode:
+        if sanitizer != "none":
+            raise ValueError(
+                f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
+            )
         return result.returncode
     return run_logged(
         subprocess.run,
