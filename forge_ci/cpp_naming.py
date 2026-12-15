@@ -55,7 +55,10 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         body = class_body(clean, match.end())
         if not body:
             continue
-        # A shared implementation body distinguishes an abstract base from\n        # a conventional pure interface, unless explicitly named as an interface.\n        pure = bool(PURE.search(body)) and (\n            name.endswith("If") or "{" not in body\n        )
+        # Distinguish abstract bases with shared implementation from interfaces.
+        pure = bool(PURE.search(body)) and (
+            name.endswith("If") or "{" not in body
+        )
         if pure:
             interfaces.append(name)
             if not INTERFACE_NAME.fullmatch(name):
