@@ -840,7 +840,10 @@ def main(
             if args.advanced:
                 rules = args.rule or ["RET501", "TRY004", "TRY300", "TRY301", "SIM117"]
                 advanced_command = [
-                    sys.executable, "-m", "forge_ci.advanced_cli", "--fix"
+                    sys.executable,
+                    "-m",
+                    "forge_ci.advanced_cli",
+                    "--fix",
                 ]
                 for rule in rules:
                     advanced_command.extend(["--rule", rule])
