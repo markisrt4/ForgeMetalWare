@@ -87,13 +87,18 @@ def validate_native(
         suffix=".log",
         delete=False,
     ) as log:
-        renderer = LiveReport(plain=plain)
+        renderer = LiveReport(
+            plain=plain,
+            stages=[name for name, _ in stages],
+            title=f"{root.name} | Native validation",
+        )
         renderer_token = _active_renderer.set(renderer)
         token = _active_log.set(log)
         try:
             for name, action in stages:
                 if status and fail_fast:
                     results.append((name, "SKIP", 0.0, None))
+                    renderer.stage(StageEvent(name, "SKIP"))
                     continue
                 start = log.tell()
                 started = time.monotonic()
