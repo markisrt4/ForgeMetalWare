@@ -1065,12 +1065,17 @@ def main(
             print(f"Diagnostic log: {named_log.name}", flush=True)
         else:
             log = stack.enter_context(tempfile.TemporaryFile())
-        renderer = LiveReport(plain=args.plain or args.verbose)
+        renderer = LiveReport(
+            plain=args.plain or args.verbose,
+            stages=[stage_name(command) for command in plan],
+            title=f"{root.name} | {args.action}",
+        )
         stack.callback(renderer.close)
         for command in plan:
             name = stage_name(command)
             if blocked:
                 results.append((name, "SKIP", 0.0, None))
+                renderer.stage(StageEvent(name, "SKIP"))
                 continue
             stage_start = log.tell()
             if (
