@@ -64,7 +64,9 @@ class LiveReport:
         bar = importlib.import_module("rich.progress_bar").ProgressBar
         events = list(self.events)
         counts = Counter(event.outcome for event in events)
-        completed = sum(counts[key] for key in ("PASS", "FAIL", "WARN", "SKIP"))
+        completed = sum(
+            counts[key] for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP")
+        )
         total = len(events)
         heading = rich_text(
             f"{self.title} | {time.monotonic() - self.started:.1f}s | "
@@ -77,6 +79,7 @@ class LiveReport:
         grid.add_column("Time", justify="right", no_wrap=True)
         styles = {
             "PASS": "green",
+            "CACHED PASS": "green",
             "FAIL": "bold red",
             "WARN": "yellow",
             "RUN": "bold cyan",
@@ -93,7 +96,7 @@ class LiveReport:
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
         stats = rich_text()
-        for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
+        for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "WAIT"):
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
             "\n".join(self.recent_lines()) or "Waiting for output...",

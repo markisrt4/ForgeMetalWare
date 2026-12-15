@@ -62,3 +62,45 @@ def provision(root: Path) -> Path:
     else:
         subprocess.run([sys.executable, "-m", "venv", str(directory)], check=True)
     return interpreter
+
+
+def selected_python(root: Path) -> Path | None:
+    """Select an existing project environment without creating or modifying it."""
+    override = os.environ.get("FORGE_CI_PYTHON")
+    if override:
+        interpreter = Path(override).expanduser().absolute()
+        if not interpreter.is_file():
+            raise ValueError("FORGE_CI_PYTHON must identify an existing interpreter")
+        return interpreter
+    quality = quality_python(root)
+    if quality.parent.parent.exists():
+        if (
+            not (quality.parent.parent / "pyvenv.cfg").is_file()
+            or not quality.is_file()
+        ):
+            raise ValueError("Existing quality environment is incomplete")
+        return quality
+    if sys.prefix != sys.base_prefix:
+        return Path(sys.executable)
+    directory = root / ".venv"
+    interpreter = directory / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    if (directory / "pyvenv.cfg").is_file() and interpreter.is_file():
+        return interpreter
+    return None
+
+
+def activated_environment(interpreter: Path) -> dict[str, str]:
+    """Build a subprocess environment consistent with the selected interpreter."""
+    environment = os.environ.copy()
+    directory = interpreter.parent
+    environment["PATH"] = os.pathsep.join(
+        (str(directory), environment.get("PATH", os.defpath))
+    )
+    environment.pop("PYTHONHOME", None)
+    environment.pop("PYTHONPATH", None)
+    environment.pop("VIRTUAL_ENV", None)
+    if (directory.parent / "pyvenv.cfg").is_file():
+        environment["VIRTUAL_ENV"] = str(directory.parent)
+    return environment

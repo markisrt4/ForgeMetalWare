@@ -26,8 +26,15 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.clipboard import copy, quality_report
-from forge_ci.environment import is_termux, provision, ruff_executable
+from forge_ci.environment import (
+    activated_environment,
+    is_termux,
+    provision,
+    ruff_executable,
+    selected_python,
+)
 from forge_ci.github_tools import main as github_main
+from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
@@ -222,6 +229,18 @@ def main(
     ):
         parser.error("Ruff and mypy forwarding accepts paths only")
     root = args.repo.resolve()
+    if _config is None and args.action not in {"init", "create-env"}:
+        try:
+            interpreter = selected_python(root)
+            if interpreter is not None and interpreter != Path(sys.executable):
+                environment = activated_environment(interpreter)
+                print(f"Quality interpreter: {interpreter}", flush=True)
+                return subprocess.call(
+                    [str(interpreter), "-I", "-m", "forge_ci", *arguments],
+                    env=environment,
+                )
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     if args.sync and not _correction_scope:
         if args.action not in {"validate", "fix"}:
             parser.error("--sync requires validate or quality")
@@ -643,8 +662,10 @@ def main(
             "timeout",
             "verbose",
             "discovery",
+            "gui",
         }:
             parser.error("Invalid testing configuration")
+        gui = GuiConfig.parse(testing["gui"]) if "gui" in testing else None
         discovery = testing.get("discovery", "default")
         if discovery not in ("default", "colocated"):
             parser.error("Invalid test discovery mode")
@@ -1001,9 +1022,7 @@ def main(
                     "-o",
                     f"faulthandler_timeout={testing['faulthandler_timeout']}",
                 ]
-    environment = os.environ.copy()
-    environment.pop("PYTHONPATH", None)
-    environment.pop("PYTHONHOME", None)
+    environment = activated_environment(Path(sys.executable))
     environment["PYTHONNOUSERSITE"] = "1"
     environment["PYTHONUNBUFFERED"] = "1"
     environment["FORGE_CLIPBOARD_DISABLED"] = "1"
@@ -1123,7 +1142,7 @@ def main(
         else:
             log = stack.enter_context(tempfile.TemporaryFile())
         renderer = LiveReport(
-            plain=args.plain or args.verbose,
+            plain=args.plain or args.verbose or args.live_tests or hosted,
             stages=[stage_name(command) for command in plan],
             title=f"{root.name} | {args.action}",
         )
@@ -1161,12 +1180,7 @@ def main(
             executable_command = (
                 [ruff_executable(), *command[1:]] if command[0] == "ruff" else command
             )
-            heading = "+ " + " ".join(executable_command)
             renderer.stage(StageEvent(name, "RUN"))
-            renderer.output((heading + "\n").encode())
-            log.write((heading + "\n").encode())
-            log.flush()
-            started = time.monotonic()
             deadline = (
                 testing.get("timeout", 0)
                 if command[:3] == [sys.executable, "-m", "pytest"]
@@ -1177,19 +1191,30 @@ def main(
                 if len(command) >= 3 and command[:2] == [sys.executable, "-m"]
                 else ""
             )
+            cache_command = executable_command.copy()
             cache_key = None
-            if cache is not None and cache_stage in {"mypy", "pytest"}:
-                cache_key = cache.key(executable_command, deadline)
+            if (
+                cache is not None
+                and cache_stage in {"mypy", "pytest"}
+                and not (
+                    cache_stage == "pytest" and (gui is not None or args.live_tests)
+                )
+            ):
+                cache_key = cache.key(cache_command, deadline)
                 if cache_key is not None:
                     completed_at = cache.lookup(cache_stage, cache_key)
                     if completed_at is not None:
                         message = f"CACHED PASS {name} (completed {completed_at})"
-                        print(message, flush=True)
+                        renderer.output((message + "\n").encode())
                         log.write((message + "\n").encode())
+                        log.flush()
                         results.append((name, "CACHED PASS", 0.0, 0))
+                        renderer.stage(StageEvent(name, "CACHED PASS"))
                         continue
             live_tests = (
                 args.live_tests
+                and not args.plain
+                and not args.verbose
                 and not hosted
                 and sys.stdout.isatty()
                 and os.environ.get("TERM") != "dumb"
@@ -1205,19 +1230,32 @@ def main(
                     *executable_command[3:],
                 ]
             heading = "+ " + " ".join(executable_command)
-            print(heading, flush=True)
+            renderer.output((heading + "\n").encode())
             log.write((heading + "\n").encode())
             log.flush()
             started = time.monotonic()
             try:
-                with subprocess.Popen(
-                    executable_command,
-                    cwd=root,
-                    env=environment,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=bool(deadline) and os.name == "posix",
-                ) as process:
+                test_gui = (
+                    gui if command[:3] == [sys.executable, "-m", "pytest"] else None
+                )
+                if test_gui is not None:
+                    message = test_gui.description()
+                    print(message, flush=True)
+                    log.write((message + "\n").encode())
+                    log.flush()
+                with (
+                    display_environment(
+                        test_gui, environment, android=android
+                    ) as test_environment,
+                    subprocess.Popen(
+                        executable_command,
+                        cwd=root,
+                        env=test_environment,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=bool(deadline) and os.name == "posix",
+                    ) as process,
+                ):
                     assert process.stdout is not None
                     expired = threading.Event()
 
@@ -1249,6 +1287,13 @@ def main(
                                 log.flush()
                                 renderer.output(chunk)
                         result = process.wait()
+                    except BaseException:
+                        if process.poll() is None:
+                            if deadline and os.name == "posix":
+                                os.killpg(process.pid, signal.SIGKILL)
+                            else:
+                                process.kill()
+                        raise
                     finally:
                         timer.cancel()
                         if deadline:
@@ -1274,7 +1319,7 @@ def main(
                         outcome == "PASS"
                         and cache is not None
                         and cache_key is not None
-                        and cache.key(executable_command, deadline) == cache_key
+                        and cache.key(cache_command, deadline) == cache_key
                     ):
                         cache.record(cache_stage, cache_key)
                     failed = outcome == "FAIL"

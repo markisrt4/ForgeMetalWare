@@ -56,27 +56,10 @@ jobs:
             exit 1
           fi
           native_status=0
-          python_status=0
           python -I -m forge_ci.native_container hosted --repo source --engine engine --repository "$TARGET_REPO" --output "$RUNNER_TEMP/native-output" || native_status=$?
-          if [[ "$language" == mixed ]]; then
-            profile=$(python -c 'import tomllib; print(tomllib.load(open("source/forge-ci.toml", "rb")).get("profile", "library"))')
-            if [[ "$profile" == application ]]; then
-              python -I -m forge_ci.native_container python --repo source --engine engine --repository "$TARGET_REPO" || python_status=$?
-            else
-              extras=$(python -I engine/forge_ci/registry.py engine/repositories.toml --quality-extras "$TARGET_REPO")
-              selected=()
-              if [[ -n "$extras" ]]; then
-                IFS=, read -r -a names <<< "$extras"
-                for extra in "${names[@]}"; do
-                  selected+=(--extra "$extra")
-                done
-              fi
-              (forge-ci --repo source setup-tools && forge-ci --repo source setup "${selected[@]}" && python -m pip check && python -I -m forge_ci.native_container python --repo source) || python_status=$?
-            fi
-          fi
           echo "::$token::"
-          printf "Native gate: %s\\nPython gate: %s\\n" "$native_status" "$python_status" >> "$GITHUB_STEP_SUMMARY"
-          test "$native_status" = 0 && test "$python_status" = 0
+          printf "Native gate: %s\\n" "$native_status" >> "$GITHUB_STEP_SUMMARY"
+          test "$native_status" = 0
       - name: Upload native test reports
         if: always()
         uses: actions/upload-artifact@v7

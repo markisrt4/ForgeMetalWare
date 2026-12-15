@@ -401,3 +401,36 @@ The installed package exposes forge-ci, forge-audit and forge-release.
 See the [0.11.0 candidate checklist](docs/releases/0.11.0.md) for validation,
 privacy boundaries and release authorization. The published 0.10.4 assets
 remain unchanged.
+
+## GUI regression testing
+
+Opt in to isolated GUI tests in the repository's Forge CI TOML configuration:
+
+```toml
+[testing.gui]
+backend = "xvfb"
+width = 1280
+height = 720
+depth = 24
+```
+
+On Debian/Ubuntu (including GitHub Actions), install the runtime dependencies:
+
+```sh
+sudo apt-get install xvfb xauth x11-utils
+```
+
+On Termux, enable the X11 repository and check availability of Xvfb,
+xauth and xdpyinfo for the installed distribution. Missing dependencies
+fail the test stage rather than falling back to the desktop.
+
+Run `forge-ci test` or `forge-ci validate` normally. Each pytest stage
+receives its own authenticated virtual display. Tk, Qt and GTK can use
+the X11 backend without opening windows on the active desktop.
+
+Use `backend = "interactive"` only for deliberate desktop testing.
+Use `backend = "none"` to remove inherited display access without
+starting a server. Omitting the GUI section preserves existing behavior
+and does not require Xvfb. This is environment isolation, not a security
+sandbox for untrusted test code. Native GPU and hardware validation
+remain separate.

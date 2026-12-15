@@ -118,7 +118,7 @@ jobs:
           echo "apply=true" >> "$GITHUB_OUTPUT"
   quality:
     needs: authorize
-    if: needs.authorize.result == 'success' && needs.authorize.outputs.language == 'python'
+    if: needs.authorize.result == 'success' && contains(fromJSON('["python","mixed"]'), needs.authorize.outputs.language)
     runs-on: [self-hosted, linux, x64, forge-quality]
     timeout-minutes: 10
     outputs:
@@ -339,9 +339,9 @@ jobs:
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$TARGET_BRANCH"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   static:
-    needs: quality
+    needs: [authorize, quality]
     if: >-
-      always() && !cancelled() && (inputs.apply || inputs.full_gate) &&
+      always() && !cancelled() && (inputs.apply || inputs.full_gate || needs.authorize.outputs.language == 'mixed') &&
       needs.quality.outputs.original != ''
     uses: ./.github/workflows/static-validation.yml
     with:
@@ -350,9 +350,9 @@ jobs:
       revision: ${{ needs.quality.outputs.original }}
       patch_sha256: ${{ needs.quality.outputs.patch_sha256 }}
   types:
-    needs: quality
+    needs: [authorize, quality]
     if: >-
-      always() && !cancelled() && (inputs.apply || inputs.full_gate) &&
+      always() && !cancelled() && (inputs.apply || inputs.full_gate || needs.authorize.outputs.language == 'mixed') &&
       needs.quality.outputs.original != ''
     uses: ./.github/workflows/types-validation.yml
     with:
@@ -361,9 +361,9 @@ jobs:
       revision: ${{ needs.quality.outputs.original }}
       patch_sha256: ${{ needs.quality.outputs.patch_sha256 }}
   unit:
-    needs: quality
+    needs: [authorize, quality]
     if: >-
-      always() && !cancelled() && (inputs.apply || inputs.full_gate) &&
+      always() && !cancelled() && (inputs.apply || inputs.full_gate || needs.authorize.outputs.language == 'mixed') &&
       needs.quality.outputs.original != ''
     uses: ./.github/workflows/unit-validation.yml
     with:
@@ -372,9 +372,9 @@ jobs:
       revision: ${{ needs.quality.outputs.original }}
       patch_sha256: ${{ needs.quality.outputs.patch_sha256 }}
   build:
-    needs: quality
+    needs: [authorize, quality]
     if: >-
-      always() && !cancelled() && inputs.repository != 'OpenRoadCode' && (inputs.apply || inputs.full_gate) &&
+      always() && !cancelled() && inputs.repository != 'OpenRoadCode' && (inputs.apply || inputs.full_gate || needs.authorize.outputs.language == 'mixed') &&
       needs.quality.outputs.original != ''
     uses: ./.github/workflows/build-validation.yml
     with:
@@ -383,9 +383,9 @@ jobs:
       revision: ${{ needs.quality.outputs.original }}
       patch_sha256: ${{ needs.quality.outputs.patch_sha256 }}
   specialized:
-    needs: quality
+    needs: [authorize, quality]
     if: >-
-      always() && !cancelled() && (inputs.apply || inputs.full_gate) &&
+      always() && !cancelled() && (inputs.apply || inputs.full_gate || needs.authorize.outputs.language == 'mixed') &&
       needs.quality.outputs.original != ''
     uses: ./.github/workflows/specialized-validation.yml
     with:
@@ -431,9 +431,9 @@ jobs:
           git check-ref-format "refs/heads/$TARGET_BRANCH"
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           test "$AUTHORIZATION" = success
-          if [[ "$LANGUAGE" != python ]]; then
+          if [[ "$LANGUAGE" != python && "$LANGUAGE" != mixed ]]; then
             case "$LANGUAGE" in
-              c|cpp|mixed) ;;
+              c|cpp) ;;
               *) exit 1 ;;
             esac
             test "$NATIVE" = success
@@ -442,7 +442,12 @@ jobs:
             done
             exit 0
           fi
-          test "$NATIVE" = skipped
+          if [[ "$LANGUAGE" == mixed ]]; then
+            test "$NATIVE" = success
+            test "$CHANGED" = false
+          else
+            test "$NATIVE" = skipped
+          fi
           test "$QUALITY" = success
           test "$STATIC" = success
           test "$TYPES" = success
