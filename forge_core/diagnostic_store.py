@@ -1,5 +1,8 @@
 """Persist diagnostic reports independently of terminal and clipboard delivery."""
 
+from contextlib import contextmanager
+from collections.abc import Iterator
+
 import hashlib
 import os
 import sqlite3
@@ -38,23 +41,35 @@ class DiagnosticStore:
                 "PRIMARY KEY (branch, digest))"
             )
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
         """Open a short-lived database connection."""
-        return sqlite3.connect(self.path, timeout=10)
+        connection = sqlite3.connect(self.path, timeout=10)
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def append(self, payload: bytes) -> None:
         """Retain a diagnostic report without overwriting earlier reports."""
         if not payload:
             return
         now = time.time()
+        if len(payload) > 262144:
+            payload = payload[:262144] + b"\n[Report truncated; consult full execution log.]\n"
         digest = hashlib.sha256(payload).hexdigest()
         with self.connect() as connection:
             connection.execute(
                 "DELETE FROM reports WHERE created < ?", (now - 30 * 86400,)
             )
             connection.execute(
-                "INSERT OR IGNORE INTO reports VALUES (?, ?, ?, ?)",
+                "INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT(branch, digest) DO UPDATE SET created=excluded.created",
                 (self.branch, digest, now, payload),
+            )
+            connection.execute(
+                "DELETE FROM reports WHERE rowid IN (SELECT rowid FROM reports "
+                "ORDER BY created DESC LIMIT -1 OFFSET 100)"
             )
 
     def reports(self, *, last: bool = False) -> list[bytes]:
