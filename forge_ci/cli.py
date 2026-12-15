@@ -838,7 +838,12 @@ def main(
         if args.action == "fix":
             corrections = commands("fix", android=android)
             if args.advanced:
-                rules = args.rule or ["TRY004", "TRY300", "TRY301", "SIM117"]
+                rules = args.rule or ["RET501", "TRY004", "TRY300", "TRY301", "SIM117"]
+                advanced_command = [
+                    sys.executable, "-m", "forge_ci.advanced_cli", "--fix"
+                ]
+                for rule in rules:
+                    advanced_command.extend(["--rule", rule])
                 corrections.insert(
                     0,
                     [
@@ -852,6 +857,7 @@ def main(
                         ".",
                     ],
                 )
+                corrections.insert(0, advanced_command)
             if forwarded:
                 for command in corrections:
                     command[-1:] = ["--", *forwarded]
