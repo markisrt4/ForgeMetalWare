@@ -8,6 +8,7 @@ import shlex
 import shutil
 import signal
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -15,6 +16,8 @@ import time
 from pathlib import Path
 from types import FrameType
 from typing import IO
+
+from forge_core.diagnostic_store import DiagnosticStore
 
 
 def clipboard_command() -> list[str] | None:
@@ -392,6 +395,10 @@ def main() -> int:
     parser.add_argument(
         "--verify", action="store_true", help="Verify Termux clipboard readback"
     )
+    parser.add_argument("--last", action="store_true", help="Copy latest retained report")
+    parser.add_argument("--status", action="store_true", help="Count retained reports")
+    parser.add_argument("--clear", action="store_true", help="Clear current branch reports")
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
     args = parser.parse_args()
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
@@ -429,6 +436,31 @@ def main() -> int:
         except OSError as exc:
             print(f"Clipboard listener: {exc}", file=sys.stderr)
             return 1
+    if args.last or args.status or args.clear or (
+        args.filename is None and sys.stdin.isatty()
+    ):
+        if args.filename is not None or sum((args.last, args.status, args.clear)) > 1:
+            parser.error("Choose one diagnostic session operation")
+        try:
+            store = DiagnosticStore(args.repo)
+            if args.clear:
+                store.clear()
+                print("Current branch diagnostics cleared.")
+                return 0
+            if args.status:
+                print(f"Retained reports: {len(store.reports())}")
+                return 0
+            data = store.render(last=args.last)
+        except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+            print(f"Diagnostic session unavailable: {exc}", file=sys.stderr)
+            return 1
+        if not data:
+            print("No retained diagnostics.")
+            return 0
+        if args.summary:
+            sys.stdout.buffer.write(data)
+            return 0
+        return 0 if copy(data, verify=args.verify) else 1
     source = str(args.filename) if args.filename is not None else redirected_file()
     try:
         data = (
