@@ -1,13 +1,12 @@
 """Persist diagnostic reports independently of terminal and clipboard delivery."""
 
-from contextlib import contextmanager
-from collections.abc import Iterator
-
 import hashlib
 import os
 import sqlite3
 import subprocess
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -57,7 +56,10 @@ class DiagnosticStore:
             return
         now = time.time()
         if len(payload) > 262144:
-            payload = payload[:262144] + b"\n[Report truncated; consult full execution log.]\n"
+            payload = (
+                payload[:262144]
+                + b"\n[Report truncated; consult full execution log.]\n"
+            )
         digest = hashlib.sha256(payload).hexdigest()
         with self.connect() as connection:
             connection.execute(
