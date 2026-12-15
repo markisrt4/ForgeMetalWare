@@ -120,6 +120,7 @@ def main(
             "init",
             "size",
             "architecture",
+            "cpp-naming",
             "setup-tools",
             "sync-tools",
             "create-env",
@@ -300,6 +301,7 @@ def main(
             config = {key: value for key, value in config.items() if key != "native"}
             config["language"] = "python"
         if config.get("language") in ("c", "cpp"):
+            from forge_ci.cpp_naming import validate as validate_cpp_naming
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
@@ -335,11 +337,16 @@ def main(
                 "types",
                 "test",
                 "validate",
+                "cpp-naming",
             }:
                 parser.error("Native action is not implemented yet")
             if forwarded or args.extra or args.suite:
                 parser.error("Native formatting does not accept additional options")
             try:
+                if args.action == "cpp-naming":
+                    if config["language"] != "cpp":
+                        parser.error("cpp-naming requires a C++ project")
+                    return validate_cpp_naming(root, roots)
                 settings = native.get("build", {})
                 if not isinstance(settings, dict):
                     parser.error("Native build settings must be a table")
@@ -378,6 +385,10 @@ def main(
                                 "Native format corrections",
                                 lambda: format_sources(root, roots, fix=True),
                             )
+                        )
+                    if config["language"] == "cpp":
+                        native_stages.append(
+                            ("C++ naming", lambda: validate_cpp_naming(root, roots))
                         )
                     native_stages.extend(
                         [
