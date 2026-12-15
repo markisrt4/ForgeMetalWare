@@ -31,3 +31,25 @@ def test_review_copies_bytes_without_editing(monkeypatch, tmp_path):
     assert isinstance(payload, bytes)
     assert b"RET501" in payload
     assert source.read_text(encoding="utf-8") == original
+
+
+def test_apply_rechecks_modified_source(monkeypatch, tmp_path):
+    source = tmp_path / "example.py"
+    source.write_text("def example():\n    return None\n", encoding="utf-8")
+    diagnostics = [
+        {
+            "code": "RET501",
+            "filename": str(source),
+            "location": {"row": 2, "column": 5},
+        }
+    ]
+    runner = Mock(
+        side_effect=[
+            subprocess.CompletedProcess([], 1, stdout=json.dumps(diagnostics)),
+            subprocess.CompletedProcess([], 0, stdout="[]"),
+        ]
+    )
+    monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
+    assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
+    assert runner.call_count == 2
+    assert source.read_text(encoding="utf-8") == "def example():\n    return\n"
