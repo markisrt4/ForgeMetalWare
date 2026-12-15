@@ -8,12 +8,12 @@ from forge_ci.advanced_diagnostics import parse_diagnostics
 from forge_ci.advanced_plan import plan
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Inspect configured Ruff violations without modifying source files."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--rule", action="append", default=[])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     root = args.repo.resolve()
     command = ["ruff", "check", "--no-fix", "--no-fix-only", "--output-format", "json"]
     if args.rule:
@@ -30,16 +30,23 @@ def main() -> int:
     except (OSError, ValueError, TypeError):
         print("Unable to generate advanced correction plan.")
         return 2
+    report: list[str] = []
     for candidate in candidates:
         diagnostic = candidate.diagnostic
         disposition = candidate.disposition
         if candidate.edit is not None:
             disposition += " (replacement available)"
-        print(
+        report.append(
             f"{diagnostic.filename}:{diagnostic.row}:{diagnostic.column}: "
             f"{diagnostic.code} {disposition}"
         )
-    print(f"Advanced review: {len(candidates)} violations; no files modified.")
+    report.append(f"Advanced review: {len(candidates)} violations; no files modified.")
+    output = "\n".join(report)
+    print(output)
+    if candidates:
+        from forge_ci.clipboard import copy
+
+        copy(output)
     return int(bool(candidates))
 
 
