@@ -7,10 +7,10 @@ from pathlib import Path
 
 from forge_audit.app_credentials import AppCredentials, api
 from forge_audit.authorization import AuditGrant, AuditRequest, authorize, check_result
-from forge_audit.checks import publish
-from forge_ci.registry import valid_repository
 from forge_audit.checkout import checkout_repository
+from forge_audit.checks import publish
 from forge_audit.provision import RepositoryAccess, provision
+from forge_ci.registry import valid_repository
 
 
 def main() -> int:

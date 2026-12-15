@@ -3,8 +3,8 @@
 import os
 import re
 import stat
-import time
 import tempfile
+import time
 from pathlib import Path
 
 from forge_audit.authorization import AuditRequest

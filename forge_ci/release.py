@@ -100,7 +100,7 @@ def release(args: argparse.Namespace) -> int:
         else {}
     )
     if not isinstance(edges, dict):
-        raise ValueError("Invalid graph")
+        raise TypeError("Invalid graph")
     names = order([name for name, _, _ in targets], edges)
     version = args.version
     version_tuple(version)

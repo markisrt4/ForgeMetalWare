@@ -35,7 +35,7 @@ def record(
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             now = time.time()
-            details = []
+            details: list[str] = []
             for label, start, end in ranges:
                 log.seek(start)
                 details.extend(
@@ -52,7 +52,7 @@ def record(
                     "scope": identity,
                     "status": status,
                     "stages": [
-                        dict(name=n, outcome=o, seconds=t, code=c)
+                        {"name": n, "outcome": o, "seconds": t, "code": c}
                         for n, o, t, c in stages
                     ],
                 }

@@ -1,8 +1,8 @@
 """Serialize redacted audit findings for automated consumers."""
 
 import json
-from urllib.parse import quote
 from dataclasses import asdict, dataclass
+from urllib.parse import quote
 
 
 @dataclass(frozen=True)
