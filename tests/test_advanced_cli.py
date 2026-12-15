@@ -53,3 +53,28 @@ def test_apply_rechecks_modified_source(monkeypatch, tmp_path):
     assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
     assert runner.call_count == 2
     assert source.read_text(encoding="utf-8") == "def example():\n    return\n"
+
+
+def test_fix_reports_review_only_findings(monkeypatch, tmp_path, capsys):
+    source = tmp_path / "example.py"
+    original = "try:\n    raise ValueError()\nexcept ValueError:\n    pass\n"
+    source.write_text(original, encoding="utf-8")
+    diagnostics = [
+        {
+            "code": "TRY301",
+            "filename": str(source),
+            "location": {"row": 2, "column": 5},
+        }
+    ]
+    runner = Mock(
+        return_value=subprocess.CompletedProcess(
+            [], 1, stdout=json.dumps(diagnostics), stderr=""
+        )
+    )
+    transport = Mock(return_value=True)
+    monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
+    monkeypatch.setattr(clipboard, "copy", transport)
+    assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
+    assert "TRY301 review" in capsys.readouterr().out
+    assert b"TRY301 review" in transport.call_args.args[0]
+    assert source.read_text(encoding="utf-8") == original
