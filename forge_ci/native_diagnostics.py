@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from typing import IO, Any
 from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.policy import DEFAULT_LOG_RETENTION
+from forge_core.diagnostic_store import DiagnosticStore
 
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
 
@@ -108,7 +110,14 @@ def validate_native(
         log.write((summary + "\n").encode())
         log.flush()
         if status:
-            if copy(quality_report(root, log, ranges, summary, log.name)):
+            report = quality_report(root, log, ranges, summary, log.name)
+            try:
+                store = DiagnosticStore(root)
+                store.append(report)
+                report = store.render()
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            if copy(report):
                 print("Diagnostic report submitted to clipboard transport.", flush=True)
             else:
                 print(
