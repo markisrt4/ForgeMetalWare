@@ -9,7 +9,7 @@ from forge_audit.authorization import AuditGrant, AuditRequest, authorize, check
 from forge_audit.cli import scan_repository
 from forge_audit.git_scope import git_bytes
 from forge_audit.policy import load_policy
-from forge_audit.private_reports import retain
+from forge_audit.private_reports import expire, retain
 
 
 def run(
@@ -53,9 +53,18 @@ def run(
         reports = os.environ.get("AUDIT_REPORT_ROOT")
         if reports:
             destination = Path(reports).resolve(strict=True)
-            if destination.is_relative_to(root):
+            if destination != Path(reports).absolute() or destination.is_relative_to(
+                root
+            ):
                 return 2
             retain(destination, request, os.environ.get("AUDIT_REQUEST_ID", ""), report)
+            if "AUDIT_RETENTION_DAYS" in os.environ:
+                expire(
+                    destination
+                    / str(request.installation_id)
+                    / str(request.repository_id),
+                    int(os.environ["AUDIT_RETENTION_DAYS"]),
+                )
     except (OSError, TypeError, ValueError, subprocess.CalledProcessError):
         return 2
     return status

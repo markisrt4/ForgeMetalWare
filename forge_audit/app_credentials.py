@@ -101,6 +101,22 @@ class AppCredentials:
             raise
         return token
 
+    def mint_check(self, grant: RepositoryAccess) -> str:
+        """Restrict Checks write access to one authorized repository."""
+        result = api(
+            f"/app/installations/{grant.grant.installation_id}/access_tokens",
+            self.jwt(),
+            "POST",
+            {
+                "repository_ids": [grant.grant.repository_id],
+                "permissions": {"checks": "write"},
+            },
+        )
+        token = result["token"]
+        if not isinstance(token, str) or not token or any(c.isspace() for c in token):
+            raise ValueError("Invalid Checks token")
+        return token
+
     def mint_dispatch(self, installation_id: int, repository_id: int) -> str:
         """Issue an Actions-write token restricted to the central repository."""
         if installation_id <= 0 or repository_id <= 0:

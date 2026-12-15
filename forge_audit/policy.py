@@ -20,6 +20,8 @@ class Policy:
 
     def __post_init__(self) -> None:
         """Reject invalid severity thresholds."""
+        if "private_key" in self.disabled_detectors:
+            raise ValueError("Private key detection is mandatory")
         if self.fail_on not in SEVERITIES:
             raise ValueError("Invalid audit severity threshold")
 

@@ -18,6 +18,7 @@ def submit_batch(
     find_runs: Callable[[AuditRequest, str], list[int]],
     *,
     scope: str = "full",
+    occurrence: int | None = None,
 ) -> list[SubmissionResult]:
     """Submit explicitly granted full or historical audits at resolved revisions."""
     if scope not in {"full", "history"}:
@@ -30,6 +31,14 @@ def submit_batch(
             grant.installation_id, grant.repository_id, resolve_head(grant), scope
         )
         results.append(
-            submit_audit(store, request, grant, profiles, dispatch, find_runs)
+            submit_audit(
+                store,
+                request,
+                grant,
+                profiles,
+                dispatch,
+                find_runs,
+                occurrence=occurrence,
+            )
         )
     return results

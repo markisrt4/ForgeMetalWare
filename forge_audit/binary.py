@@ -37,6 +37,34 @@ def has_gps_directory(data: bytes) -> bool:
 
 def inspect_binary(content: bytes) -> list[Finding] | None:
     """Flag metadata-bearing images; return None for unsupported binaries."""
+    if content.startswith((b"II*\x00", b"MM\x00*")):
+        if len(content) < 8:
+            return None
+        metadata = [Finding(1, "image_metadata_candidate", "medium")]
+        if has_gps_directory(content):
+            metadata.append(Finding(1, "image_gps_metadata", "high"))
+        return metadata
+    if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        if int.from_bytes(content[4:8], "little") + 8 != len(content):
+            return None
+        offset = 12
+        metadata = []
+        while offset < len(content):
+            if offset + 8 > len(content):
+                return None
+            kind = content[offset : offset + 4]
+            length = int.from_bytes(content[offset + 4 : offset + 8], "little")
+            end = offset + 8 + length
+            if end + (length % 2) > len(content):
+                return None
+            if kind in (b"EXIF", b"XMP "):
+                metadata.append(Finding(1, "image_metadata_candidate", "medium"))
+                if kind == b"EXIF" and has_gps_directory(
+                    content[offset + 8 : end].removeprefix(b"Exif\x00\x00")
+                ):
+                    metadata.append(Finding(1, "image_gps_metadata", "high"))
+            offset = end + (length % 2)
+        return metadata
     if content.startswith(b"\xff\xd8"):
         findings = []
         offset = 2

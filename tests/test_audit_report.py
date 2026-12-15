@@ -21,7 +21,7 @@ def test_sarif_report() -> None:
     result = report["runs"][0]["results"][0]
     assert result["level"] == "error"
     assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == (
-        "[redacted]"
+        "%5Bredacted%5D"
     )
 
 

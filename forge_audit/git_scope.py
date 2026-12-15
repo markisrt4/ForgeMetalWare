@@ -36,7 +36,9 @@ def changed_paths(root: Path, base: str) -> list[bytes]:
 def historical_blobs(root: Path) -> Iterator[tuple[str, bytes]]:
     """Yield unique reachable blob and path pairs across local refs."""
     seen: set[tuple[str, bytes]] = set()
-    commits = git_bytes(root, "rev-list", "--all", "HEAD").splitlines()
+    commits = dict.fromkeys(
+        git_bytes(root, "log", "--format=%T", "--all", "HEAD").splitlines()
+    )
     for commit in commits:
         entries = git_bytes(root, "ls-tree", "-r", "-z", commit.decode("ascii")).split(
             b"\0"
@@ -47,7 +49,7 @@ def historical_blobs(root: Path) -> Iterator[tuple[str, bytes]]:
             metadata, path = entry.split(b"\t", 1)
             mode, kind, oid = metadata.split()
             if kind != b"blob" or mode == b"120000":
-                continue
+                oid = b""
             pair = (oid.decode("ascii"), path)
             if pair not in seen:
                 seen.add(pair)

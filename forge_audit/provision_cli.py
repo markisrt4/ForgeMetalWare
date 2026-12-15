@@ -5,8 +5,10 @@ import os
 import subprocess
 from pathlib import Path
 
-from forge_audit.app_credentials import AppCredentials
-from forge_audit.authorization import AuditGrant, AuditRequest, check_result
+from forge_audit.app_credentials import AppCredentials, api
+from forge_audit.authorization import AuditGrant, AuditRequest, authorize, check_result
+from forge_audit.checks import publish
+from forge_ci.registry import valid_repository
 from forge_audit.checkout import checkout_repository
 from forge_audit.provision import RepositoryAccess, provision
 
@@ -39,6 +41,8 @@ def main() -> int:
                 entry["repository"],
             )
 
+        if not os.environ.get("AUDIT_REPORT_ROOT"):
+            raise ValueError("Private report destination required")
         status = provision(
             request,
             Path(os.environ["AUDIT_PROFILES"]),
@@ -48,6 +52,29 @@ def main() -> int:
             ),
             Path(os.environ["AUDIT_SCRATCH"]),
         )
+        if config.get("publish_checks") is True:
+            access = resolve(request.installation_id, request.repository_id)
+            authorize(request, access.grant, Path(os.environ["AUDIT_PROFILES"]))
+            if not valid_repository(access.repository):
+                raise ValueError("Invalid checks repository")
+            token = app.mint_check(access)
+            try:
+                remote = api(f"/repositories/{request.repository_id}", token, "GET")
+                if (
+                    remote["id"] != request.repository_id
+                    or remote["full_name"] != access.repository
+                ):
+                    raise ValueError("Checks target mismatch")
+                publish(
+                    request,
+                    access.grant,
+                    status,
+                    lambda _, body: api(
+                        f"/repos/{access.repository}/check-runs", token, "POST", body
+                    ),
+                )
+            finally:
+                app.revoke(token)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         status = 2
     print(check_result(status)["summary"])

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 from forge_audit.binary import inspect_binary
@@ -13,6 +14,7 @@ from forge_audit.policy import Policy, load_policy, safe_path
 from forge_audit.profiles import repository_policy
 from forge_audit.registry import repository_paths
 from forge_audit.report import Record, render_registry, render_report
+from forge_audit.safe_read import read_tracked
 from forge_audit.scanner import scan_text
 from forge_audit.secrets import scan_secrets
 
@@ -105,17 +107,19 @@ def scan_repository(
     except (OSError, subprocess.CalledProcessError, ValueError):
         return 2, render_report([], 1, None, args.format)
     records: list[Record] = []
-    skipped = 0
+    omissions: Counter[str] = Counter()
     failed = False
     for oid, raw_path in entries:
         if not raw_path:
             continue
-        path = root / os.fsdecode(raw_path)
         try:
+            if oid == "":
+                omissions["unsupported_entry"] += 1
+                continue
             if oid is not None:
                 size = int(git_bytes(root, "cat-file", "-s", oid))
                 if size > 8 * 1024 * 1024:
-                    skipped += 1
+                    omissions["oversized"] += 1
                     continue
                 content = git_bytes(root, "cat-file", "blob", oid)
             elif args.changed:
@@ -130,34 +134,33 @@ def scan_repository(
                     os.fsdecode(raw_path),
                 )
                 if not entry.startswith((b"100644 blob ", b"100755 blob ")):
-                    skipped += 1
+                    omissions["unsupported_entry"] += 1
                     continue
                 size = int(git_bytes(root, "cat-file", "-s", spec))
                 if size > 8 * 1024 * 1024:
-                    skipped += 1
+                    omissions["oversized"] += 1
                     continue
                 content = git_bytes(root, "cat-file", "blob", spec)
             else:
-                if path.is_symlink() or not path.resolve().is_relative_to(root):
-                    skipped += 1
-                    continue
-                if not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
-                    skipped += 1
-                    continue
-                content = path.read_bytes()
-            if content.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
-                skipped += 1
+                content = read_tracked(root, raw_path)
+            if content.startswith(
+                (
+                    b"version https://git-lfs.github.com/spec/v1\n",
+                    b"version https://git-lfs.github.com/spec/v1\r\n",
+                )
+            ):
+                omissions["lfs_pointer"] += 1
                 continue
             binary_findings = inspect_binary(content)
             if binary_findings is not None:
                 findings = binary_findings
             else:
                 if b"\0" in content:
-                    skipped += 1
+                    omissions["unsupported_binary"] += 1
                     continue
                 findings = scan_text(content.decode("utf-8"), identities)
         except (OSError, UnicodeError, ValueError, subprocess.CalledProcessError):
-            skipped += 1
+            omissions["unreadable_or_unsupported"] += 1
             continue
         fingerprint = hashlib.sha256(content).hexdigest()
         for finding in findings:
@@ -184,15 +187,18 @@ def scan_repository(
                     records.append(record)
                     failed = failed or policy.fails(record.severity)
         except (OSError, ValueError, subprocess.CalledProcessError):
-            skipped += 1
+            omissions["metadata"] += 1
     secret_status = None
     if args.gitleaks_config is not None:
         secret_status = scan_secrets(
             root, history=args.history, config=args.gitleaks_config
         )
         failed = failed or secret_status == 1
+    skipped = sum(omissions.values())
     status = 2 if skipped or secret_status == 2 else int(failed)
-    return status, render_report(records, skipped, secret_status, args.format)
+    return status, render_report(
+        records, skipped, secret_status, args.format, omissions=omissions
+    )
 
 
 if __name__ == "__main__":

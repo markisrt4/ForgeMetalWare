@@ -34,3 +34,24 @@ operational audit service. No credentials should be placed in workflow inputs.
 Verify runner group restrictions, protected environment configuration, grant
 revocation, checkout identity, credential cleanup, and failure behavior before
 enabling webhook dispatch. Do not run consumer-controlled code on this runner.
+
+## Private output and recurring runs
+
+Provision an absolute, non-symlink AUDIT_REPORT_ROOT owned by the isolated
+runner with mode 0700. The hosted provisioner requires this directory.
+Reports are linked into place only after fsync. Duplicate request IDs fail
+closed. Set AUDIT_RETENTION_DAYS to a positive integer to prune this tenant
+after each successful write. Keep the directory outside all workspaces.
+
+For completed Checks, grant the GitHub App Checks write on enrolled repositories
+and set `"publish_checks": true` in the trusted audit-app JSON credential.
+The provisioner requests a separate token, checks repository ID and name,
+posts a fixed conclusion and revokes the token. Test all three outcomes on
+an isolated repository before enabling production. An API failure means
+incomplete coverage. Never upload the private report as a workflow artifact.
+
+A trusted timer should call submit_batch with occurrence equal to the planned
+UTC slot start in Unix seconds. Reuse that value on retries, including after
+a restart. A later slot permits a new scan at an unchanged revision. Omitting
+the slot retains revision deduplication. The timer and credentials are site
+configuration. Neither is installed by the wheel.

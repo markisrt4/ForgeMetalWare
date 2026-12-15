@@ -4,6 +4,7 @@ import os
 import re
 import stat
 import time
+import tempfile
 from pathlib import Path
 
 from forge_audit.authorization import AuditRequest
@@ -27,11 +28,22 @@ def retain(root: Path, request: AuditRequest, correlation: str, report: str) -> 
         ):
             raise ValueError("Unsafe report directory")
     path = directory / f"{correlation}.json"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        stream.write(report)
-        stream.flush()
-        os.fsync(stream.fileno())
+    with tempfile.NamedTemporaryFile(
+        dir=directory, mode="w", encoding="utf-8", delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(report)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.link(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def expire(directory: Path, days: int) -> int:

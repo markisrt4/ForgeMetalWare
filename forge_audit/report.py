@@ -1,6 +1,7 @@
 """Serialize redacted audit findings for automated consumers."""
 
 import json
+from urllib.parse import quote
 from dataclasses import asdict, dataclass
 
 
@@ -16,14 +17,21 @@ class Record:
 
 
 def render_report(
-    records: list[Record], skipped: int, secret_status: int | None, format_name: str
+    records: list[Record],
+    skipped: int,
+    secret_status: int | None,
+    format_name: str,
+    *,
+    omissions: dict[str, int] | None = None,
 ) -> str:
     """Serialize findings without matched source values."""
-    summary = {
+    summary: dict[str, object] = {
         "findings": len(records),
         "skipped": skipped,
         "gitleaks_status": secret_status,
     }
+    if omissions:
+        summary["omissions"] = omissions
     if format_name == "json":
         return json.dumps({"summary": summary, "results": [asdict(r) for r in records]})
     if format_name == "sarif":
@@ -37,7 +45,9 @@ def render_report(
                 "locations": [
                     {
                         "physicalLocation": {
-                            "artifactLocation": {"uri": record.file},
+                            "artifactLocation": {
+                                "uri": quote(record.file, errors="replace")
+                            },
                             "region": {"startLine": record.line},
                         }
                     }
