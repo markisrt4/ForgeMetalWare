@@ -24,7 +24,10 @@ class LiveReport:
     """Display bounded recent activity in an interactive terminal."""
 
     def __init__(
-        self, *, plain: bool = False, stages: list[str] | None = None,
+        self,
+        *,
+        plain: bool = False,
+        stages: list[str] | None = None,
         title: str = "Validation",
     ) -> None:
         self.live: Any = None
@@ -39,7 +42,9 @@ class LiveReport:
             return
         try:
             module = importlib.import_module("rich.live")
-            self.live = module.Live(get_renderable=self.dashboard, refresh_per_second=4, transient=True)
+            self.live = module.Live(
+                get_renderable=self.dashboard, refresh_per_second=4, transient=True
+            )
             self.live.start()
         except (ImportError, OSError, RuntimeError, ValueError):
             self.live = None
@@ -57,15 +62,20 @@ class LiveReport:
         total = len(events)
         heading = rich_text(
             f"{self.title} | {time.monotonic() - self.started:.1f}s | "
-            f"{completed}/{total} stages", style="bold cyan"
+            f"{completed}/{total} stages",
+            style="bold cyan",
         )
         grid = table(expand=True, box=None, pad_edge=False)
         grid.add_column("Status", no_wrap=True)
         grid.add_column("Stage", overflow="ellipsis")
         grid.add_column("Time", justify="right", no_wrap=True)
         styles = {
-            "PASS": "green", "FAIL": "bold red", "WARN": "yellow",
-            "RUN": "bold cyan", "WAIT": "dim", "SKIP": "dim",
+            "PASS": "green",
+            "FAIL": "bold red",
+            "WARN": "yellow",
+            "RUN": "bold cyan",
+            "WAIT": "dim",
+            "SKIP": "dim",
         }
         for event in events:
             elapsed = event.elapsed
@@ -79,11 +89,19 @@ class LiveReport:
         stats = rich_text()
         for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
-        activity = rich_text("\n".join(self.activity) or "Waiting for output...", style="dim")
+        activity = rich_text(
+            "\n".join(self.activity) or "Waiting for output...", style="dim"
+        )
         return panel(
-            group(heading, bar(total=max(total, 1), completed=completed), grid,
-                  panel(activity, title="Recent activity"), stats),
-            title="Forge CI", border_style="cyan",
+            group(
+                heading,
+                bar(total=max(total, 1), completed=completed),
+                grid,
+                panel(activity, title="Recent activity"),
+                stats,
+            ),
+            title="Forge CI",
+            border_style="cyan",
         )
 
     def refresh(self) -> None:
