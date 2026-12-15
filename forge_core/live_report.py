@@ -6,7 +6,7 @@ import importlib
 import os
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,9 +23,14 @@ class StageEvent:
 class LiveReport:
     """Display bounded recent activity in an interactive terminal."""
 
-    def __init__(self, *, plain: bool = False) -> None:
+    def __init__(
+        self, *, plain: bool = False, stages: list[str] | None = None,
+        title: str = "Validation",
+    ) -> None:
         self.live: Any = None
-        self.events: list[StageEvent] = []
+        self.events = [StageEvent(name, "WAIT") for name in stages or []]
+        self.title = title
+        self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=4)
         self.started = time.monotonic()
         if plain or not sys.stdout.isatty() or os.environ.get("CI"):
@@ -34,34 +39,69 @@ class LiveReport:
             return
         try:
             module = importlib.import_module("rich.live")
-            self.live = module.Live("", refresh_per_second=4, transient=True)
+            self.live = module.Live(get_renderable=self.dashboard, refresh_per_second=4, transient=True)
             self.live.start()
         except (ImportError, OSError, RuntimeError, ValueError):
             self.live = None
 
+    def dashboard(self) -> Any:
+        """Build a responsive dashboard from current execution state."""
+        rich_text = importlib.import_module("rich.text").Text
+        table = importlib.import_module("rich.table").Table
+        panel = importlib.import_module("rich.panel").Panel
+        group = importlib.import_module("rich.console").Group
+        bar = importlib.import_module("rich.progress_bar").ProgressBar
+        events = list(self.events)
+        counts = Counter(event.outcome for event in events)
+        completed = sum(counts[key] for key in ("PASS", "FAIL", "WARN", "SKIP"))
+        total = len(events)
+        heading = rich_text(
+            f"{self.title} | {time.monotonic() - self.started:.1f}s | "
+            f"{completed}/{total} stages", style="bold cyan"
+        )
+        grid = table(expand=True, box=None, pad_edge=False)
+        grid.add_column("Status", no_wrap=True)
+        grid.add_column("Stage", overflow="ellipsis")
+        grid.add_column("Time", justify="right", no_wrap=True)
+        styles = {
+            "PASS": "green", "FAIL": "bold red", "WARN": "yellow",
+            "RUN": "bold cyan", "WAIT": "dim", "SKIP": "dim",
+        }
+        for event in events:
+            elapsed = event.elapsed
+            if event.outcome == "RUN":
+                elapsed = time.monotonic() - self.stage_started
+            grid.add_row(
+                rich_text(event.outcome, style=styles.get(event.outcome, "")),
+                rich_text(event.name),
+                "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
+            )
+        stats = rich_text()
+        for key in ("PASS", "FAIL", "WARN", "SKIP", "WAIT"):
+            stats.append(f"{counts[key]} {key}  ", style=styles[key])
+        activity = rich_text("\n".join(self.activity) or "Waiting for output...", style="dim")
+        return panel(
+            group(heading, bar(total=max(total, 1), completed=completed), grid,
+                  panel(activity, title="Recent activity"), stats),
+            title="Forge CI", border_style="cyan",
+        )
+
     def refresh(self) -> None:
         """Refresh the display without interpreting subprocess markup."""
-        if self.live is None:
-            return
-        try:
-            module = importlib.import_module("rich.text")
-            lines = [
-                f"Forge CI | {time.monotonic() - self.started:.1f}s",
-                "",
-            ]
-            lines.extend(
-                f"{event.outcome:7} {event.name} ({event.elapsed:.2f}s)"
-                for event in self.events[-15:]
-            )
-            lines.extend(["", "Recent activity:", *self.activity])
-            self.live.update(module.Text("\n".join(lines)))
-        except (OSError, RuntimeError, ValueError):
-            self.close()
+        if self.live is not None:
+            try:
+                self.live.refresh()
+            except (OSError, RuntimeError, ValueError):
+                self.close()
 
     def stage(self, event: StageEvent) -> None:
-        """Record the latest stage state."""
-        if self.events and self.events[-1].name == event.name:
-            self.events[-1] = event
+        """Record a stage transition and preserve planned stage order."""
+        if event.outcome == "RUN":
+            self.stage_started = time.monotonic()
+        for index, previous in enumerate(self.events):
+            if previous.name == event.name and previous.outcome in {"WAIT", "RUN"}:
+                self.events[index] = event
+                break
         else:
             self.events.append(event)
         self.refresh()
