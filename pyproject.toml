@@ -9,6 +9,9 @@ requires-python = ">=3.11"
 description = "Shared Forge development quality tools"
 dependencies = ["packaging>=24"]
 
+[project.optional-dependencies]
+terminal = ["rich>=13"]
+
 [project.scripts]
 forge-ci = "forge_ci.cli:main"
 forge-audit = "forge_audit.cli:main"
