@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import stat
 import sqlite3
 import subprocess
@@ -67,7 +68,11 @@ class DiagnosticStore:
                 payload[:262144]
                 + b"\n[Report truncated; consult full execution log.]\n"
             )
-        digest = hashlib.sha256(payload).hexdigest()
+        # Execution metadata changes on every run; deduplicate the diagnostic
+        # body without treating different commits as equivalent.
+        identity = re.sub(rb"(?m)^Diagnostic log: .*\n", b"", payload)
+        identity = re.sub(rb"(?m)(?<=\s)\d+\.\d+s(?=\s|$)", b"<duration>", identity)
+        digest = hashlib.sha256(identity).hexdigest()
         with self.connect() as connection:
             connection.execute(
                 "DELETE FROM reports WHERE created < ?", (now - 30 * 86400,)
