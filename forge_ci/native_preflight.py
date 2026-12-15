@@ -16,7 +16,9 @@ def runtime_guidance(compiler: str, diagnostic: str) -> str:
     if "libclang_rt." in diagnostic:
         package = f"libclang-rt-{match[1]}-dev" if match else "libclang-rt-dev"
         return f"Install the matching Clang compiler-rt runtime (Ubuntu/Debian: {package})."
-    return f"Verify {compiler}, its linker, development libraries and sanitizer runtime."
+    return (
+        f"Verify {compiler}, its linker, development libraries and sanitizer runtime."
+    )
 
 
 def probe(
