@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 import sqlite3
 import subprocess
 import time
@@ -30,8 +31,14 @@ class DiagnosticStore:
 
     def __init__(self, root: Path) -> None:
         self.path, self.branch = scope(root)
-        descriptor = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        os.close(descriptor)
+        descriptor = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise OSError("Diagnostic database must be a private regular file")
+            os.fchmod(descriptor, 0o600)
+        finally:
+            os.close(descriptor)
         with self.connect() as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS reports ("
@@ -66,7 +73,7 @@ class DiagnosticStore:
                 "DELETE FROM reports WHERE created < ?", (now - 30 * 86400,)
             )
             connection.execute(
-                "INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT(branch, digest) DO UPDATE SET created=excluded.created",
+                "INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT(branch, digest) DO UPDATE SET created=excluded.created, payload=excluded.payload",
                 (self.branch, digest, now, payload),
             )
             connection.execute(
@@ -77,6 +84,9 @@ class DiagnosticStore:
     def reports(self, *, last: bool = False) -> list[bytes]:
         """Read reports in chronological order for the current branch."""
         with self.connect() as connection:
+            connection.execute(
+                "DELETE FROM reports WHERE created < ?", (time.time() - 30 * 86400,)
+            )
             rows = connection.execute(
                 "SELECT payload FROM reports WHERE branch = ? "
                 "ORDER BY created DESC" + (" LIMIT 1" if last else ""),
