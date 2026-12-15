@@ -33,3 +33,15 @@ def test_activity_bounds() -> None:
     assert report.recent_lines() == ["two", "three", "four", "five"]
     report.capture_activity(b"x" * 1000)
     assert report.recent_lines()[-1] == "x" * 160
+
+
+def test_pytest_activity_failure_is_sticky() -> None:
+    """Keep passing activity green and retain a failure until the next stage."""
+    report = LiveReport(plain=True)
+    report.capture_activity(b"+ python -m pytest -q\n")
+    report.capture_activity(b"tests/test_example.py ...")
+    assert report.activity_style() == "green"
+    report.capture_activity(b"F")
+    assert report.activity_style() == "red"
+    report.capture_activity(b"\n.....\n.....\n.....\n.....\n")
+    assert report.activity_style() == "red"
