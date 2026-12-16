@@ -132,6 +132,7 @@ def _main(
     parser.add_argument(
         "--quiet", action="store_true", help="Suppress validation stdout"
     )
+    parser.add_argument("--display", choices=("standard", "advanced"))
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -194,6 +195,8 @@ def _main(
     arguments = sys.argv[1:]
     separator = arguments.index("--") if "--" in arguments else len(arguments)
     args = parser.parse_args(arguments[:separator])
+    if args.display is not None:
+        os.environ["FORGE_CI_DISPLAY"] = args.display
     forwarded = arguments[separator + 1 :]
     if args.advanced and args.dry_run:
         if args.action != "fix" or args.push or args.sync or forwarded or args.extra:
