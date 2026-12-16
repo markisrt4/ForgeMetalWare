@@ -24,7 +24,9 @@ def scope(root: Path) -> tuple[Path, str]:
             stderr=subprocess.DEVNULL,
         ).strip()
     except (OSError, subprocess.CalledProcessError):
-        directory_path = Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
+        directory_path = (
+            Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
+        )
         directory_path.mkdir(mode=0o700, exist_ok=True)
         info = directory_path.lstat()
         if (
