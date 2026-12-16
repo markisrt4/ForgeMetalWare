@@ -56,15 +56,18 @@ def configure_path(profile: Path, snippet: str) -> None:
             stream.write(f"\n{PATH_MARKER}\n{snippet}".encode())
 
 
-def stale_environment_link(destination: Path) -> bool:
+def stale_environment_link(destination: Path, home: Path | None = None) -> bool:
     """Recognize legacy quality-venv links without replacing unrelated commands."""
     if not destination.is_symlink():
         return False
     target = Path(os.readlink(destination))
-    if target.parts[-3:] != (".venv-quality", "bin", destination.name):
+    legacy_host = (home or Path.home()) / ".local/share/forge-ci/venv/bin"
+    host_link = target == legacy_host / destination.name
+    quality_link = target.parts[-3:] == (".venv-quality", "bin", destination.name)
+    if not host_link and not quality_link:
         return False
     if not destination.exists():
-        return True
+        return quality_link
     if not destination.is_file() or target.is_symlink():
         return False
     try:
@@ -133,7 +136,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
                 pointer,
                 target,
             }
-            stale = stale_environment_link(destination)
+            stale = stale_environment_link(destination, home)
             if (
                 not owned
                 and not stale
