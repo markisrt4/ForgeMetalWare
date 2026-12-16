@@ -49,9 +49,11 @@ def session() -> Iterator[None]:
         if pending:
             payload = b"\n\n".join(dict.fromkeys(data for data, _ in pending))
             if _deliver(payload, pending[0][1]):
-                if clipboard_command() or os.environ.get("FORGE_CLIPBOARD_SOCKET"):
-                    print("Clipboard: report submitted successfully.", flush=True)
-                elif not os.environ.get("SSH_CONNECTION"):
+                if (
+                    clipboard_command()
+                    or os.environ.get("FORGE_CLIPBOARD_SOCKET")
+                    or not os.environ.get("SSH_CONNECTION")
+                ):
                     print("Clipboard: report submitted successfully.", flush=True)
             else:
                 print(
