@@ -64,6 +64,13 @@ def provision(root: Path) -> Path:
     return interpreter
 
 
+def in_host_runtime() -> bool:
+    """Identify the dedicated host runtime, not a project environment."""
+    return Path(sys.prefix).resolve() == (
+        Path.home() / ".local/share/forge-ci/runtime"
+    ).resolve()
+
+
 def selected_python(root: Path) -> Path | None:
     """Select an existing project environment without creating or modifying it."""
     override = os.environ.get("FORGE_CI_PYTHON")
@@ -80,7 +87,7 @@ def selected_python(root: Path) -> Path | None:
         ):
             raise ValueError("Existing quality environment is incomplete")
         return quality
-    if sys.prefix != sys.base_prefix:
+    if sys.prefix != sys.base_prefix and not in_host_runtime():
         return Path(sys.executable)
     directory = root / ".venv"
     interpreter = directory / (
