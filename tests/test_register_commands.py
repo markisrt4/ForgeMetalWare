@@ -160,3 +160,21 @@ def test_path_guard_keeps_existing_local_bin_entry(
         text=True,
     )
     assert result.stdout.splitlines()[-1] == path
+
+
+def test_migrate_consumer_pointer_to_host(monkeypatch, tmp_path, quality_scripts):
+    """Replace a managed consumer pointer without changing its public link."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    consumer = quality_scripts(tmp_path / "consumer")
+    staged = quality_scripts(tmp_path / "host")
+    runtime = home / ".local/share/forge-ci/runtime"
+    runtime.parent.mkdir(parents=True)
+    staged.parent.rename(runtime)
+    assert register_commands.register_commands(home, consumer)
+    launcher = home / ".local/bin/forge-ci"
+    pointer = launcher.resolve()
+    assert register_commands.register_commands(home, runtime / "bin")
+    assert launcher.resolve() == pointer
+    assert str(runtime / "bin") in pointer.read_text()
+    assert str(consumer) not in pointer.read_text()
