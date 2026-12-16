@@ -251,6 +251,12 @@ def sanitize_report(data: bytes) -> bytes:
         r"\1[REDACTED]@",
         text,
     )
+    text = re.sub(
+        r"(?i)\\b(?:gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|"
+        r"AKIA[A-Z0-9]{16}|Bearer\\s+[a-z0-9._~+/=-]{12,})\\b",
+        "[REDACTED TOKEN]",
+        text,
+    )
     return text.encode()
 
 
