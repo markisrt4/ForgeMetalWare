@@ -66,9 +66,10 @@ def provision(root: Path) -> Path:
 
 def in_host_runtime() -> bool:
     """Identify the dedicated host runtime, not a project environment."""
-    return Path(sys.prefix).resolve() == (
-        Path.home() / ".local/share/forge-ci/runtime"
-    ).resolve()
+    return (
+        Path(sys.prefix).resolve()
+        == (Path.home() / ".local/share/forge-ci/runtime").resolve()
+    )
 
 
 def selected_python(root: Path) -> Path | None:
