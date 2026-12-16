@@ -1,0 +1,38 @@
+--- a/.github/workflows/quality-checks.yml
++++ b/.github/workflows/quality-checks.yml
+@@ -29,7 +29,7 @@
+       (github.event_name == 'push' && github.event.deleted == false) ||
+       (github.event_name == 'workflow_dispatch' && inputs.micro-only) ||
+       (github.event_name == 'pull_request' &&
+-       github.event.pull_request.head.repo.full_name != github.repository)
++       (github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository))
+     name: Ruff and documentation contracts
+     uses: markisrt4/forge-ci/.github/workflows/fast-quality.yml@c55e20ee958a20de175dfed579908c922b1b4f61
+     with:
+@@ -39,7 +39,7 @@
+   documentation:
+     if: >-
+       (github.event_name == 'workflow_dispatch' && !inputs.micro-only) ||
+-      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review')
++      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+     name: Documentation checks
+     runs-on: ubuntu-24.04
+     timeout-minutes: 10
+@@ -94,7 +94,7 @@
+   logging:
+     if: >-
+       (github.event_name == 'workflow_dispatch' && !inputs.micro-only) ||
+-      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review')
++      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+     name: Logging quality gate
+     runs-on: ubuntu-24.04
+     timeout-minutes: 10
+@@ -132,7 +132,7 @@
+   validate:
+     if: >-
+       (github.event_name == 'workflow_dispatch' && !inputs.micro-only) ||
+-      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review')
++      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+     name: Quality checks
+     runs-on: ubuntu-24.04
+     timeout-minutes: 15

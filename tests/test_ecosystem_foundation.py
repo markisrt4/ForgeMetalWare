@@ -1,0 +1,61 @@
+"""Regression contracts for distribution, classification and component ownership."""
+
+import ast
+import hashlib
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from forge_ci import release
+from forge_ci.metrics import category
+from forge_design.__main__ import build
+from forge_release import cli
+
+
+def test_release_imports():
+    assert release.main is cli.main
+    assert release.verify_candidate is cli.verify_candidate
+
+
+def test_core_dependency_direction():
+    root = Path(__file__).resolve().parents[1]
+    for name in ("resources.py", "ssh.py"):
+        tree = ast.parse((root / "forge_core" / name).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                assert not (node.module or "").startswith(("forge_ci", "forge_release"))
+            if isinstance(node, ast.Import):
+                assert not any(
+                    item.name.startswith(("forge_ci", "forge_release"))
+                    for item in node.names
+                )
+
+
+def test_design_manifest(tmp_path):
+    first = build(tmp_path / "first")
+    assert first.read_bytes() == build(tmp_path / "second").read_bytes()
+    with ZipFile(first) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["schema"] == 1
+        assert set(manifest["sha256"]) == set(archive.namelist()) - {"manifest.json"}
+        for name, digest in manifest["sha256"].items():
+            assert hashlib.sha256(archive.read(name)).hexdigest() == digest
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("vendor/a.py", "vendored"),
+        ("src/third_party/b.h", "vendored"),
+        ("tests/test_x.py", "tests"),
+        ("ci/gate.py", "infrastructure"),
+        ("generated/x.js", "generated"),
+        ("src/a.py", "production"),
+        ("dist/b.py", "build"),
+        ("src/binary.bin", "unclassified"),
+    ],
+)
+def test_classification(path, expected):
+    assert category(Path(path)) == expected
