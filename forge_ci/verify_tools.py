@@ -100,7 +100,15 @@ def sync_tools() -> int:
             damaged.append(pin)
 
     if rich_problem():
-        changed.append("rich>=13")
+        try:
+            installed_rich = Version(metadata.version("rich"))
+        except (metadata.PackageNotFoundError, ValueError):
+            changed.append("rich>=13")
+        else:
+            if installed_rich < Version("13"):
+                changed.append("rich>=13")
+            else:
+                damaged.append("rich>=13")
 
     pip = [sys.executable, "-I", "-m", "pip"]
     try:
