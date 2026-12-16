@@ -214,10 +214,59 @@ def quality_report(
                 or not re.fullmatch(r"[.FsSxXE]+\s+\[\s*\d+%\]", line)
             ]
         sections.append(("\n".join(lines) + "\n").encode())
-    return header + b"\n".join(sections)
+    return bounded_report(sanitize_report(header + b"\n".join(sections)))
 
 
 MAX_RELAY_BYTES = 1024 * 1024
+
+
+def sanitize_report(data: bytes) -> bytes:
+    """Suppress recognizable credentials in automatic validation reports."""
+    text = data.decode("utf-8", errors="replace")
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = re.sub(
+        r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?(?:-----END [^-\n]*PRIVATE KEY-----|\Z)",
+        "[REDACTED PRIVATE KEY]",
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(
+        r"(?im)^.*(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization)"
+        r"\s*['\"]?\s*[:=].*$",
+        "[REDACTED CREDENTIAL LINE]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)(https?://)[^\s/@]+:[^\s/@]+@",
+        r"\1[REDACTED]@",
+        text,
+    )
+    return text.encode()
+
+
+def bounded_report(data: bytes) -> bytes:
+    """Fit automatic reports within configured and transport byte limits."""
+    try:
+        limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
+    except ValueError:
+        limit = 131072
+    limit = min(limit, MAX_RELAY_BYTES)
+    command = clipboard_command()
+    if command and Path(command[0]).name == "termux-clipboard-set":
+        limit = min(limit, 240000)
+    elif not command and not os.environ.get("FORGE_CLIPBOARD_SOCKET"):
+        if os.environ.get("SSH_CONNECTION"):
+            limit = min(limit, 75000)
+    if len(data) <= limit:
+        return data
+    marker = b"\n[Report truncated; consult the full diagnostic log listed above.]\n"
+    available = limit - len(marker)
+    head = available // 2
+    return (
+        data[:head].decode("utf-8", errors="ignore").encode()
+        + marker
+        + data[-(available - head):].decode("utf-8", errors="ignore").encode()
+    )
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
