@@ -3,10 +3,15 @@
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import sys
 import tomllib
 from importlib import metadata
 from pathlib import Path
+
+from forge_ci.clipboard import clipboard_command
+from forge_ci.environment import is_termux
 
 
 def fingerprint(root: Path) -> str:
@@ -45,12 +50,40 @@ def fingerprint(root: Path) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+def host_readiness() -> int:
+    """Report host capabilities without installing or changing anything."""
+    missing = [name for name in ("python", "git") if shutil.which(name) is None]
+    for name in missing:
+        print(f"Required host executable unavailable: {name}")
+    if clipboard_command() is None and not os.environ.get("FORGE_CLIPBOARD_SOCKET"):
+        print("Optional clipboard backend unavailable; diagnostic logs remain usable.")
+    if not is_termux() and not (
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    ):
+        absent = [
+            name for name in ("xvfb-run", "xauth") if shutil.which(name) is None
+        ]
+        if absent:
+            print("Optional headless GUI tools unavailable: " + ", ".join(absent))
+    network = [
+        name for name in ("ping", "dig", "nmap") if shutil.which(name) is None
+    ]
+    if network:
+        print("Optional network tools unavailable: " + ", ".join(network))
+    if missing:
+        print("Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites.")
+    return int(bool(missing))
+
+
 def main() -> int:
     """Report drift or explicitly record a successfully provisioned environment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
+    status = host_readiness()
+    if status:
+        return status
     digest = fingerprint(root)
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
     baseline = Path(sys.prefix) / f".forge-environment-{key}.sha256"
