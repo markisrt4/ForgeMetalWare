@@ -195,6 +195,8 @@ def validate_native(
                     "Clipboard unavailable; diagnostic output remains available.",
                     file=sys.stderr,
                 )
+        else:
+            submit(quality_report(root, log, [], summary, log.name), copy)
         print(f"Diagnostic log: {log.name}", flush=True)
         print(f"\nforge-clipboard --full < {shlex.quote(log.name)}", flush=True)
     return status
