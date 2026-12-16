@@ -64,6 +64,16 @@ if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" != 0 ]] &&
     fi
     test -f "$host_runtime/pyvenv.cfg"
     test -x "$host_runtime/bin/python"
-    "$host_runtime/bin/python" -m pip install "${wheels[0]}"
+    # Consumer pins must not downgrade an already newer host runtime.
+    if "$host_runtime/bin/python" -I -c '
+from importlib.metadata import version
+from packaging.version import Version
+import sys
+sys.exit(Version(version("forge-ci")) > Version(sys.argv[1]))
+' "$version" 2>/dev/null; then
+        echo "Keeping newer Forge CI host runtime"
+    else
+        "$host_runtime/bin/python" -m pip install "${wheels[0]}"
+    fi
     "$host_runtime/bin/python" -I -m forge_ci.register_commands
 fi
