@@ -191,6 +191,12 @@ def quality_report(
         f"Diagnostic log: {log_path or 'not persisted (configuration)'}\n\n"
         f"{summary}\n\n"
     ).encode()
+    mode = os.environ.get("FORGE_CLIPBOARD_MODE", "failures")
+    if mode == "summary":
+        return sanitize_report(header)
+    if mode == "full":
+        log.seek(0)
+        return sanitize_report(header + log.read())
     sections = []
     for start, end in ranges:
         log.seek(start)
@@ -214,7 +220,7 @@ def quality_report(
                 or not re.fullmatch(r"[.FsSxXE]+\s+\[\s*\d+%\]", line)
             ]
         sections.append(("\n".join(lines) + "\n").encode())
-    return bounded_report(sanitize_report(header + b"\n".join(sections)))
+    return sanitize_report(header + b"\n".join(sections))
 
 
 MAX_RELAY_BYTES = 1024 * 1024
@@ -265,7 +271,7 @@ def bounded_report(data: bytes) -> bytes:
     return (
         data[:head].decode("utf-8", errors="ignore").encode()
         + marker
-        + data[-(available - head):].decode("utf-8", errors="ignore").encode()
+        + data[-(available - head) :].decode("utf-8", errors="ignore").encode()
     )
 
 
