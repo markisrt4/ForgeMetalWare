@@ -540,6 +540,15 @@ def _main(
                 settings = native.get("build", {})
                 if not isinstance(settings, dict):
                     parser.error("Native build settings must be a table")
+                if args.workers not in (None, "auto"):
+                    if not args.workers.isdecimal() or int(args.workers) < 1:
+                        parser.error("workers must be auto or a positive integer")
+                    settings = {
+                        **settings,
+                        "jobs": min(
+                            settings.get("jobs", int(args.workers)), int(args.workers)
+                        ),
+                    }
                 matrix = native.get("matrix")
                 if matrix is not None and not isinstance(matrix, dict):
                     parser.error("Native matrix must be a table")
@@ -593,7 +602,9 @@ def _main(
                                     root,
                                     roots,
                                     variants,
-                                    "static" if args.static_only else "validate",
+                                    "static"
+                                    if args.static_only or args.skip_tests
+                                    else "validate",
                                 ),
                             ),
                         ]
@@ -1147,11 +1158,21 @@ def _main(
 
             try:
                 options, reason = allocation(
-                    testing, args.workers, bool(gui or args.live_tests or forwarded)
+                    testing,
+                    args.workers,
+                    bool(
+                        gui
+                        or args.live_tests
+                        or any(
+                            flag not in ("-q", "-v", "-rs")
+                            and not flag.startswith("--junitxml=")
+                            for flag in forwarded
+                        )
+                    ),
                 )
             except ValueError as exc:
                 parser.error(str(exc))
-            command.extend(options)
+            command[3:3] = options
             if args.explain_plan or options:
                 print("Pytest:", reason, flush=True)
             if args.suite or (discovery == "colocated" and not forwarded):

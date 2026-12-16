@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any
+
 from forge_design import VERSION
 
 SOURCE = set(
@@ -142,7 +143,7 @@ def measure(
             hygiene.append(str(relative))
         if kind not in FIRST or not content:
             continue
-        record = analyzer.from_file(str(file), root.name)
+        record = analyzer.from_file(str(file), root.name, encoding="utf-8")
         if not record.is_countable:
             omitted.append(str(relative))
             continue
@@ -229,7 +230,7 @@ def main(root: Path, arguments: list[str]) -> int:
         totals.update(repo.get("totals", {}))
     report: dict[str, Any] = {
         "schema": 1,
-        "classification": 1,
+        "classification": 2,
         "timestamp": datetime.now(UTC).isoformat(),
         "forge": metadata.version("forge-ci"),
         "design": VERSION,
@@ -250,7 +251,7 @@ def main(root: Path, arguments: list[str]) -> int:
         ):
             parser.error("Incompatible measurement policy")
         report["delta"] = {
-            name: repo["totals"]["source"] - previous["totals"].get("source", 0)
+            name: repo["totals"].get("source", 0) - previous["totals"].get("source", 0)
             for name, repo in repos.items()
             if "totals" in repo
             and "totals" in (previous := old["repositories"].get(name, {}))

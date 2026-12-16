@@ -1,7 +1,9 @@
 """Transport safety and error redaction."""
 
 import subprocess
+
 import pytest
+
 from forge_core.ssh import is_ssh, preflight, classify
 
 
