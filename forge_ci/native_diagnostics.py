@@ -188,15 +188,15 @@ def validate_native(
                 store.append(report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
-            if submit(report, copy):
-                print("Diagnostic report submitted to clipboard transport.", flush=True)
-            else:
-                print(
-                    "Clipboard unavailable; diagnostic output remains available.",
-                    file=sys.stderr,
-                )
+            submit(report, copy)
         else:
-            submit(quality_report(root, log, [], summary, log.name), copy)
+            report = quality_report(root, log, [], summary, log.name)
+            try:
+                DiagnosticStore(root).append(report)
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            submit(report, copy)
         print(f"Diagnostic log: {log.name}", flush=True)
-        print(f"\nforge-clipboard --full < {shlex.quote(log.name)}", flush=True)
+        print("Copy latest retained report: forge-clipboard --last", flush=True)
+        print(f"Copy complete log: forge-clipboard --full < {shlex.quote(log.name)}", flush=True)
     return status
