@@ -406,11 +406,11 @@ def _main(
             config["language"] = "python"
         if config.get("language") in ("c", "cpp"):
             from forge_ci.cpp_naming import validate as validate_cpp_naming
+            from forge_ci.environment_health import host_readiness
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
             from forge_ci.native_matrix import expand, run
-            from forge_ci.environment_health import host_readiness
             from forge_ci.native_tools import doctor as native_doctor
 
             if (
