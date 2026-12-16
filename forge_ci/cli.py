@@ -109,6 +109,11 @@ def _main(
         finally:
             sys.argv = original_args
     action_index = 2 if arguments[:1] == ["--repo"] else 0
+    if arguments[action_index : action_index + 1] == ["metrics"]:
+        from forge_ci.metrics import main as metrics_main
+
+        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
+        return metrics_main(root, arguments[action_index + 1 :])
     if arguments[action_index : action_index + 1] in (["repositories"], ["onboard"]):
         from forge_ci.onboarding import main as onboarding_main
 
