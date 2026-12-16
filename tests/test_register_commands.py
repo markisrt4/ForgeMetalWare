@@ -215,3 +215,30 @@ def test_registration_conflict_returns_failure(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(register_commands, "register_commands", lambda *_: False)
     assert register_commands.main() == 1
+
+
+def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
+    """Recognize the old host venv without replacing unrelated entry points."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    local_bin = home / ".local/bin"
+    local_bin.mkdir(parents=True)
+    legacy = home / ".local/share/forge-ci/venv/bin"
+    legacy.mkdir(parents=True)
+    clipboard = legacy / "forge-clipboard"
+    clipboard.write_text(
+        f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\n"
+        "main()\n"
+    )
+    public = local_bin / "forge-clipboard"
+    public.symlink_to(clipboard)
+    unrelated = legacy / "forge-example"
+    unrelated.write_text("#!/bin/sh\necho unrelated\n")
+    other = local_bin / "forge-example"
+    other.symlink_to(unrelated)
+    host = quality_scripts(tmp_path / "host")
+
+    assert not register_commands.register_commands(home, host)
+    assert public.readlink() == home / ".local/share/forge-ci/commands/forge-clipboard"
+    assert other.readlink() == unrelated
+    assert clipboard.exists()
