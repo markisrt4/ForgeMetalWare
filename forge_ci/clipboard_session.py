@@ -23,9 +23,9 @@ def _deliver(data: bytes, sender: Sender) -> bool:
         return False
 
 
-def submit(data: bytes, sender: Sender) -> bool:
+def submit(data: bytes, sender: Sender, *, sensitive: bool = False) -> bool:
     """Queue a report or deliver immediately outside a CLI session."""
-    if os.environ.get("FORGE_CLIPBOARD_MODE") == "off":
+    if sensitive or os.environ.get("FORGE_CLIPBOARD_MODE") == "off":
         return False
     pending = _pending.get()
     if pending is None:
