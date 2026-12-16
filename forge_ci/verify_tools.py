@@ -9,6 +9,7 @@ from packaging.version import Version
 
 from forge_ci.environment import is_termux, ruff_executable
 from forge_ci.policy import TOOL_VERSIONS
+from forge_ci.termux_compat import check_dependencies
 
 PYTHON_TOOLS = ("ruff", "mypy", "pytest")
 
@@ -121,7 +122,7 @@ def sync_tools() -> int:
             )
         if verify():
             return 1
-        subprocess.run([*pip, "check"], check=True)
+        check_dependencies(pip)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Tool synchronization failed: {exc}", file=sys.stderr)
         return 1
