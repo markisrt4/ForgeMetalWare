@@ -73,7 +73,12 @@ sys.exit(Version(version("forge-ci")) > Version(sys.argv[1]))
 ' "$version" 2>/dev/null; then
         echo "Keeping newer Forge CI host runtime"
     else
-        "$host_runtime/bin/python" -m pip install "${wheels[0]}"
+        # Reinstall even at the same version: corrected development artifacts may differ.
+        "$host_runtime/bin/python" -m pip install --force-reinstall "${wheels[0]}"
+        "$host_runtime/bin/python" -I -c \
+            'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
+            "$version"
     fi
+    "$host_runtime/bin/python" -m pip check
     "$host_runtime/bin/python" -I -m forge_ci.register_commands
 fi
