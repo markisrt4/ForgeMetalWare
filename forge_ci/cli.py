@@ -29,6 +29,7 @@ from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
     activated_environment,
+    in_host_runtime,
     is_termux,
     provision,
     ruff_executable,
@@ -249,6 +250,10 @@ def _main(
     if _config is None and args.action not in {"init", "create-env"}:
         try:
             interpreter = selected_python(root)
+            if interpreter is None and in_host_runtime():
+                parser.error(
+                    "No repository quality environment; run the repository bootstrap first."
+                )
             if interpreter is not None and interpreter != Path(sys.executable):
                 environment = activated_environment(interpreter)
                 print(f"Quality interpreter: {interpreter}", flush=True)
@@ -1422,6 +1427,8 @@ def _main(
                         "Clipboard unavailable; diagnostic output remains available.",
                         file=sys.stderr,
                     )
+        elif clipboard and args.action in {"validate", "fix"}:
+            submit(quality_report(root, log, [], summary_text, log_path), copy)
         if log_path is not None:
             print(f"Diagnostic log: {log_path}", flush=True)
             print(
