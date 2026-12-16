@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.1 (unreleased)
+
+- Aggregate automatic validation clipboard reports and bound their size.
+- Redact recognizable credentials from automatic reports.
+- Require Rich and repair damaged dashboard dependencies.
+- Separate global launchers from consumer quality environments.
+- Verify native Termux legacy wheel tags during tool synchronization.
+- Add explicit host prerequisite provisioning and regression coverage.
+
 ## 0.10.4 (unreleased)
 
 - Avoid empty editable-install extras selectors in hosted provisioning.
