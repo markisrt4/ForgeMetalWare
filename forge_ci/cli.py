@@ -1097,7 +1097,7 @@ def main(
                 retained = DiagnosticStore(root)
                 retained.append(message)
                 if diagnostics.get("clipboard_on_failure", True):
-                    copy(retained.active() or message)
+                    copy(message)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
@@ -1354,7 +1354,7 @@ def main(
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
             renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
-            if results[-1][1] in {"WARN", "FAIL"} or "forge_ci.advanced_cli" in command:
+            if results[-1][1] in {"WARN", "FAIL", "CANCELLED"} or "forge_ci.advanced_cli" in command:
                 labeled.append((name, stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
         was_live = renderer.live is not None
@@ -1388,7 +1388,6 @@ def main(
             try:
                 store = DiagnosticStore(root)
                 store.append(summary)
-                summary = store.active() or summary
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
