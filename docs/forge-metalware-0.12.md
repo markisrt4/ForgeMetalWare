@@ -1,0 +1,70 @@
+# ForgeMetalWare 0.12.0 development handoff
+
+The development branch starts at 391ab2e on main. No publication, rename or downstream removal is included. The quality installer remains pinned to the published 0.11.1 until a replacement is available. The candidate package version is 0.12.0.
+
+## Local controls
+
+Use a dedicated quality environment with the repository tool pins. Install the optional extras with `python -m pip install -e '.[parallel,metrics]'`. The runtime package remains forge-ci. Offline environments need a wheelhouse containing the selected extras and their transitive dependencies. No new installer requirement applies to serial consumers.
+
+| Command | Scope |
+|---|---|
+| `forge-ci validate --profile quick` | Local configured validation with tests skipped |
+| `forge-ci validate --profile smart --explain-plan` | Default local validation with eligible stage reuse |
+| `forge-ci validate --profile full` | Fresh configured validation requiring a test stage |
+| `forge-ci validate --profile release` | Fresh validation requiring the strict Python policy. Does not authorize publication |
+| `forge-ci validate --skip-tests` | Local development only |
+| `forge-ci test --changed-tests` | Changed test modules against HEAD, including untracked files. Shared changes, source changes and deletions fall back to complete discovery |
+| `forge-ci test --serial --force` | Fresh foreground test run without Forge worker allocation |
+| `forge-ci validate --cache inspect` | List local evidence filenames |
+| `forge-ci validate --cache clear` | Remove only this checkout's v2 stage records |
+| `forge-ci doctor --check-ssh --remote origin` | Explicit noninteractive Git read probe for resolved SSH destinations |
+| `forge-ci pr --status` | Check existing PR head against HEAD and report check states |
+| `forge-ci metrics --ecosystem --duplicates --json` | Inventory existing sibling checkouts using repositories.toml |
+| `forge-ci metrics --ecosystem --compare previous.json` | Compare common repositories using compatible counting policies |
+| `python -m forge_design --output dist/design` | Create a new standalone archive and checksum. Existing files are protected |
+
+Python configuration example for an independently reviewed parallel-safe suite
+
+```toml
+[testing]
+parallel = true
+max_workers = 4
+worker_mib = 768
+distribution = "loadscope"
+exclusive = []
+```
+
+Use load, loadscope, loadfile or worksteal. Keep shared services, ports, devices, GUI and non-isolated fixtures serial. A nonempty exclusive list serializes the entire invocation. The list does not acquire interprocess locks. Missing xdist, unsupported platforms, low memory, live output and configured GUI also constrain allocation. Do not configure competing xdist options through pytest addopts. No serial retry masks parallel failures.
+
+Workers share a capacity calculation with CMake and CTest. The memory estimate reserves 512 MiB for the controller. Timing observations are separate from validation evidence. Automatic allocation can select fewer workers after at least two observations per compared allocation when median duration improves by over five percent. Samples expire after 14 days. Counts are bounded by current capacity. History is local and may reflect a different revision.
+
+Under [quality], formatting accepts required (compatibility default), advisory and disabled. Explicit format remains available. max_complexity enables the Ruff C901 gate for module roots. Non-strict consumers may use module_review = true for advisory size reporting. Strict policy and hosted source limits retain enforcement. Source selection does not claim full dependency coverage.
+
+## Trust boundaries
+
+Stage reuse covers local pytest and mypy only. Git-visible file contents, modes, platform, installed distributions, execution environment except volatile SSH session fields, Forge implementation, command and timeout participate. Writes require matching before and after inputs. Retention is seven days and at most 128 records per checkout. Symlinks and submodules disable reuse. Ignored runtime data, remote services and mutable external dependencies are outside this snapshot. Use --no-cache-results or --force where those inputs matter. Hosted, publication and complete profiles bypass local evidence. A local PASS is never sufficient to publish.
+
+Passive SSH diagnosis checks the client, socket, identity count, default files and Keychain availability without evaluating SSH configuration. Active probes use standard OpenSSH configuration, strict host checks, no prompts, no host key updates and a bounded Git read. Custom Git SSH commands are indeterminate. Readability does not establish write permission. Provision explicitly via scripts/provision_host.sh --ssh or --keychain. No keys, shell initialization or agents are installed by validation.
+
+## Ownership and compatibility
+
+| Component | Responsibility and compatibility |
+|---|---|
+| forge_core | Host limits, authentication, diagnostics, process control and persistence |
+| forge_ci_engine | Worker allocation, history, input hashing, selection and documentation engines |
+| forge_ci | Existing CLI, validation policy, metrics, adapters, registry, reporting and stage cache interface |
+| forge_release | Candidate authorization and consumer monitoring. Retain forge_ci.release and the isolated development entry point |
+| forge_audit | Security and private reports remain isolated |
+| forge_design | Schema 1 JSON, CSS, Python and C header distribution, separately versioned 0.1.0 |
+
+Preserve forge-ci, forge-release, forge-audit, forge-audit-provision, forge-clipboard, package imports, TOML schema, historical artifact names and checksum bindings. Design colors derive from the existing blue, green, amber and orange application accents. Terminal status names remain unchanged. Pin the independent ZIP digest before extracting and compare the manifest hashes for each payload.
+
+## Evidence and pending work
+
+GitHub release v0.11.1 points to a8375b63354f79845dca4c5eb28f4297d6f68347. Release run 49900423910 succeeded with seven historical consumer successes. Run 49900744475 failed on an unknown isolated runner label. The label is now declared. Its hosted result remains unverified. The earlier historical sample included 19 successful self-maintenance runs, median 90 seconds. OpenRoadCode run 49902142386 took 232 seconds including a 157-second unit job.
+
+Before the maintainer reserved testing, a synthetic 24-case wait workload took 5.211 seconds serial and 3.164 and 3.030 seconds with two workers. A separate synthetic cold/warm pair took 3.281 and 0.195 seconds. These were development observations before later changes. They do not measure consumer speedups. Earlier focused CLI, release and cache tests reported 38 passes after matching the toolchain pins. No final branch validation is claimed.
+
+Pending owner validation includes strict typing and lint, package and offline installation, cache invalidation, parallel coverage, worker crashes and interruption, native OCI and Termux, SSH acceptance, fork isolation, read-only PR evidence and fresh downstream certification. Remaining engineering includes resource-group locking, per-test telemetry, broader dependency selection, effective SSH identity matching, trusted hosted evidence reuse, automatic PR retesting, fuller metrics coverage and downstream consolidation. Individual-test caches, visual history, additional design adapters and separate Python distributions remain deferred.
+
+Track MAR-95 dispatch, MAR-126 GUI, MAR-100 native, MAR-109 dependency policy and MAR-104 onboarding. Preserve completed MAR-89 and MAR-128 history. No Linear completion or new issue is recorded.

@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.11.1 (unreleased)
+## 0.12.0 (unreleased)
+
+- Budget parallel-safe Python suites and native jobs using host limits.
+- Add local profiles, content snapshots, changed-test feedback and cache controls.
+- Add SSH diagnostics and publication read preflight, PR status and read-only PR validation.
+- Separate Forge Release authorization and monitoring while retaining existing entry points.
+- Add standalone Forge Design 0.1.0 assets and advisory ecosystem metrics.
+- See [the development handoff](docs/forge-metalware-0.12.md) for limitations and pending certification.
+
+## 0.11.1 (2026-12-16)
 
 - Aggregate automatic validation clipboard reports and bound their size.
 - Redact recognizable credentials from automatic reports.
