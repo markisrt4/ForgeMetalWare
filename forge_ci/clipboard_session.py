@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from forge_ci.clipboard import bounded_report, sanitize_report
+from forge_ci.clipboard import bounded_report, clipboard_command, sanitize_report
 
 Sender = Callable[[bytes], bool]
 _pending: ContextVar[list[tuple[bytes, Sender]] | None] = ContextVar(
@@ -48,7 +48,12 @@ def session() -> Iterator[None]:
         _pending.reset(token)
         if pending:
             payload = b"\n\n".join(dict.fromkeys(data for data, _ in pending))
-            if not _deliver(payload, pending[0][1]):
+            if _deliver(payload, pending[0][1]):
+                if clipboard_command() or os.environ.get("FORGE_CLIPBOARD_SOCKET"):
+                    print("Clipboard: report submitted successfully.", flush=True)
+                elif not os.environ.get("SSH_CONNECTION"):
+                    print("Clipboard: report submitted successfully.", flush=True)
+            else:
                 print(
                     "Clipboard unavailable; consult diagnostic logs.", file=sys.stderr
                 )
