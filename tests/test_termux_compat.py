@@ -27,9 +27,7 @@ def test_dependency_conflict_still_fails(monkeypatch):
     )
     with (
         patch.object(termux_compat.subprocess, "run", return_value=result),
-        patch.object(
-            termux_compat, "native_tag_mismatch", side_effect=[True, False]
-        ),
+        patch.object(termux_compat, "native_tag_mismatch", side_effect=[True, False]),
         pytest.raises(subprocess.CalledProcessError),
     ):
         termux_compat.check_dependencies(["pip"])
