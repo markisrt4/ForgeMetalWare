@@ -31,6 +31,10 @@ STAGE_LABELS = {
     "Ruff advisory lint": "Code quality",
     "Ruff mandatory lint": "Code correctness",
     "Ruff formatting": "Code formatting",
+    "mypy": "Type safety",
+    "pytest": "Automated tests",
+    "Package build": "Package validation",
+    "Git whitespace": "Whitespace validation",
     "Mypy strict": "Type safety",
     "Pytest": "Automated tests",
     "Python package build": "Package validation",
@@ -229,7 +233,7 @@ class LiveReport:
         if self.pytest_active and self.pytest_percent is not None:
             pytest_progress = [
                 rich_text(
-                    f"{display_stage('Pytest', self.advanced)} progress: {self.pytest_percent}%",
+                    f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
                     style="bold cyan",
                 ),
                 bar(
@@ -265,7 +269,7 @@ class LiveReport:
                     style="bold yellow" if self.cancelling else "dim",
                 ),
             ),
-            title="Forge CI",
+            title="ForgeMetalWare",
             border_style="cyan",
         )
 
