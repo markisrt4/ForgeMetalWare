@@ -1,0 +1,52 @@
+"""Collect automatic clipboard reports for one validation invocation."""
+
+import os
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from forge_ci.clipboard import bounded_report, sanitize_report
+
+Sender = Callable[[bytes], bool]
+_pending: ContextVar[list[tuple[bytes, Sender]] | None] = ContextVar(
+    "clipboard_reports", default=None
+)
+
+
+def _deliver(data: bytes, sender: Sender) -> bool:
+    """Keep clipboard transport errors independent of validation status."""
+    try:
+        return sender(bounded_report(sanitize_report(data)))
+    except Exception as exc:
+        print(f"Clipboard unavailable: {type(exc).__name__}", file=sys.stderr)
+        return False
+
+
+def submit(data: bytes, sender: Sender) -> bool:
+    """Queue a report or deliver immediately outside a CLI session."""
+    if os.environ.get("FORGE_CLIPBOARD_MODE") == "off":
+        return False
+    pending = _pending.get()
+    if pending is None:
+        return _deliver(data, sender)
+    pending.append((data, sender))
+    return True
+
+
+@contextmanager
+def session() -> Iterator[None]:
+    """Flush once when the outermost validation invocation finishes."""
+    if _pending.get() is not None:
+        yield
+        return
+    pending: list[tuple[bytes, Sender]] = []
+    token = _pending.set(pending)
+    try:
+        yield
+    finally:
+        _pending.reset(token)
+        if pending:
+            payload = b"\n\n".join(dict.fromkeys(data for data, _ in pending))
+            if not _deliver(payload, pending[0][1]):
+                print("Clipboard unavailable; consult diagnostic logs.", file=sys.stderr)
