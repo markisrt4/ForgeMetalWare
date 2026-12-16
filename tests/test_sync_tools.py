@@ -33,7 +33,7 @@ def toolchain(monkeypatch):
                 if "==" in pin:
                     name, expected = pin.split("==")
                     installed[name] = expected
-            return subprocess.CompletedProcess(command, 0)
+            return subprocess.CompletedProcess(command, 0, "", "")
         tool = command[-2] if "-m" in command else "ruff"
         if tool not in installed:
             raise FileNotFoundError(tool)
