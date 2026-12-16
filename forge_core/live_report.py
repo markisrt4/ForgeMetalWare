@@ -6,6 +6,7 @@ import codecs
 import importlib
 import os
 import re
+import select
 import sys
 import time
 from collections import Counter, deque
@@ -57,6 +58,8 @@ class LiveReport:
         title: str = "Validation",
     ) -> None:
         self.live: Any = None
+        self.input_fd: int | None = None
+        self.input_settings: Any = None
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.title = title
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
@@ -85,6 +88,7 @@ class LiveReport:
                 get_renderable=self.dashboard, refresh_per_second=4, transient=True
             )
             self.live.start()
+            self.enable_keys()
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
             self.live = None
             print(
@@ -92,8 +96,48 @@ class LiveReport:
                 file=sys.stderr,
             )
 
+    def enable_keys(self) -> None:
+        """Enable nonblocking display controls on an interactive POSIX terminal."""
+        if os.name != "posix" or not sys.stdin.isatty():
+            return
+        try:
+            termios = importlib.import_module("termios")
+            fd = sys.stdin.fileno()
+            settings = termios.tcgetattr(fd)
+            updated = termios.tcgetattr(fd)
+            updated[3] &= ~(termios.ICANON | termios.ECHO)
+            updated[6][termios.VMIN] = 0
+            updated[6][termios.VTIME] = 0
+            termios.tcsetattr(fd, termios.TCSANOW, updated)
+            self.input_fd, self.input_settings = fd, settings
+        except (ImportError, OSError, ValueError):
+            return
+
+    def poll_keys(self) -> None:
+        """Toggle presentation without changing validation or signal handling."""
+        if self.input_fd is None:
+            return
+        try:
+            if select.select([self.input_fd], [], [], 0)[0]:
+                keys = os.read(self.input_fd, 64)
+                if sum(key in b"aA" for key in keys) % 2:
+                    self.advanced = not self.advanced
+        except OSError:
+            self.restore_keys()
+
+    def restore_keys(self) -> None:
+        """Restore the original terminal settings on every exit path."""
+        fd, self.input_fd = self.input_fd, None
+        if fd is not None:
+            try:
+                termios = importlib.import_module("termios")
+                termios.tcsetattr(fd, termios.TCSANOW, self.input_settings)
+            except (ImportError, OSError, ValueError):
+                pass
+
     def dashboard(self) -> Any:
         """Build a responsive dashboard from current execution state."""
+        self.poll_keys()
         rich_text = importlib.import_module("rich.text").Text
         table = importlib.import_module("rich.table").Table
         panel = importlib.import_module("rich.panel").Panel
@@ -208,7 +252,11 @@ class LiveReport:
                 rich_text(
                     "Cancelling... Ctrl+C to force termination"
                     if self.cancelling
-                    else f"{'Advanced' if self.advanced else 'Standard'} | Ctrl+C to cancel",
+                    else (
+                        f"{'Advanced' if self.advanced else 'Standard'} | "
+                        + ("A: toggle | " if self.input_fd is not None else "")
+                        + "Ctrl+C to cancel"
+                    ),
                     no_wrap=True,
                     overflow="ellipsis",
                     style="bold yellow" if self.cancelling else "dim",
@@ -315,6 +363,7 @@ class LiveReport:
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
+        self.restore_keys()
         if self.live is not None:
             live, self.live = self.live, None
             try:
