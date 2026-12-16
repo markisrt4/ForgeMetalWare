@@ -18,7 +18,7 @@ def _deliver(data: bytes, sender: Sender) -> bool:
     """Keep clipboard transport errors independent of validation status."""
     try:
         return sender(bounded_report(sanitize_report(data)))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - transport must not change validation status
         print(f"Clipboard unavailable: {type(exc).__name__}", file=sys.stderr)
         return False
 
@@ -49,4 +49,6 @@ def session() -> Iterator[None]:
         if pending:
             payload = b"\n\n".join(dict.fromkeys(data for data, _ in pending))
             if not _deliver(payload, pending[0][1]):
-                print("Clipboard unavailable; consult diagnostic logs.", file=sys.stderr)
+                print(
+                    "Clipboard unavailable; consult diagnostic logs.", file=sys.stderr
+                )
