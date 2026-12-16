@@ -133,6 +133,8 @@ def _main(
     parser.add_argument(
         "--profile", choices=["quick", "smart", "full", "release"], default="smart"
     )
+    parser.add_argument("--check-ssh", action="store_true")
+    parser.add_argument("--remote", default="origin")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cache", choices=["inspect", "clear"])
@@ -296,6 +298,24 @@ def _main(
     ):
         parser.error("Ruff and mypy forwarding accepts paths only")
     root = args.repo.resolve()
+    if args.check_ssh and args.action != "doctor":
+        parser.error("--check-ssh requires doctor")
+    if args.action == "doctor":
+        from forge_core.ssh import local_status, preflight
+
+        print(local_status())
+        if args.check_ssh:
+            try:
+                count = preflight(root, args.remote)
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
+                return 1
+            print(
+                f"{count} SSH destinations readable. Write authorization unverified."
+                if count
+                else "No SSH destinations."
+            )
+            return 0
     if _config is None and args.action not in {"init", "create-env"}:
         try:
             interpreter = selected_python(root)

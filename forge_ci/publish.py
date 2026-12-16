@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from forge_core.ssh import preflight
+
 
 def git(root: Path, *args: str) -> bytes:
     """Run Git without shell interpretation."""
@@ -119,6 +121,7 @@ class Publication:
         )
         if remote == "." or not target.startswith("refs/heads/"):
             raise ValueError("A remote branch upstream is required")
+        preflight(root, remote)
         git(root, "fetch", "--", remote)
         self.upstream = git(root, "rev-parse", "@{upstream}").strip()
         if (
