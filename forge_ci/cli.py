@@ -410,6 +410,7 @@ def _main(
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
             from forge_ci.native_matrix import expand, run
+            from forge_ci.environment_health import host_readiness
             from forge_ci.native_tools import doctor as native_doctor
 
             if (
@@ -468,6 +469,8 @@ def _main(
                 ):
                     parser.error("Native documentation requires a config path")
                 if args.action == "doctor":
+                    if host_readiness():
+                        return 1
                     return native_doctor(
                         config["language"], full=True, docs=native_docs is not None
                     )
@@ -482,6 +485,8 @@ def _main(
                 if args.action == "validate" or (
                     args.action == "fix" and "quality" in arguments[:separator]
                 ):
+                    if host_readiness():
+                        return 1
                     native_stages = []
                     if args.action == "fix":
                         native_stages.append(
