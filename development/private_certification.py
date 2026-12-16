@@ -125,7 +125,10 @@ def run(args: argparse.Namespace) -> int:
         )
         or not config.is_file()
         or not shutil.which("gitleaks")
-        or not os.environ.get("FORGE_AUDIT_IDENTITIES", "").strip()
+        or (
+            not getattr(args, "generic_only", False)
+            and not os.environ.get("FORGE_AUDIT_IDENTITIES", "").strip()
+        )
     ):
         raise ValueError("Missing private inputs")
     before = snapshot(registry, checkouts, profiles, config)
@@ -195,6 +198,11 @@ def main() -> int:
     parser.add_argument("--registry", type=Path, help="Trusted external audit registry")
     parser.add_argument(
         "--execute", action="store_true", help="Run both scans after preflight"
+    )
+    parser.add_argument(
+        "--generic-only",
+        action="store_true",
+        help="Permit generic detection without private identities",
     )
     args = parser.parse_args()
     try:
