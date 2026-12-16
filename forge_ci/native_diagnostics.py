@@ -17,6 +17,7 @@ from typing import IO, Any
 
 from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.executions import record
@@ -185,16 +186,20 @@ def validate_native(
             try:
                 store = DiagnosticStore(root)
                 store.append(report)
-                report = store.active() or report
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
-            if copy(report):
-                print("Diagnostic report submitted to clipboard transport.", flush=True)
-            else:
-                print(
-                    "Clipboard unavailable; diagnostic output remains available.",
-                    file=sys.stderr,
-                )
+            submit(report, copy)
+        else:
+            report = quality_report(root, log, [], summary, log.name)
+            try:
+                DiagnosticStore(root).append(report)
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            submit(report, copy)
         print(f"Diagnostic log: {log.name}", flush=True)
-        print(f"\nforge-clipboard --full < {shlex.quote(log.name)}", flush=True)
+        print("Copy latest retained report: forge-clipboard --last", flush=True)
+        print(
+            f"Copy complete log: forge-clipboard --full < {shlex.quote(log.name)}",
+            flush=True,
+        )
     return status

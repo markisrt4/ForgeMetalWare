@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.1 (unreleased)
+
+- Aggregate automatic validation clipboard reports and bound their size.
+- Redact recognizable credentials from automatic reports.
+- Require Rich and repair damaged dashboard dependencies.
+- Separate global launchers from consumer quality environments.
+- Verify native Termux legacy wheel tags during tool synchronization.
+- Add explicit Debian, Ubuntu and Termux host prerequisite provisioning, including jq.
+- Migrate recognized legacy host and repository launchers without replacing unrelated commands.
+- Retain validation reports for explicit clipboard retrieval and distinguish OSC52 transmission from confirmed delivery.
+- Provide standard and advanced dashboard labels, bounded activity and fixed-height rendering.
+- Preserve repository-local interpreter selection and repair same-version host installations.
+
 ## 0.10.4 (unreleased)
 
 - Avoid empty editable-install extras selectors in hosted provisioning.

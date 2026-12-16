@@ -160,3 +160,84 @@ def test_path_guard_keeps_existing_local_bin_entry(
         text=True,
     )
     assert result.stdout.splitlines()[-1] == path
+
+
+def test_migrate_consumer_pointer_to_host(monkeypatch, tmp_path, quality_scripts):
+    """Replace a managed consumer pointer without changing its public link."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    consumer = quality_scripts(tmp_path / "consumer")
+    staged = quality_scripts(tmp_path / "host")
+    runtime = home / ".local/share/forge-ci/runtime"
+    runtime.parent.mkdir(parents=True)
+    staged.parent.rename(runtime)
+    assert register_commands.register_commands(home, consumer)
+    launcher = home / ".local/bin/forge-ci"
+    pointer = launcher.resolve()
+    assert register_commands.register_commands(home, runtime / "bin")
+    assert launcher.resolve() == pointer
+    assert str(runtime / "bin") in pointer.read_text()
+    assert str(consumer) not in pointer.read_text()
+
+
+def test_migrate_live_legacy_links(monkeypatch, tmp_path, quality_scripts):
+    """Migrate a pip-generated Forge script but preserve unrelated live links."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    local_bin = home / ".local/bin"
+    local_bin.mkdir(parents=True)
+    consumer = quality_scripts(tmp_path / "consumer")
+    host = quality_scripts(tmp_path / "host")
+    legacy = consumer / "forge-ci"
+    legacy.write_text(
+        f"#!{consumer}/python\nimport sys\nfrom forge_ci.cli import main\n"
+        "sys.exit(main())\n"
+    )
+    public = local_bin / "forge-ci"
+    public.symlink_to(legacy)
+    unrelated = local_bin / "forge-clipboard"
+    unrelated.symlink_to(consumer / "forge-clipboard")
+
+    assert not register_commands.register_commands(home, host)
+    assert str(host) in public.resolve().read_text()
+    assert unrelated.readlink() == consumer / "forge-clipboard"
+    assert legacy.exists()
+    assert not register_commands.register_commands(home, host)
+
+
+def test_registration_conflict_returns_failure(monkeypatch, tmp_path):
+    """Do not report a successful installation when registration is incomplete."""
+    monkeypatch.setattr(register_commands.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        register_commands.sys,
+        "prefix",
+        str(tmp_path / ".local/share/forge-ci/runtime"),
+    )
+    monkeypatch.setattr(register_commands, "register_commands", lambda *_: False)
+    assert register_commands.main() == 1
+
+
+def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
+    """Recognize the old host venv without replacing unrelated entry points."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    local_bin = home / ".local/bin"
+    local_bin.mkdir(parents=True)
+    legacy = home / ".local/share/forge-ci/venv/bin"
+    legacy.mkdir(parents=True)
+    clipboard = legacy / "forge-clipboard"
+    clipboard.write_text(
+        f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\nmain()\n"
+    )
+    public = local_bin / "forge-clipboard"
+    public.symlink_to(clipboard)
+    unrelated = legacy / "forge-example"
+    unrelated.write_text("#!/bin/sh\necho unrelated\n")
+    other = local_bin / "forge-example"
+    other.symlink_to(unrelated)
+    host = quality_scripts(tmp_path / "host")
+
+    assert not register_commands.register_commands(home, host)
+    assert public.readlink() == home / ".local/share/forge-ci/commands/forge-clipboard"
+    assert other.readlink() == unrelated
+    assert clipboard.exists()

@@ -5,8 +5,11 @@ import subprocess
 import sys
 from importlib import metadata
 
+from packaging.version import Version
+
 from forge_ci.environment import is_termux, ruff_executable
 from forge_ci.policy import TOOL_VERSIONS
+from forge_ci.termux_compat import check_dependencies
 
 PYTHON_TOOLS = ("ruff", "mypy", "pytest")
 
@@ -43,6 +46,17 @@ def report_problem(tool: str, problem: str) -> None:
         print("Run forge-ci sync-tools in the quality environment.", file=sys.stderr)
 
 
+def rich_problem() -> str | None:
+    """Check the dashboard dependency in the active interpreter."""
+    try:
+        if Version(metadata.version("rich")) < Version("13"):
+            return "Rich >=13 is required; run forge-ci sync-tools."
+        __import__("rich.live")
+    except (ImportError, metadata.PackageNotFoundError, ValueError):
+        return "Rich unavailable; run forge-ci sync-tools."
+    return None
+
+
 def verify() -> int:
     """Check all pinned executable versions without changing the environment."""
     status = 0
@@ -50,6 +64,9 @@ def verify() -> int:
         if problem := check_tool(tool):
             report_problem(tool, problem)
             status = 1
+    if problem := rich_problem():
+        print(problem, file=sys.stderr)
+        status = 1
     return status
 
 
@@ -83,6 +100,17 @@ def sync_tools() -> int:
         elif check_tool(tool):
             damaged.append(pin)
 
+    if rich_problem():
+        try:
+            installed_rich = Version(metadata.version("rich"))
+        except (metadata.PackageNotFoundError, ValueError):
+            changed.append("rich>=13")
+        else:
+            if installed_rich < Version("13"):
+                changed.append("rich>=13")
+            else:
+                damaged.append("rich>=13")
+
     pip = [sys.executable, "-I", "-m", "pip"]
     try:
         if changed:
@@ -94,7 +122,7 @@ def sync_tools() -> int:
             )
         if verify():
             return 1
-        subprocess.run([*pip, "check"], check=True)
+        check_dependencies(pip)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Tool synchronization failed: {exc}", file=sys.stderr)
         return 1

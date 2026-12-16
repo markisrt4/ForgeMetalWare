@@ -56,12 +56,30 @@ def configure_path(profile: Path, snippet: str) -> None:
             stream.write(f"\n{PATH_MARKER}\n{snippet}".encode())
 
 
-def stale_environment_link(destination: Path) -> bool:
-    """Recognize dangling links left by direct registration to a quality venv."""
-    if not destination.is_symlink() or destination.exists():
+def stale_environment_link(destination: Path, home: Path | None = None) -> bool:
+    """Recognize legacy quality-venv links without replacing unrelated commands."""
+    if not destination.is_symlink():
         return False
     target = Path(os.readlink(destination))
-    return target.parts[-3:] == (".venv-quality", "bin", destination.name)
+    legacy_host = (home or Path.home()) / ".local/share/forge-ci/venv/bin"
+    host_link = target == legacy_host / destination.name
+    quality_link = target.parts[-3:] == (".venv-quality", "bin", destination.name)
+    if not host_link and not quality_link:
+        return False
+    if not destination.exists():
+        return quality_link
+    if not destination.is_file() or target.is_symlink():
+        return False
+    try:
+        with destination.open("rb") as stream:
+            header = stream.read(4096)
+    except OSError:
+        return False
+    return header.startswith(b"#!") and any(
+        line.startswith((b"from forge_ci.", b"from forge_audit."))
+        and line.endswith(b" import main")
+        for line in header.splitlines()
+    )
 
 
 def register_commands(home: Path, scripts: Path) -> bool:
@@ -83,7 +101,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
         for name in entries
     ):
         raise OSError(
-            "Forge CI console scripts are missing from the quality environment"
+            "Forge CI console scripts are missing from the runtime environment"
         )
 
     local_bin.mkdir(parents=True, exist_ok=True)
@@ -118,7 +136,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
                 pointer,
                 target,
             }
-            stale = stale_environment_link(destination)
+            stale = stale_environment_link(destination, home)
             if (
                 not owned
                 and not stale
@@ -152,15 +170,22 @@ def register_commands(home: Path, scripts: Path) -> bool:
 
 
 def main() -> int:
-    """Register the current quality environment's executable entry points."""
+    """Register only the dedicated host runtime executable entry points."""
     try:
         home = Path.home()
-        if not register_commands(home, Path(sys.prefix) / "bin"):
+        runtime = home / ".local/share/forge-ci/runtime"
+        if Path(sys.prefix).resolve() != runtime.resolve():
+            print(
+                "Register commands from the dedicated Forge CI host runtime.",
+                file=sys.stderr,
+            )
+            return 1
+        if not register_commands(home, runtime / "bin"):
             print(
                 "Resolve the command conflicts and rerun bootstrap to register every CLI.",
                 file=sys.stderr,
             )
-            return 0
+            return 1
     except OSError as exc:
         print(f"Forge CI command registration failed: {exc}", file=sys.stderr)
         return 1

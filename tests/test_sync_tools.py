@@ -13,6 +13,7 @@ from forge_ci.policy import TOOL_VERSIONS
 def toolchain(monkeypatch):
     """Simulate installed tools and record pip invocations."""
     installed = {tool: TOOL_VERSIONS[tool] for tool in verify_tools.PYTHON_TOOLS}
+    installed["rich"] = "15.0.0"
     commands = []
     monkeypatch.setattr(verify_tools.sys, "prefix", "/test-quality")
     monkeypatch.setattr(verify_tools, "is_termux", lambda: False)
@@ -27,10 +28,12 @@ def toolchain(monkeypatch):
             action = command[command.index("pip") + 1 :]
             commands.append(action)
             for pin in action:
+                if pin == "rich>=13":
+                    installed["rich"] = "15.0.0"
                 if "==" in pin:
                     name, expected = pin.split("==")
                     installed[name] = expected
-            return subprocess.CompletedProcess(command, 0)
+            return subprocess.CompletedProcess(command, 0, "", "")
         tool = command[-2] if "-m" in command else "ruff"
         if tool not in installed:
             raise FileNotFoundError(tool)
@@ -115,3 +118,10 @@ def test_cli_sync_runs_without_a_consumer_checkout(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.sys, "argv", ["forge-ci", "sync-tools"])
     monkeypatch.setattr(verify_tools, "sync_tools", lambda: 17)
     assert cli.main() == 17
+
+
+def test_sync_installs_missing_rich(toolchain):
+    installed, commands = toolchain
+    del installed["rich"]
+    assert verify_tools.sync_tools() == 0
+    assert commands == [["install", "rich>=13"], ["check"]]

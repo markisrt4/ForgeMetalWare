@@ -6,6 +6,7 @@ import codecs
 import importlib
 import os
 import re
+import select
 import sys
 import time
 from collections import Counter, deque
@@ -22,6 +23,34 @@ class StageEvent:
     elapsed: float = 0.0
 
 
+STAGE_LABELS = {
+    "Dependency revisions": "Dependency verification",
+    "Tool preflight": "Tool readiness",
+    "Environment preflight": "Environment readiness",
+    "Environment fingerprint": "Environment consistency",
+    "Ruff advisory lint": "Code quality",
+    "Ruff mandatory lint": "Code correctness",
+    "Ruff formatting": "Code formatting",
+    "mypy": "Type safety",
+    "pytest": "Automated tests",
+    "Package build": "Package validation",
+    "Git whitespace": "Whitespace validation",
+    "Mypy strict": "Type safety",
+    "Pytest": "Automated tests",
+    "Python package build": "Package validation",
+    "C++ naming": "Naming conventions",
+    "Native formatting": "Code formatting",
+    "Native matrix": "Native build and tests",
+    "Native documentation": "Documentation validation",
+    "Native format corrections": "Formatting corrections",
+}
+
+
+def display_stage(name: str, advanced: bool) -> str:
+    """Keep technical stage identities separate from presentation labels."""
+    return name if advanced else STAGE_LABELS.get(name, name)
+
+
 class LiveReport:
     """Display bounded recent activity in an interactive terminal."""
 
@@ -33,10 +62,13 @@ class LiveReport:
         title: str = "Validation",
     ) -> None:
         self.live: Any = None
+        self.input_fd: int | None = None
+        self.input_settings: Any = None
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.title = title
+        self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
-        self.activity: deque[str] = deque(maxlen=4)
+        self.activity: deque[str] = deque(maxlen=6)
         self.pending_cr = False
         self.partial = ""
         self.cancelling = False
@@ -44,9 +76,15 @@ class LiveReport:
         self.pytest_active = False
         self.pytest_failed = False
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        if plain or not sys.stdout.isatty() or os.environ.get("CI"):
+        if plain:
             return
-        if os.environ.get("TERM") == "dumb":
+        if any(
+            os.environ.get(key, "").lower() in {"1", "true"}
+            for key in ("CI", "GITHUB_ACTIONS")
+        ):
+            return
+        if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+            print("Forge CI TUI unavailable: noninteractive terminal.", file=sys.stderr)
             return
         try:
             module = importlib.import_module("rich.live")
@@ -54,11 +92,56 @@ class LiveReport:
                 get_renderable=self.dashboard, refresh_per_second=4, transient=True
             )
             self.live.start()
-        except (ImportError, OSError, RuntimeError, ValueError):
+            self.enable_keys()
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
             self.live = None
+            print(
+                f"Forge CI TUI unavailable: {exc}. Run forge-ci doctor.",
+                file=sys.stderr,
+            )
+
+    def enable_keys(self) -> None:
+        """Enable nonblocking display controls on an interactive POSIX terminal."""
+        if os.name != "posix" or not sys.stdin.isatty():
+            return
+        try:
+            termios = importlib.import_module("termios")
+            fd = sys.stdin.fileno()
+            settings = termios.tcgetattr(fd)
+            updated = termios.tcgetattr(fd)
+            updated[3] &= ~(termios.ICANON | termios.ECHO)
+            updated[6][termios.VMIN] = 0
+            updated[6][termios.VTIME] = 0
+            termios.tcsetattr(fd, termios.TCSANOW, updated)
+            self.input_fd, self.input_settings = fd, settings
+        except (ImportError, OSError, ValueError):
+            return
+
+    def poll_keys(self) -> None:
+        """Toggle presentation without changing validation or signal handling."""
+        if self.input_fd is None:
+            return
+        try:
+            if select.select([self.input_fd], [], [], 0)[0]:
+                keys = os.read(self.input_fd, 64)
+                if sum(key in b"aA" for key in keys) % 2:
+                    self.advanced = not self.advanced
+        except OSError:
+            self.restore_keys()
+
+    def restore_keys(self) -> None:
+        """Restore the original terminal settings on every exit path."""
+        fd, self.input_fd = self.input_fd, None
+        if fd is not None:
+            try:
+                termios = importlib.import_module("termios")
+                termios.tcsetattr(fd, termios.TCSANOW, self.input_settings)
+            except (ImportError, OSError, ValueError):
+                pass
 
     def dashboard(self) -> Any:
         """Build a responsive dashboard from current execution state."""
+        self.poll_keys()
         rich_text = importlib.import_module("rich.text").Text
         table = importlib.import_module("rich.table").Table
         panel = importlib.import_module("rich.panel").Panel
@@ -85,10 +168,12 @@ class LiveReport:
             f"{self.title} | {time.monotonic() - self.started:.1f}s | "
             f"{completed}/{total} stages ({percent}%)",
             style="bold cyan",
+            no_wrap=True,
+            overflow="ellipsis",
         )
         grid = table(expand=True, box=None, pad_edge=False)
         grid.add_column("Status", no_wrap=True)
-        grid.add_column("Stage", overflow="ellipsis")
+        grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
         grid.add_column("Time", justify="right", no_wrap=True)
         styles = {
             "PASS": "green",
@@ -100,16 +185,27 @@ class LiveReport:
             "WAIT": "dim",
             "SKIP": "dim",
         }
-        for event in events:
+        height = self.live.console.height if self.live is not None else 40
+        activity_height = min(8, max(3, height - len(events) - 10))
+        visible_count = max(1, height - activity_height - 10)
+        active_index = next(
+            (index for index, event in enumerate(events) if event.outcome == "RUN"),
+            max(0, completed - 1),
+        )
+        start = min(
+            max(0, active_index - visible_count + 1),
+            max(0, total - visible_count),
+        )
+        for event in events[start : start + visible_count]:
             elapsed = event.elapsed
             if event.outcome == "RUN":
                 elapsed = time.monotonic() - self.stage_started
             grid.add_row(
                 rich_text(event.outcome, style=styles.get(event.outcome, "")),
-                rich_text(event.name),
+                rich_text(display_stage(event.name, self.advanced)),
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
-        stats = rich_text()
+        stats = rich_text(no_wrap=True, overflow="ellipsis")
         compact = self.live is not None and self.live.console.width < 90
         for key in (
             "PASS",
@@ -120,18 +216,24 @@ class LiveReport:
             "CANCELLED",
             "WAIT",
         ):
-            if compact and not counts[key]:
+            if compact and key in {"CACHED PASS", "CANCELLED", "WAIT"}:
                 continue
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
-            "\n".join(self.recent_lines()) or "Waiting for output...",
+            "\n".join(self.recent_lines()[-(activity_height - 2) :])
+            or "Waiting for output...",
+            no_wrap=True,
+            overflow="ellipsis",
             style=self.activity_style(),
         )
-        pytest_progress = []
+        pytest_progress = [
+            rich_text("Waiting for test progress", style="dim"),
+            bar(total=100, completed=0, complete_style=progress_style),
+        ]
         if self.pytest_active and self.pytest_percent is not None:
             pytest_progress = [
                 rich_text(
-                    f"Pytest progress: {self.pytest_percent}%",
+                    f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
                     style="bold cyan",
                 ),
                 bar(
@@ -152,17 +254,24 @@ class LiveReport:
                 ),
                 grid,
                 *pytest_progress,
-                panel(activity, title="Recent activity"),
+                panel(activity, title="Recent activity", height=activity_height),
                 stats,
                 rich_text(
                     "Cancelling... Ctrl+C to force termination"
                     if self.cancelling
-                    else "Ctrl+C to cancel",
+                    else (
+                        f"{'Advanced' if self.advanced else 'Standard'} | "
+                        + ("A: toggle | " if self.input_fd is not None else "")
+                        + "Ctrl+C to cancel"
+                    ),
+                    no_wrap=True,
+                    overflow="ellipsis",
                     style="bold yellow" if self.cancelling else "dim",
                 ),
             ),
-            title="Forge CI",
+            title="ForgeMetalWare",
             border_style="cyan",
+            height=activity_height + len(events[start : start + visible_count]) + 9,
         )
 
     def refresh(self) -> None:
@@ -258,10 +367,11 @@ class LiveReport:
         lines = list(self.activity)
         if self.partial:
             lines.append(self.partial)
-        return lines[-4:]
+        return lines[-6:]
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
+        self.restore_keys()
         if self.live is not None:
             live, self.live = self.live, None
             try:

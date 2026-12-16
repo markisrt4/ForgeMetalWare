@@ -54,5 +54,31 @@ export PATH="$PWD/.venv-quality/bin:$PATH"
 # A historical wheel may predate the user-local registration module.
 if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" != 0 ]] &&
     .venv-quality/bin/python -I -c 'from importlib.util import find_spec; import sys; sys.exit(find_spec("forge_ci.register_commands") is None)'; then
-    .venv-quality/bin/python -I -m forge_ci.register_commands
+    host_runtime="$HOME/.local/share/forge-ci/runtime"
+    if [[ -L "$host_runtime" ]]; then
+        echo "Forge CI host runtime must not be a symlink" >&2
+        exit 1
+    fi
+    if [[ ! -e "$host_runtime" ]]; then
+        python -m venv "$host_runtime"
+    fi
+    test -f "$host_runtime/pyvenv.cfg"
+    test -x "$host_runtime/bin/python"
+    # Consumer pins must not downgrade an already newer host runtime.
+    if "$host_runtime/bin/python" -I -c '
+from importlib.metadata import version
+from packaging.version import Version
+import sys
+sys.exit(Version(version("forge-ci")) > Version(sys.argv[1]))
+' "$version" 2>/dev/null; then
+        echo "Keeping newer Forge CI host runtime"
+    else
+        # Reinstall even at the same version: corrected development artifacts may differ.
+        "$host_runtime/bin/python" -m pip install --force-reinstall "${wheels[0]}"
+        "$host_runtime/bin/python" -I -c \
+            'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
+            "$version"
+    fi
+    "$host_runtime/bin/python" -m pip check
+    "$host_runtime/bin/python" -I -m forge_ci.register_commands
 fi

@@ -26,8 +26,10 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
     activated_environment,
+    in_host_runtime,
     is_termux,
     provision,
     ruff_executable,
@@ -61,6 +63,28 @@ from forge_core.process_control import cancel_process
 
 
 def main(
+    *,
+    _config: dict[str, Any] | None = None,
+    _publication: Publication | None = None,
+    _correction_scope: bool = False,
+) -> int:
+    """Execute quality gates with one automatic clipboard delivery."""
+    previous_display = os.environ.get("FORGE_CI_DISPLAY")
+    try:
+        with session():
+            return _main(
+                _config=_config,
+                _publication=_publication,
+                _correction_scope=_correction_scope,
+            )
+    finally:
+        if previous_display is None:
+            os.environ.pop("FORGE_CI_DISPLAY", None)
+        else:
+            os.environ["FORGE_CI_DISPLAY"] = previous_display
+
+
+def _main(
     *,
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
@@ -115,6 +139,7 @@ def main(
     parser.add_argument(
         "--quiet", action="store_true", help="Suppress validation stdout"
     )
+    parser.add_argument("--display", choices=("standard", "advanced"))
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -177,6 +202,8 @@ def main(
     arguments = sys.argv[1:]
     separator = arguments.index("--") if "--" in arguments else len(arguments)
     args = parser.parse_args(arguments[:separator])
+    if args.display is not None:
+        os.environ["FORGE_CI_DISPLAY"] = args.display
     forwarded = arguments[separator + 1 :]
     if args.advanced and args.dry_run:
         if args.action != "fix" or args.push or args.sync or forwarded or args.extra:
@@ -233,6 +260,10 @@ def main(
     if _config is None and args.action not in {"init", "create-env"}:
         try:
             interpreter = selected_python(root)
+            if interpreter is None and in_host_runtime():
+                parser.error(
+                    "No repository quality environment; run the repository bootstrap first."
+                )
             if interpreter is not None and interpreter != Path(sys.executable):
                 environment = activated_environment(interpreter)
                 print(f"Quality interpreter: {interpreter}", flush=True)
@@ -330,6 +361,16 @@ def main(
             else:
                 with config_path.open("rb") as stream:
                     config = tomllib.load(stream)
+        config = dict(config)
+        display = config.pop("display", {})
+        if (
+            not isinstance(display, dict)
+            or display.keys() - {"mode"}
+            or display.get("mode", "standard") not in ("standard", "advanced")
+        ):
+            parser.error("Display configuration requires mode standard or advanced")
+        if "mode" in display:
+            os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 return publish_native_corrections(
@@ -385,6 +426,7 @@ def main(
             config["language"] = "python"
         if config.get("language") in ("c", "cpp"):
             from forge_ci.cpp_naming import validate as validate_cpp_naming
+            from forge_ci.environment_health import host_readiness
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
@@ -447,6 +489,8 @@ def main(
                 ):
                     parser.error("Native documentation requires a config path")
                 if args.action == "doctor":
+                    if host_readiness():
+                        return 1
                     return native_doctor(
                         config["language"], full=True, docs=native_docs is not None
                     )
@@ -461,6 +505,8 @@ def main(
                 if args.action == "validate" or (
                     args.action == "fix" and "quality" in arguments[:separator]
                 ):
+                    if host_readiness():
+                        return 1
                     native_stages = []
                     if args.action == "fix":
                         native_stages.append(
@@ -845,6 +891,7 @@ def main(
             for tool in ("ruff", "mypy", "pytest")
             if not (android and tool == "ruff")
         ]
+        pins.append("rich>=13")
         if not application or "build" in stages:
             pins.append("build>=1.2")
         plan = [
@@ -900,6 +947,7 @@ def main(
                 for tool in ("ruff", "mypy", "pytest")
                 if not (android and tool == "ruff")
             ]
+            pins.append("rich>=13")
             pins.append("build>=1.2")
             plan.insert(0, [sys.executable, "-m", "pip", "install", *pins])
             plan.append(verify_command)
@@ -1097,7 +1145,7 @@ def main(
                 retained = DiagnosticStore(root)
                 retained.append(message)
                 if diagnostics.get("clipboard_on_failure", True):
-                    copy(retained.active() or message)
+                    submit(message, copy)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
@@ -1354,7 +1402,10 @@ def main(
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
             renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
-            if results[-1][1] in {"WARN", "FAIL"} or "forge_ci.advanced_cli" in command:
+            if (
+                results[-1][1] in {"WARN", "FAIL", "CANCELLED"}
+                or "forge_ci.advanced_cli" in command
+            ):
                 labeled.append((name, stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
         was_live = renderer.live is not None
@@ -1388,24 +1439,23 @@ def main(
             try:
                 store = DiagnosticStore(root)
                 store.append(summary)
-                summary = store.active() or summary
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                if copy(summary):
-                    print(
-                        "Accumulated diagnostics submitted to clipboard transport.",
-                        flush=True,
-                    )
-                else:
-                    print(
-                        "Clipboard unavailable; diagnostic output remains available.",
-                        file=sys.stderr,
-                    )
+                submit(summary, copy)
+        elif args.action in {"validate", "fix"}:
+            summary = quality_report(root, log, [], summary_text, log_path)
+            try:
+                DiagnosticStore(root).append(summary)
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            if clipboard:
+                submit(summary, copy)
         if log_path is not None:
             print(f"Diagnostic log: {log_path}", flush=True)
             print(
-                f"\nforge-clipboard --full < {shlex.quote(log_path)}",
+                f"\nCopy latest retained report: forge-clipboard --last\n"
+                f"Copy complete log: forge-clipboard --full < {shlex.quote(log_path)}",
                 flush=True,
             )
     return status

@@ -102,7 +102,9 @@ def verify_report(data: object, code: int, inputs: dict[str, object]) -> None:
 def run(args: argparse.Namespace) -> int:
     """Keep every report in a unique private directory outside scanned trees."""
     root = Path(__file__).resolve().parents[1]
-    registry = root / "audit-repositories.toml"
+    registry = (
+        getattr(args, "registry", None) or root / "audit-repositories.toml"
+    ).resolve(strict=True)
     checkouts, profiles, output, config = (
         p.resolve(strict=True)
         for p in (args.checkouts, args.profiles, args.output, args.gitleaks)
@@ -123,7 +125,10 @@ def run(args: argparse.Namespace) -> int:
         )
         or not config.is_file()
         or not shutil.which("gitleaks")
-        or not os.environ.get("FORGE_AUDIT_IDENTITIES", "").strip()
+        or (
+            not getattr(args, "generic_only", False)
+            and not os.environ.get("FORGE_AUDIT_IDENTITIES", "").strip()
+        )
     ):
         raise ValueError("Missing private inputs")
     before = snapshot(registry, checkouts, profiles, config)
@@ -190,8 +195,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     for option in ("checkouts", "profiles", "output", "gitleaks"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--registry", type=Path, help="Trusted external audit registry")
     parser.add_argument(
         "--execute", action="store_true", help="Run both scans after preflight"
+    )
+    parser.add_argument(
+        "--generic-only",
+        action="store_true",
+        help="Permit generic detection without private identities",
     )
     args = parser.parse_args()
     try:

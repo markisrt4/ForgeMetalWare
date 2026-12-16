@@ -1,6 +1,11 @@
 """Regression tests for recent terminal activity buffering."""
 
-from forge_core.live_report import LiveReport
+from io import StringIO
+
+import pytest
+from rich.console import Console
+
+from forge_core.live_report import LiveReport, StageEvent, display_stage
 
 
 def test_fragmented_progress() -> None:
@@ -30,7 +35,7 @@ def test_activity_bounds() -> None:
     """Limit the displayed lines and length of unfinished output."""
     report = LiveReport(plain=True)
     report.capture_activity(b"one\ntwo\nthree\nfour\nfive\n")
-    assert report.recent_lines() == ["two", "three", "four", "five"]
+    assert report.recent_lines() == ["one", "two", "three", "four", "five"]
     report.capture_activity(b"x" * 1000)
     assert report.recent_lines()[-1] == "x" * 160
 
@@ -45,3 +50,48 @@ def test_pytest_activity_failure_is_sticky() -> None:
     assert report.activity_style() == "red"
     report.capture_activity(b"\n.....\n.....\n.....\n.....\n")
     assert report.activity_style() == "red"
+
+
+@pytest.mark.parametrize("width", [48, 100])
+def test_dashboard_height_stays_constant(width: int) -> None:
+    """Keep output and test progress from changing the rendered height."""
+    report = LiveReport(plain=True, stages=["Pytest", "Mypy strict"])
+    stream = StringIO()
+    console = Console(file=stream, width=width, color_system=None)
+
+    def height() -> int:
+        stream.seek(0)
+        stream.truncate()
+        console.print(report.dashboard())
+        return len(stream.getvalue().splitlines())
+
+    initial = height()
+    report.stage(StageEvent("Pytest", "RUN"))
+    report.capture_activity(b"+ python -m pytest\n")
+    report.capture_activity(b"x" * 150 + b"\n..... [ 50%]\n")
+    assert height() == initial
+    report.advanced = True
+    assert height() == initial
+
+
+def test_stage_labels_preserve_technical_identity() -> None:
+    """Translate presentation only, leaving unknown stages unchanged."""
+    assert display_stage("Pytest", False) == "Automated tests"
+    assert display_stage("Pytest", True) == "Pytest"
+    assert display_stage("Custom stage", False) == "Custom stage"
+
+
+def test_display_key_toggle(monkeypatch) -> None:
+    """Toggle display mode without changing stage identities."""
+    report = LiveReport(plain=True, stages=["Pytest"])
+    report.advanced = False
+    report.input_fd = 10
+    monkeypatch.setattr(
+        "forge_core.live_report.select.select", lambda *_: ([10], [], [])
+    )
+    monkeypatch.setattr("forge_core.live_report.os.read", lambda *_: b"a")
+    report.poll_keys()
+    assert report.advanced
+    assert report.events[0].name == "Pytest"
+    report.poll_keys()
+    assert not report.advanced

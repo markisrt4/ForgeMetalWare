@@ -7,6 +7,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,9 +16,27 @@ from pathlib import Path
 
 def scope(root: Path) -> tuple[Path, str]:
     """Locate private per-worktree storage and identify the current branch."""
-    directory = subprocess.check_output(
-        ["git", "rev-parse", "--absolute-git-dir"], cwd=root, text=True
-    ).strip()
+    try:
+        directory = subprocess.check_output(
+            ["git", "rev-parse", "--absolute-git-dir"],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        directory_path = (
+            Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
+        )
+        directory_path.mkdir(mode=0o700, exist_ok=True)
+        info = directory_path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+        ):
+            raise OSError("Diagnostic directory must be private")
+        digest = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+        return directory_path / f"{digest}.sqlite3", "non-git"
     branch = subprocess.check_output(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, text=True
     ).strip()

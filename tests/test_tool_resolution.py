@@ -1,11 +1,14 @@
 """Exercise real CLI entry points with a conflicting caller PATH."""
 
 import os
+import shutil
 import subprocess
 import venv
 from pathlib import Path
 
+import packaging
 import pytest
+import rich
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +32,12 @@ def quality_environment(tmp_path):
         ).strip()
     )
     (site / "forge-source.pth").write_text(f"{ROOT}\n")
+    for module in (packaging, rich):
+        source = Path(module.__file__).parent
+        shutil.copytree(source, site / source.name)
+    metadata = site / "rich-15.0.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: rich\nVersion: 15.0.0\n")
     for tool, version in (("mypy", "2.4.1"), ("pytest", "9.2.0")):
         (site / f"{tool}.py").write_text(f'print("{tool} {version}")\n')
 

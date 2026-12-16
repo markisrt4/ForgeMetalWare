@@ -191,14 +191,101 @@ def quality_report(
         f"Diagnostic log: {log_path or 'not persisted (configuration)'}\n\n"
         f"{summary}\n\n"
     ).encode()
+    mode = os.environ.get("FORGE_CLIPBOARD_MODE", "failures")
+    if mode == "summary":
+        return sanitize_report(header)
+    if mode == "full":
+        log.seek(0)
+        return sanitize_report(header + log.read())
     sections = []
     for start, end in ranges:
         log.seek(start)
-        sections.append(summarize(log.read(end - start)))
-    return header + b"\n".join(sections)
+        section = summarize(log.read(end - start))
+        # Quiet pytest emits progress without a session header. Strip only
+        # before the diagnostic body, never from assertions or tracebacks.
+        lines = section.decode("utf-8", errors="replace").splitlines()
+        boundary = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if re.match(
+                    r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line
+                )
+            ),
+            len(lines),
+        )
+        if any(
+            re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]
+        ):
+            lines = [
+                line
+                for i, line in enumerate(lines)
+                if i >= boundary
+                or not re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
+            ]
+        sections.append(("\n".join(lines) + "\n").encode())
+    return sanitize_report(header + b"\n".join(sections))
 
 
 MAX_RELAY_BYTES = 1024 * 1024
+
+
+def sanitize_report(data: bytes) -> bytes:
+    """Suppress recognizable credentials in automatic validation reports."""
+    text = data.decode("utf-8", errors="replace")
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = re.sub(
+        r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?(?:-----END [^-\n]*PRIVATE KEY-----|\Z)",
+        "[REDACTED PRIVATE KEY]",
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(
+        r"(?im)^.*(?:password|passwd|secret|api[_-]?key|access[_-]?token|authorization)"
+        r"\s*['\"]?\s*[:=].*$",
+        "[REDACTED CREDENTIAL LINE]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)(https?://)[^\s/@]+:[^\s/@]+@",
+        r"\1[REDACTED]@",
+        text,
+    )
+    text = re.sub(
+        r"(?i)\\b(?:gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|"
+        r"AKIA[A-Z0-9]{16}|Bearer\\s+[a-z0-9._~+/=-]{12,})\\b",
+        "[REDACTED TOKEN]",
+        text,
+    )
+    return text.encode()
+
+
+def bounded_report(data: bytes) -> bytes:
+    """Fit automatic reports within configured and transport byte limits."""
+    try:
+        limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
+    except ValueError:
+        limit = 131072
+    limit = min(limit, MAX_RELAY_BYTES)
+    command = clipboard_command()
+    if command and Path(command[0]).name == "termux-clipboard-set":
+        limit = min(limit, 240000)
+    elif (
+        not command
+        and not os.environ.get("FORGE_CLIPBOARD_SOCKET")
+        and os.environ.get("SSH_CONNECTION")
+    ):
+        limit = min(limit, 75000)
+    if len(data) <= limit:
+        return data
+    marker = b"\n[Report truncated; consult the full diagnostic log listed above.]\n"
+    available = limit - len(marker)
+    head = available // 2
+    return (
+        data[:head].decode("utf-8", errors="ignore").encode()
+        + marker
+        + data[-(available - head) :].decode("utf-8", errors="ignore").encode()
+    )
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
