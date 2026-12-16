@@ -22,6 +22,25 @@ class StageEvent:
     elapsed: float = 0.0
 
 
+STAGE_LABELS = {
+    "Dependency revisions": "Dependency verification",
+    "Tool preflight": "Tool readiness",
+    "Environment preflight": "Environment readiness",
+    "Environment fingerprint": "Environment consistency",
+    "Ruff advisory lint": "Code quality",
+    "Ruff mandatory lint": "Code correctness",
+    "Ruff formatting": "Code formatting",
+    "Mypy strict": "Type safety",
+    "Pytest": "Automated tests",
+    "Python package build": "Package validation",
+}
+
+
+def display_stage(name: str, advanced: bool) -> str:
+    """Keep technical stage identities separate from presentation labels."""
+    return name if advanced else STAGE_LABELS.get(name, name)
+
+
 class LiveReport:
     """Display bounded recent activity in an interactive terminal."""
 
@@ -35,6 +54,7 @@ class LiveReport:
         self.live: Any = None
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.title = title
+        self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=4)
         self.pending_cr = False
@@ -95,10 +115,12 @@ class LiveReport:
             f"{self.title} | {time.monotonic() - self.started:.1f}s | "
             f"{completed}/{total} stages ({percent}%)",
             style="bold cyan",
+            no_wrap=True,
+            overflow="ellipsis",
         )
         grid = table(expand=True, box=None, pad_edge=False)
         grid.add_column("Status", no_wrap=True)
-        grid.add_column("Stage", overflow="ellipsis")
+        grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
         grid.add_column("Time", justify="right", no_wrap=True)
         styles = {
             "PASS": "green",
@@ -116,10 +138,10 @@ class LiveReport:
                 elapsed = time.monotonic() - self.stage_started
             grid.add_row(
                 rich_text(event.outcome, style=styles.get(event.outcome, "")),
-                rich_text(event.name),
+                rich_text(display_stage(event.name, self.advanced)),
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
-        stats = rich_text()
+        stats = rich_text(no_wrap=True, overflow="ellipsis")
         compact = self.live is not None and self.live.console.width < 90
         for key in (
             "PASS",
@@ -130,18 +152,20 @@ class LiveReport:
             "CANCELLED",
             "WAIT",
         ):
-            if compact and not counts[key]:
+            if compact and key in {"CACHED PASS", "CANCELLED", "WAIT"}:
                 continue
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
             "\n".join(self.recent_lines()) or "Waiting for output...",
+            no_wrap=True,
+            overflow="ellipsis",
             style=self.activity_style(),
         )
-        pytest_progress = []
+        pytest_progress = [rich_text(" "), rich_text(" ")]
         if self.pytest_active and self.pytest_percent is not None:
             pytest_progress = [
                 rich_text(
-                    f"Pytest progress: {self.pytest_percent}%",
+                    f"{display_stage('Pytest', self.advanced)} progress: {self.pytest_percent}%",
                     style="bold cyan",
                 ),
                 bar(
@@ -162,7 +186,7 @@ class LiveReport:
                 ),
                 grid,
                 *pytest_progress,
-                panel(activity, title="Recent activity"),
+                panel(activity, title="Recent activity", height=8),
                 stats,
                 rich_text(
                     "Cancelling... Ctrl+C to force termination"
