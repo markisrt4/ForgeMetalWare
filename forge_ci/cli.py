@@ -125,6 +125,7 @@ def _main(
         return report_main(arguments[action_index + 1 :])
     if arguments[action_index : action_index + 1] in (
         ["open-pr"],
+        ["pr"],
         ["watch-ci"],
         ["ci-logs"],
     ):

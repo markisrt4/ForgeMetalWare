@@ -4,6 +4,9 @@ on:
     branches: [main, 'feature/**']
     paths:
       - 'forge_ci/**'
+      - 'forge_core/**'
+      - 'forge_design/**'
+      - 'forge_release/**'
       - 'tests/**'
       - 'scripts/**'
       - 'development/**'
@@ -13,15 +16,17 @@ on:
       - 'repositories.toml'
       - 'pyproject.toml'
       - '.github/workflows/**'
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: forge-self-maintenance-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
-    if: vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR
+    if: github.event_name == 'pull_request' || vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,7 +61,7 @@ jobs:
           PYTEST
           python -m build --outdir "$RUNNER_TEMP/distributions"
   correct:
-    if: vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
+    if: github.event_name != 'pull_request' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

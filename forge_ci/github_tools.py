@@ -73,6 +73,56 @@ def open_pr(root: Path, args: argparse.Namespace) -> int:
         "[.[] | select(.isCrossRepository == false and "
         f'.headRepositoryOwner.login == "{owner}")] | .[0].url // empty',
     )
+    if args.status:
+        if not url:
+            raise ValueError("No open PR for this branch")
+        revision = capture(root, "git", "rev-parse", "HEAD")
+        if (
+            capture(
+                root,
+                "gh",
+                "pr",
+                "view",
+                url,
+                "--json",
+                "headRefOid",
+                "--jq",
+                ".headRefOid",
+            )
+            != revision
+        ):
+            raise ValueError("PR head differs from local HEAD")
+        checks = capture(
+            root,
+            "gh",
+            "pr",
+            "checks",
+            url,
+            "--json",
+            "name,state",
+            "--jq",
+            ".[] | [.name,.state] | @tsv",
+        )
+        print(checks or "No checks reported")
+        if (
+            capture(
+                root,
+                "gh",
+                "pr",
+                "view",
+                url,
+                "--json",
+                "headRefOid",
+                "--jq",
+                ".headRefOid",
+            )
+            != revision
+        ):
+            raise ValueError("PR changed while reading checks")
+        return int(
+            not checks
+            or any(not line.endswith("\tSUCCESS") for line in checks.splitlines())
+        )
     if not url:
         remote = capture(
             root, "git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"
@@ -115,7 +165,8 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     commands = parser.add_subparsers(dest="action", required=True)
-    pr = commands.add_parser("open-pr")
+    pr = commands.add_parser("open-pr", aliases=["pr"])
+    pr.add_argument("--status", action="store_true")
     pr.add_argument("--base")
     pr.add_argument("--title")
     pr.add_argument("--body")
@@ -128,7 +179,7 @@ def main(arguments: list[str] | None = None) -> int:
     args = parser.parse_args(arguments)
     root = args.repo.resolve()
     try:
-        if args.action == "open-pr":
+        if args.action in {"open-pr", "pr"}:
             return open_pr(root, args)
         repo = args.target_repo or repository(root)
         return report_main(
