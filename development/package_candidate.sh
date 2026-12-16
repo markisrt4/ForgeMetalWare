@@ -33,7 +33,8 @@ python -m venv "$work/installed"
     "$work/installed/bin/python" -I -m forge_ci.native_packages --help
     "$work/installed/bin/python" -I -c 'from importlib.resources import files; assert files("forge_ci_engine").joinpath("install_quality_doxygen.sh").is_file()'
 )
-python -m pip install --no-deps "${wheels[0]}"
+python -m pip install "${wheels[0]}"
+python -m pip check
 python -m pytest tests
 test "$(git rev-parse HEAD)" = "$revision"
 test -z "$(git status --porcelain --untracked-files=no)"
