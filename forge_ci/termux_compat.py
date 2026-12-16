@@ -37,15 +37,14 @@ def native_tag_mismatch(line: str) -> bool:
         if tags != [f"Tag: {abi}-{abi}-android_aarch64"]:
             return False
         native_site = (
-            prefix / f"lib/python{sys.version_info.major}.{sys.version_info.minor}"
+            prefix
+            / f"lib/python{sys.version_info.major}.{sys.version_info.minor}"
             / "site-packages"
         )
         files = dist.files or ()
-        records = [
-            item for item in files if str(item).endswith(".dist-info/WHEEL")
-        ]
+        records = [item for item in files if str(item).endswith(".dist-info/WHEEL")]
         if len(records) != 1 or not Path(
-            dist.locate_file(records[0])
+            str(dist.locate_file(records[0]))
         ).resolve().is_relative_to(native_site):
             return False
         probe = subprocess.run(
@@ -53,9 +52,11 @@ def native_tag_mismatch(line: str) -> bool:
                 sys.executable,
                 "-I",
                 "-c",
-                "import importlib, pathlib, sys; "
-                "m = importlib.import_module(sys.argv[1]); "
-                "sys.exit(not pathlib.Path(m.__file__).resolve().is_relative_to(sys.argv[2]))",
+                (
+                    "import importlib, pathlib, sys; "
+                    "m = importlib.import_module(sys.argv[1]); "
+                    "sys.exit(not pathlib.Path(m.__file__).resolve().is_relative_to(sys.argv[2]))"
+                ),
                 PACKAGES[name],
                 str(native_site),
             ],
