@@ -11,6 +11,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, action="append", required=True)
     parser.add_argument("--repository-root", type=Path)
     parser.add_argument("--max-lines", type=int, default=500)
+    parser.add_argument("--advisory", action="store_true")
     parser.add_argument("--exceptions", type=Path)
     args = parser.parse_args()
     roots = [path.resolve() for path in args.root]
@@ -63,8 +64,10 @@ def main() -> int:
                 count = sum(1 for _ in source)
             limit = exceptions.get(path.relative_to(base).as_posix(), args.max_lines)
             if count > limit:
-                print(f"{path}: {count} lines (limit {limit})")
-                failed = True
+                prefix = "WARN " if args.advisory else ""
+                print(f"{prefix}{path}: {count} lines (limit {limit})")
+                if not args.advisory:
+                    failed = True
     return int(failed)
 
 

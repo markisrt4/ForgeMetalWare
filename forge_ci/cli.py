@@ -667,6 +667,8 @@ def _main(
             "module_root",
             "module_roots",
             "max_module_lines",
+            "module_review",
+            "max_complexity",
             "module_exceptions",
             "stages",
             "architecture_checks",
@@ -737,6 +739,14 @@ def _main(
             parser.error("max_module_lines must be a positive integer")
         if strict and limit != DEFAULT_MODULE_LIMIT:
             parser.error("Policy requires the standard module limit")
+        review = quality.get("module_review", False)
+        complexity = quality.get("max_complexity")
+        if type(review) is not bool or (review and strict):
+            parser.error("Advisory module review requires non-strict policy")
+        if complexity is not None and (type(complexity) is not int or complexity < 1):
+            parser.error("max_complexity must be a positive integer")
+        if (review or complexity is not None) and not module_roots:
+            parser.error("Maintainability settings require source roots")
         source_roots: list[Path] = []
         for module_root in module_roots:
             if not isinstance(module_root, str) or not module_root:
@@ -761,7 +771,22 @@ def _main(
                 command.extend(["--root", str(source_root)])
             if "module_roots" in quality:
                 command.extend(["--repository-root", str(root)])
+            if review:
+                command.append("--advisory")
             size = [command]
+            if complexity is not None:
+                size.append(
+                    [
+                        "ruff",
+                        "check",
+                        "--isolated",
+                        "--select",
+                        "C901",
+                        "--config",
+                        f"lint.mccabe.max-complexity={complexity}",
+                        *[str(path) for path in source_roots],
+                    ]
+                )
         exception_file = quality.get("module_exceptions")
         if exception_file is not None:
             if not isinstance(exception_file, str) or not size:
@@ -1116,6 +1141,20 @@ def _main(
             if args.action in {"docs", "docs-build"}
             else commands(args.action, android=android)
         )
+    if args.action in {"types", "validate", "fix"} and not (
+        complete
+        or hosted
+        or args.push
+        or _publication
+        or args.force
+        or args.no_cache_results
+    ):
+        for command in plan:
+            if (
+                command[:3] == [sys.executable, "-m", "mypy"]
+                and "--no-incremental" in command
+            ):
+                command.remove("--no-incremental")
     if strict:
         for command in plan:
             if command[:2] == ["ruff", "check"]:
@@ -1139,7 +1178,11 @@ def _main(
             if formatting == "disabled" and command[:2] == ["ruff", "format"]:
                 continue
             lint_plan.append(command)
-            if command[:2] == ["ruff", "check"] and "--fix" not in command:
+            if (
+                command[:2] == ["ruff", "check"]
+                and "--fix" not in command
+                and "--select" not in command
+            ):
                 lint_plan.append(
                     [
                         "ruff",
