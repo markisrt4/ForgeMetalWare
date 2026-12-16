@@ -271,6 +271,7 @@ class LiveReport:
             ),
             title="ForgeMetalWare",
             border_style="cyan",
+            height=activity_height + len(events[start : start + visible_count]) + 9,
         )
 
     def refresh(self) -> None:
