@@ -54,5 +54,16 @@ export PATH="$PWD/.venv-quality/bin:$PATH"
 # A historical wheel may predate the user-local registration module.
 if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" != 0 ]] &&
     .venv-quality/bin/python -I -c 'from importlib.util import find_spec; import sys; sys.exit(find_spec("forge_ci.register_commands") is None)'; then
-    .venv-quality/bin/python -I -m forge_ci.register_commands
+    host_runtime="$HOME/.local/share/forge-ci/runtime"
+    if [[ -L "$host_runtime" ]]; then
+        echo "Forge CI host runtime must not be a symlink" >&2
+        exit 1
+    fi
+    if [[ ! -e "$host_runtime" ]]; then
+        python -m venv "$host_runtime"
+    fi
+    test -f "$host_runtime/pyvenv.cfg"
+    test -x "$host_runtime/bin/python"
+    "$host_runtime/bin/python" -m pip install "${wheels[0]}"
+    "$host_runtime/bin/python" -I -m forge_ci.register_commands
 fi
