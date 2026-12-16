@@ -194,7 +194,26 @@ def quality_report(
     sections = []
     for start, end in ranges:
         log.seek(start)
-        sections.append(summarize(log.read(end - start)))
+        section = summarize(log.read(end - start))
+        # Quiet pytest emits progress without a session header. Strip only
+        # before the diagnostic body, never from assertions or tracebacks.
+        lines = section.decode("utf-8", errors="replace").splitlines()
+        boundary = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
+            ),
+            len(lines),
+        )
+        if any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
+            lines = [
+                line
+                for i, line in enumerate(lines)
+                if i >= boundary
+                or not re.fullmatch(r"[.FsSxXE]+\s+\[\s*\d+%\]", line)
+            ]
+        sections.append(("\n".join(lines) + "\n").encode())
     return header + b"\n".join(sections)
 
 
