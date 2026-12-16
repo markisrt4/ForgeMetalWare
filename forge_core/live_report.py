@@ -33,6 +33,11 @@ STAGE_LABELS = {
     "Mypy strict": "Type safety",
     "Pytest": "Automated tests",
     "Python package build": "Package validation",
+    "C++ naming": "Naming conventions",
+    "Native formatting": "Code formatting",
+    "Native matrix": "Native build and tests",
+    "Native documentation": "Documentation validation",
+    "Native format corrections": "Formatting corrections",
 }
 
 
@@ -56,7 +61,7 @@ class LiveReport:
         self.title = title
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
-        self.activity: deque[str] = deque(maxlen=4)
+        self.activity: deque[str] = deque(maxlen=6)
         self.pending_cr = False
         self.partial = ""
         self.cancelling = False
@@ -132,7 +137,18 @@ class LiveReport:
             "WAIT": "dim",
             "SKIP": "dim",
         }
-        for event in events:
+        height = self.live.console.height if self.live is not None else 40
+        activity_height = min(8, max(3, height - len(events) - 10))
+        visible_count = max(1, height - activity_height - 10)
+        active_index = next(
+            (index for index, event in enumerate(events) if event.outcome == "RUN"),
+            max(0, completed - 1),
+        )
+        start = min(
+            max(0, active_index - visible_count + 1),
+            max(0, total - visible_count),
+        )
+        for event in events[start : start + visible_count]:
             elapsed = event.elapsed
             if event.outcome == "RUN":
                 elapsed = time.monotonic() - self.stage_started
@@ -156,7 +172,8 @@ class LiveReport:
                 continue
             stats.append(f"{counts[key]} {key}  ", style=styles[key])
         activity = rich_text(
-            "\n".join(self.recent_lines()) or "Waiting for output...",
+            "\n".join(self.recent_lines()[-(activity_height - 2) :])
+            or "Waiting for output...",
             no_wrap=True,
             overflow="ellipsis",
             style=self.activity_style(),
@@ -186,12 +203,14 @@ class LiveReport:
                 ),
                 grid,
                 *pytest_progress,
-                panel(activity, title="Recent activity", height=8),
+                panel(activity, title="Recent activity", height=activity_height),
                 stats,
                 rich_text(
                     "Cancelling... Ctrl+C to force termination"
                     if self.cancelling
-                    else "Ctrl+C to cancel",
+                    else f"{'Advanced' if self.advanced else 'Standard'} | Ctrl+C to cancel",
+                    no_wrap=True,
+                    overflow="ellipsis",
                     style="bold yellow" if self.cancelling else "dim",
                 ),
             ),
@@ -292,7 +311,7 @@ class LiveReport:
         lines = list(self.activity)
         if self.partial:
             lines.append(self.partial)
-        return lines[-4:]
+        return lines[-6:]
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
