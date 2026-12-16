@@ -21,9 +21,10 @@ forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
 
 [tool.setuptools]
-packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release"]
+packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design"]
 
 [tool.setuptools.package-data]
+forge_design = ["tokens/*.json"]
 forge_ci = ["preflight.cmake"]
 forge_ci_engine = ["install_quality_doxygen.sh"]
 
@@ -38,6 +39,7 @@ files = [
     "forge_audit",
     "forge_core",
     "forge_release",
+    "forge_design",
     "forge_ci_engine/parallel.py",
     "forge_ci_engine/inputs.py",
     "forge_ci_engine/check_docstrings.py",
