@@ -130,6 +130,12 @@ def _main(
     ):
         return github_main(arguments)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--profile", choices=["quick", "smart", "full", "release"], default="smart"
+    )
+    parser.add_argument("--skip-tests", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--cache", choices=["inspect", "clear"])
     workers = parser.add_mutually_exclusive_group()
     workers.add_argument("--workers")
     workers.add_argument("--serial", dest="workers", action="store_const", const="1")
@@ -239,6 +245,35 @@ def _main(
                 "Hosted quality publication requires the explicit correction path"
             )
         args.action = "validate" if args.check or hosted else "fix"
+    complete = args.profile in {"full", "release"}
+    if args.profile != "smart" and args.action not in {"validate", "fix"}:
+        parser.error("Profiles require validate or quality")
+    if complete and (
+        args.static_only
+        or forwarded
+        or (args.action == "fix" and "quality" not in arguments)
+    ):
+        parser.error("Complete profiles require comprehensive validation")
+    if args.skip_tests or args.profile == "quick":
+        if (
+            args.action not in {"validate", "fix"}
+            or hosted
+            or args.push
+            or complete
+            or _publication
+        ):
+            parser.error("Skipping tests requires local development validation")
+        args.skip_tests = True
+        print("SKIP unit tests: development only, not certification")
+    if args.cache:
+        if args.push or hosted or complete or args.action != "validate":
+            parser.error("Cache management requires local validate")
+        cache_store = StageCache(args.repo.resolve(), dict(os.environ))
+        for entry in cache_store.directory.glob("*.json"):
+            print(entry.name)
+            if args.cache == "clear":
+                entry.unlink(missing_ok=True)
+        return 0
     if args.static_only and args.action not in {"validate", "fix"}:
         parser.error("--static-only requires validate")
     if args.suite and args.action != "test":
@@ -591,6 +626,7 @@ def _main(
         application = profile == "application"
         quality = config.get("quality", {})
         if not isinstance(quality, dict) or quality.keys() - {
+            "formatting",
             "module_root",
             "module_roots",
             "max_module_lines",
@@ -599,6 +635,11 @@ def _main(
             "architecture_checks",
         }:
             parser.error("Invalid quality configuration")
+        formatting = quality.get("formatting", "required")
+        if formatting not in ("required", "advisory", "disabled"):
+            parser.error("Invalid quality.formatting")
+        if args.profile == "release" and not strict:
+            parser.error("Release validation requires mandatory policy")
         stages = quality.get(
             "stages",
             [
@@ -979,7 +1020,11 @@ def _main(
             if args.action == "fix" and "quality" in arguments[:separator]
             else stages
         )
+        if complete and "test" not in stages:
+            parser.error("Complete validation requires a test stage")
         for stage in ordered_stages:
+            if args.skip_tests and stage == "test":
+                continue
             if args.static_only and stage in {"test", "build"}:
                 continue
             if stage == "docs":
@@ -1054,6 +1099,8 @@ def _main(
     if args.action in {"validate", "fix"}:
         lint_plan: list[list[str]] = []
         for command in plan:
+            if formatting == "disabled" and command[:2] == ["ruff", "format"]:
+                continue
             lint_plan.append(command)
             if command[:2] == ["ruff", "check"] and "--fix" not in command:
                 lint_plan.append(
@@ -1171,7 +1218,12 @@ def _main(
             parser.error(str(exc))
     cache = None
     if args.action in {"validate", "types", "test"} and not (
-        args.no_cache_results or hosted or forwarded or publication is not None
+        complete
+        or args.force
+        or args.no_cache_results
+        or hosted
+        or forwarded
+        or publication is not None
     ):
         cache = StageCache(root, environment)
     status = 0
@@ -1274,6 +1326,8 @@ def _main(
                 cache_key = cache.key(cache_command, deadline)
                 if cache_key is not None:
                     completed_at = cache.lookup(cache_stage, cache_key)
+                    if args.explain_plan and completed_at is None:
+                        print(f"{cache_stage}: no valid evidence for {cache_key[:12]}")
                     if completed_at is not None:
                         message = f"CACHED PASS {name} (completed {completed_at})"
                         renderer.output((message + "\n").encode())
@@ -1393,6 +1447,13 @@ def _main(
                         if args.action in {"validate", "fix"}
                         else ("FAIL" if result else "PASS")
                     )
+                    if (
+                        result == 1
+                        and formatting == "advisory"
+                        and command[:2] == ["ruff", "format"]
+                        and "--check" in command
+                    ):
+                        outcome = "WARN"
                     if expired.is_set():
                         outcome = "FAIL"
                     if (

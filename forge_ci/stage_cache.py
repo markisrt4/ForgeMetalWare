@@ -1,4 +1,4 @@
-"""Reuse successful local Python stages for the same clean checkout."""
+"""Reuse successful local Python stages for the same content snapshot."""
 
 import hashlib
 import json
@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from forge_ci.environment_health import fingerprint
+from forge_ci_engine.inputs import snapshot
 
 
 class StageCache:
@@ -17,39 +18,38 @@ class StageCache:
         self.root = root.resolve()
         cache_home = Path(environment.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         checkout = hashlib.sha256(os.fsencode(self.root)).hexdigest()
-        self.directory = cache_home / "forge-ci" / "results-v1" / checkout
+        self.directory = cache_home / "forge-ci" / "results-v2" / checkout
         self.environment = environment
 
     def key(self, command: list[str], deadline: int) -> str | None:
         try:
-            status = subprocess.check_output(
-                [
-                    "git",
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=all",
-                    "--ignore-submodules=none",
-                ],
-                cwd=self.root,
-                stderr=subprocess.DEVNULL,
-            )
-            if status:
-                return None
-            revision = (
-                subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"],
-                    cwd=self.root,
-                    stderr=subprocess.DEVNULL,
-                )
-                .decode()
-                .strip()
-            )
+            revision = snapshot(self.root)
+            engine = hashlib.sha256()
+            for package in ("forge_core", "forge_ci", "forge_ci_engine"):
+                for path in sorted(
+                    (Path(__file__).resolve().parents[1] / package).glob("*.py")
+                ):
+                    engine.update(
+                        path.name.encode() + hashlib.sha256(path.read_bytes()).digest()
+                    )
             inputs = (
                 revision,
                 fingerprint(self.root),
                 platform.platform(),
                 platform.machine(),
-                sorted(self.environment.items()),
+                engine.hexdigest(),
+                sorted(
+                    (k, v)
+                    for k, v in self.environment.items()
+                    if k
+                    not in {
+                        "SSH_AUTH_SOCK",
+                        "SSH_AGENT_PID",
+                        "SSH_CLIENT",
+                        "SSH_CONNECTION",
+                        "SSH_TTY",
+                    }
+                ),
                 command,
                 deadline,
             )
@@ -59,11 +59,16 @@ class StageCache:
 
     def lookup(self, stage: str, key: str) -> str | None:
         try:
-            record = json.loads((self.directory / f"{stage}.json").read_text())
+            record = json.loads((self.directory / f"{stage}-{key}.json").read_text())
             if isinstance(record, dict) and record.get("key") == key:
                 stamp = record.get("completed_at")
                 if isinstance(stamp, str):
-                    return datetime.fromisoformat(stamp).isoformat()
+                    when = datetime.fromisoformat(stamp)
+                    if (
+                        when.tzinfo
+                        and 0 <= (datetime.now(UTC) - when).total_seconds() < 7 * 86400
+                    ):
+                        return when.isoformat()
         except (OSError, ValueError):
             pass
         return None
@@ -80,7 +85,13 @@ class StageCache:
                     {"key": key, "completed_at": datetime.now(UTC).isoformat()},
                     stream,
                 )
-            temporary.replace(self.directory / f"{stage}.json")
+            temporary.replace(self.directory / f"{stage}-{key}.json")
+            for old in sorted(
+                self.directory.glob("*.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )[128:]:
+                old.unlink(missing_ok=True)
         except OSError:
             if temporary is not None:
                 try:

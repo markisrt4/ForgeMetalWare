@@ -21,7 +21,7 @@ forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
 
 [tool.setuptools]
-packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core"]
+packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release"]
 
 [tool.setuptools.package-data]
 forge_ci = ["preflight.cmake"]
@@ -37,6 +37,9 @@ files = [
     "forge_ci",
     "forge_audit",
     "forge_core",
+    "forge_release",
+    "forge_ci_engine/parallel.py",
+    "forge_ci_engine/inputs.py",
     "forge_ci_engine/check_docstrings.py",
     "forge_ci_engine/check_markdown_links.py",
     "forge_ci_engine/check_mermaid_legends.py",

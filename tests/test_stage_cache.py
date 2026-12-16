@@ -43,7 +43,22 @@ def test_stage_cache_matches_clean_checkout_and_execution_inputs(tmp_path, monke
         != key
     )
     (root / "tracked.py").write_text("x = 2\n")
-    assert cache.key(command, 300) is None
+    dirty = cache.key(command, 300)
+    assert dirty and dirty != key
+    cache.record("pytest", dirty)
+    assert cache.lookup("pytest", key)
+    assert cache.lookup("pytest", dirty)
+    (root / "untracked").write_text("test")
+    assert cache.key(command, 300) != dirty
+    (root / "untracked").unlink()
+    assert (
+        stage_cache.StageCache(root, {**environment, "SSH_AUTH_SOCK": "changed"}).key(
+            command, 300
+        )
+        == dirty
+    )
+    (root / "tracked.py").unlink()
+    assert cache.key(command, 300) not in {key, dirty}
 
 
 def test_cached_stage_is_reported_as_successful():
