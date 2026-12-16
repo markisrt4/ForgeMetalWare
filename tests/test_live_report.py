@@ -79,3 +79,17 @@ def test_stage_labels_preserve_technical_identity() -> None:
     assert display_stage("Pytest", False) == "Automated tests"
     assert display_stage("Pytest", True) == "Pytest"
     assert display_stage("Custom stage", False) == "Custom stage"
+
+
+def test_display_key_toggle(monkeypatch) -> None:
+    """Toggle display mode without changing stage identities."""
+    report = LiveReport(plain=True, stages=["Pytest"])
+    report.advanced = False
+    report.input_fd = 10
+    monkeypatch.setattr("forge_core.live_report.select.select", lambda *_: ([10], [], []))
+    monkeypatch.setattr("forge_core.live_report.os.read", lambda *_: b"a")
+    report.poll_keys()
+    assert report.advanced
+    assert report.events[0].name == "Pytest"
+    report.poll_keys()
+    assert not report.advanced
