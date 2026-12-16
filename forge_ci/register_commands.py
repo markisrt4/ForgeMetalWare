@@ -83,7 +83,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
         for name in entries
     ):
         raise OSError(
-            "Forge CI console scripts are missing from the quality environment"
+            "Forge CI console scripts are missing from the runtime environment"
         )
 
     local_bin.mkdir(parents=True, exist_ok=True)
@@ -152,10 +152,17 @@ def register_commands(home: Path, scripts: Path) -> bool:
 
 
 def main() -> int:
-    """Register the current quality environment's executable entry points."""
+    """Register only the dedicated host runtime executable entry points."""
     try:
         home = Path.home()
-        if not register_commands(home, Path(sys.prefix) / "bin"):
+        runtime = home / ".local/share/forge-ci/runtime"
+        if Path(sys.prefix).resolve() != runtime.resolve():
+            print(
+                "Register commands from the dedicated Forge CI host runtime.",
+                file=sys.stderr,
+            )
+            return 1
+        if not register_commands(home, runtime / "bin"):
             print(
                 "Resolve the command conflicts and rerun bootstrap to register every CLI.",
                 file=sys.stderr,
