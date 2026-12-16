@@ -26,6 +26,7 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
     activated_environment,
     is_termux,
@@ -61,6 +62,21 @@ from forge_core.process_control import cancel_process
 
 
 def main(
+    *,
+    _config: dict[str, Any] | None = None,
+    _publication: Publication | None = None,
+    _correction_scope: bool = False,
+) -> int:
+    """Execute quality gates with one automatic clipboard delivery."""
+    with session():
+        return _main(
+            _config=_config,
+            _publication=_publication,
+            _correction_scope=_correction_scope,
+        )
+
+
+def _main(
     *,
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
@@ -1097,7 +1113,7 @@ def main(
                 retained = DiagnosticStore(root)
                 retained.append(message)
                 if diagnostics.get("clipboard_on_failure", True):
-                    copy(message)
+                    submit(message, copy)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))
@@ -1391,9 +1407,9 @@ def main(
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                if copy(summary):
+                if submit(summary, copy):
                     print(
-                        "Accumulated diagnostics submitted to clipboard transport.",
+                        "Current diagnostics queued for clipboard delivery.",
                         flush=True,
                     )
                 else:
