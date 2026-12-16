@@ -861,6 +861,7 @@ def _main(
             for tool in ("ruff", "mypy", "pytest")
             if not (android and tool == "ruff")
         ]
+        pins.append("rich>=13")
         if not application or "build" in stages:
             pins.append("build>=1.2")
         plan = [
@@ -916,6 +917,7 @@ def _main(
                 for tool in ("ruff", "mypy", "pytest")
                 if not (android and tool == "ruff")
             ]
+            pins.append("rich>=13")
             pins.append("build>=1.2")
             plan.insert(0, [sys.executable, "-m", "pip", "install", *pins])
             plan.append(verify_command)
