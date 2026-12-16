@@ -225,9 +225,14 @@ def monitor(context: Certification, run_id: int, title: str) -> str:
         else:
             if not context.matches(run, title):
                 actor = run.get("actor")
-                incomplete = not all(
-                    run.get(key) for key in ("display_title", "event", "head_branch")
-                ) or not isinstance(actor, dict) or not actor.get("login")
+                incomplete = (
+                    not all(
+                        run.get(key)
+                        for key in ("display_title", "event", "head_branch")
+                    )
+                    or not isinstance(actor, dict)
+                    or not actor.get("login")
+                )
                 reason = "incomplete metadata" if incomplete else "identity mismatch"
                 if identity_verified or time.monotonic() >= identity_deadline:
                     raise MonitoringError(
