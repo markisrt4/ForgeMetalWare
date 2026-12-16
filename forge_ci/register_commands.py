@@ -57,11 +57,26 @@ def configure_path(profile: Path, snippet: str) -> None:
 
 
 def stale_environment_link(destination: Path) -> bool:
-    """Recognize dangling links left by direct registration to a quality venv."""
-    if not destination.is_symlink() or destination.exists():
+    """Recognize legacy quality-venv links without replacing unrelated commands."""
+    if not destination.is_symlink():
         return False
     target = Path(os.readlink(destination))
-    return target.parts[-3:] == (".venv-quality", "bin", destination.name)
+    if target.parts[-3:] != (".venv-quality", "bin", destination.name):
+        return False
+    if not destination.exists():
+        return True
+    if not destination.is_file() or target.is_symlink():
+        return False
+    try:
+        with destination.open("rb") as stream:
+            header = stream.read(4096)
+    except OSError:
+        return False
+    return header.startswith(b"#!") and any(
+        line.startswith((b"from forge_ci.", b"from forge_audit."))
+        and line.endswith(b" import main")
+        for line in header.splitlines()
+    )
 
 
 def register_commands(home: Path, scripts: Path) -> bool:
@@ -167,7 +182,7 @@ def main() -> int:
                 "Resolve the command conflicts and rerun bootstrap to register every CLI.",
                 file=sys.stderr,
             )
-            return 0
+            return 1
     except OSError as exc:
         print(f"Forge CI command registration failed: {exc}", file=sys.stderr)
         return 1
