@@ -341,6 +341,12 @@ def certify_ordered(
 def main() -> int:
     """Write certification results in registry order."""
     rows = [line.split("\t") for line in sys.stdin.read().splitlines()]
+    if (
+        not rows
+        or any(len(row) < 2 or not row[0] or not row[1] for row in rows)
+        or len({row[0] for row in rows}) != len(rows)
+    ):
+        raise SystemExit("Empty, incomplete or duplicate certification targets")
     targets = [(row[0], row[1]) for row in rows]
     dependencies = {
         row[0]: set(row[3].split(",")) for row in rows if len(row) > 3 and row[3]

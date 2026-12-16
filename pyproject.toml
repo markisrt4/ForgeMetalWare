@@ -44,6 +44,7 @@ files = [
     "forge_ci_engine/parallel.py",
     "forge_ci_engine/inputs.py",
     "forge_ci_engine/history.py",
+    "forge_ci_engine/selection.py",
     "forge_ci_engine/check_docstrings.py",
     "forge_ci_engine/check_markdown_links.py",
     "forge_ci_engine/check_mermaid_legends.py",

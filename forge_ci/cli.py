@@ -141,6 +141,7 @@ def _main(
     )
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
+    parser.add_argument("--changed-tests", action="store_true")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cache", choices=["inspect", "clear"])
@@ -240,6 +241,12 @@ def _main(
         os.environ.get(key, "").lower() in {"1", "true"}
         for key in ("CI", "GITHUB_ACTIONS")
     )
+    if args.changed_tests and (
+        args.action != "test" or hosted or args.suite or forwarded or args.push
+    ):
+        parser.error(
+            "--changed-tests requires standalone local test without other selections"
+        )
     if args.check and args.action != "quality":
         parser.error("--check requires quality")
     if args.check and args.push:
@@ -436,6 +443,8 @@ def _main(
             parser.error("Display configuration requires mode standard or advanced")
         if "mode" in display:
             os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
+        if args.changed_tests and config.get("language") != "python":
+            parser.error("--changed-tests requires a Python repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 return publish_native_corrections(
@@ -1244,7 +1253,21 @@ def _main(
             command[3:3] = options
             if args.explain_plan or options:
                 print("Pytest:", reason, flush=True)
-            if args.suite or (discovery == "colocated" and not forwarded):
+            selected_tests: list[str] = []
+            if args.changed_tests:
+                from forge_ci_engine.selection import changed_tests
+
+                selected_tests, selection_reason = changed_tests(root)
+                observation = None
+                print(
+                    "Development selection:",
+                    selection_reason,
+                    selected_tests or "full suite",
+                )
+                command.extend(selected_tests)
+            if not selected_tests and (
+                args.suite or (discovery == "colocated" and not forwarded)
+            ):
                 suites = discover(root, args.suite or "all")
                 if not suites:
                     parser.error("No colocated test suites found")
@@ -1339,6 +1362,7 @@ def _main(
         or args.no_cache_results
         or hosted
         or forwarded
+        or args.changed_tests
         or publication is not None
     ):
         cache = StageCache(root, environment)

@@ -59,3 +59,17 @@ def test_design_manifest(tmp_path):
 )
 def test_classification(path, expected):
     assert category(Path(path)) == expected
+
+
+def test_selection_falls_back_on_shared_inputs(tmp_path, monkeypatch):
+    from forge_ci_engine.selection import changed_tests
+
+    files = [b"tests/test_example.py"]
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_example.py").touch()
+    monkeypatch.setattr(
+        "subprocess.check_output", lambda *args, **kwargs: b"\0".join(files)
+    )
+    assert changed_tests(tmp_path)[0] == ["tests/test_example.py"]
+    files.append(b"tests/conftest.py")
+    assert not changed_tests(tmp_path)[0]
