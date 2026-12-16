@@ -360,11 +360,15 @@ def main() -> int:
         ]
     else:
         results = certify_ordered(context, targets, dependencies, history)
-    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout")
-    with open(summary_path, "a", encoding="utf-8") as summary:
-        print("### Consumer certification", file=summary)
-        for _, message in results:
-            print(f"- {message}", file=summary)
+    report = "\n".join(
+        ["### Consumer certification"] + [f"- {message}" for _, message in results]
+    )
+    print(report, flush=True)
+
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            print(report, file=summary)
     return int(not all(passed for passed, _ in results))
 
 
