@@ -222,7 +222,10 @@ class LiveReport:
             overflow="ellipsis",
             style=self.activity_style(),
         )
-        pytest_progress = [rich_text(" "), rich_text(" ")]
+        pytest_progress = [
+            rich_text("Waiting for test progress", style="dim"),
+            bar(total=100, completed=0, complete_style=progress_style),
+        ]
         if self.pytest_active and self.pytest_percent is not None:
             pytest_progress = [
                 rich_text(
