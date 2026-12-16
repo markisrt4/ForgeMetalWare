@@ -198,5 +198,8 @@ def validate_native(
             submit(report, copy)
         print(f"Diagnostic log: {log.name}", flush=True)
         print("Copy latest retained report: forge-clipboard --last", flush=True)
-        print(f"Copy complete log: forge-clipboard --full < {shlex.quote(log.name)}", flush=True)
+        print(
+            f"Copy complete log: forge-clipboard --full < {shlex.quote(log.name)}",
+            flush=True,
+        )
     return status
