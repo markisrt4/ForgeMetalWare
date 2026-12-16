@@ -69,12 +69,19 @@ def main(
     _correction_scope: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
-    with session():
-        return _main(
-            _config=_config,
-            _publication=_publication,
-            _correction_scope=_correction_scope,
-        )
+    previous_display = os.environ.get("FORGE_CI_DISPLAY")
+    try:
+        with session():
+            return _main(
+                _config=_config,
+                _publication=_publication,
+                _correction_scope=_correction_scope,
+            )
+    finally:
+        if previous_display is None:
+            os.environ.pop("FORGE_CI_DISPLAY", None)
+        else:
+            os.environ["FORGE_CI_DISPLAY"] = previous_display
 
 
 def _main(
@@ -354,6 +361,16 @@ def _main(
             else:
                 with config_path.open("rb") as stream:
                     config = tomllib.load(stream)
+        config = dict(config)
+        display = config.pop("display", {})
+        if (
+            not isinstance(display, dict)
+            or display.keys() - {"mode"}
+            or display.get("mode", "standard") not in ("standard", "advanced")
+        ):
+            parser.error("Display configuration requires mode standard or advanced")
+        if "mode" in display:
+            os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 return publish_native_corrections(
