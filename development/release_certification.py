@@ -16,6 +16,7 @@ READ_ATTEMPTS = 4
 REQUEST_TIMEOUT = 20
 DISCOVERY_TIMEOUT = 180
 MONITOR_TIMEOUT = 90 * 60
+IDENTITY_TIMEOUT = 90
 SEARCH_TIMEOUT = 300
 PAGE_SIZE = 100
 SEARCH_CAP = 1000
@@ -131,10 +132,11 @@ class Certification:
     def matches(self, run: dict[str, Any], title: str) -> bool:
         """Match the exact dispatch identity and an authorized workflow actor."""
         return (
-            run["display_title"] == title
-            and run["event"] == "workflow_dispatch"
-            and run["head_branch"] == "main"
-            and run["actor"]["login"] in {self.actor, self.original_actor}
+            run.get("display_title") == title
+            and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == "main"
+            and isinstance(run.get("actor"), dict)
+            and run["actor"].get("login") in {self.actor, self.original_actor}
         )
 
 
@@ -212,6 +214,9 @@ def dispatch(
 def monitor(context: Certification, run_id: int, title: str) -> str:
     """Read a terminal workflow conclusion and verify full-gate evidence for success."""
     deadline = time.monotonic() + MONITOR_TIMEOUT
+    identity_deadline = min(deadline, time.monotonic() + IDENTITY_TIMEOUT)
+    identity_verified = False
+    delay = 1
     while time.monotonic() < deadline:
         try:
             run = github(f"{context.runs}/{run_id}", deadline=deadline)
@@ -219,7 +224,20 @@ def monitor(context: Certification, run_id: int, title: str) -> str:
             print(f"Workflow {run_id}: monitoring read failed: {exc}", file=sys.stderr)
         else:
             if not context.matches(run, title):
-                raise MonitoringError(f"workflow {run_id} has a different identity")
+                actor = run.get("actor")
+                incomplete = not all(
+                    run.get(key) for key in ("display_title", "event", "head_branch")
+                ) or not isinstance(actor, dict) or not actor.get("login")
+                reason = "incomplete metadata" if incomplete else "identity mismatch"
+                if identity_verified or time.monotonic() >= identity_deadline:
+                    raise MonitoringError(
+                        f"workflow {run_id}: {reason}; verify dispatch identity "
+                        "before resuming certification"
+                    )
+                pause(identity_deadline, delay)
+                delay = min(delay * 2, 10)
+                continue
+            identity_verified = True
             if run["status"] == "completed":
                 conclusion = run["conclusion"]
                 if not conclusion:
