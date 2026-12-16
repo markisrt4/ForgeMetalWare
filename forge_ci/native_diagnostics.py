@@ -17,6 +17,7 @@ from typing import IO, Any
 
 from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.executions import record
@@ -187,7 +188,7 @@ def validate_native(
                 store.append(report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
-            if copy(report):
+            if submit(report, copy):
                 print("Diagnostic report submitted to clipboard transport.", flush=True)
             else:
                 print(
