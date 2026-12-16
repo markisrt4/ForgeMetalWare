@@ -7,8 +7,8 @@ import re
 import sqlite3
 import stat
 import subprocess
-import time
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,9 +24,7 @@ def scope(root: Path) -> tuple[Path, str]:
             stderr=subprocess.DEVNULL,
         ).strip()
     except (OSError, subprocess.CalledProcessError):
-        directory_path = Path(tempfile.gettempdir()) / (
-            f"forge-diagnostics-{os.getuid()}"
-        )
+        directory_path = Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
         directory_path.mkdir(mode=0o700, exist_ok=True)
         info = directory_path.lstat()
         if (
