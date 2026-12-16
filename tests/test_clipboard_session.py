@@ -60,3 +60,23 @@ def test_sensitive_report_never_queued(monkeypatch):
         assert not submit(b"private audit finding", sender, sensitive=True)
         submit(b"public summary", sender)
     assert reports == [b"public summary"]
+
+
+def test_delivery_status_after_flush(monkeypatch, capsys):
+    """Report submission only after the transport returns success."""
+    monkeypatch.delenv("FORGE_CLIPBOARD_MODE", raising=False)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    with session():
+        submit(b"summary", lambda _data: True)
+        assert not capsys.readouterr().out
+    assert "report submitted successfully" in capsys.readouterr().out
+
+
+def test_failed_delivery_status(monkeypatch, capsys):
+    """Never report successful submission for a failed transport."""
+    monkeypatch.delenv("FORGE_CLIPBOARD_MODE", raising=False)
+    with session():
+        submit(b"summary", lambda _data: False)
+    captured = capsys.readouterr()
+    assert "successfully" not in captured.out
+    assert "Clipboard unavailable" in captured.err
