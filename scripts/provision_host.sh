@@ -14,7 +14,7 @@ for arg in "$@"; do
 done
 
 if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == */com.termux/files/usr ]]; then
-    packages=(python curl git termux-api)
+    packages=(python curl git jq termux-api)
     if (( network )); then packages+=(iputils dnsutils nmap); fi
     pkg install -y "${packages[@]}"
     if (( gui )); then
@@ -30,7 +30,7 @@ else
         debian|ubuntu) ;;
         *) echo "Unsupported host distribution: $ID" >&2; exit 1 ;;
     esac
-    packages=(python3 python3-venv python-is-python3 curl git)
+    packages=(python3 python3-venv python-is-python3 curl git jq)
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then packages+=(wl-clipboard); fi
     if [[ -n "${DISPLAY:-}" ]]; then packages+=(xclip); fi
     if (( gui )); then packages+=(xvfb xauth); fi
@@ -51,6 +51,7 @@ else
 fi
 command -v python
 command -v curl
+command -v jq
 if (( network )); then
     command -v ping
     command -v dig
