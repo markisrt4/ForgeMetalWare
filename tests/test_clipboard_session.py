@@ -46,3 +46,17 @@ def test_truncation_and_redaction(monkeypatch):
     assert len(result) <= 1024
     assert b"example-secret" not in result
     assert b"truncated" in result
+
+
+def test_sensitive_report_never_queued(monkeypatch):
+    monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "full")
+    reports = []
+
+    def sender(data):
+        reports.append(data)
+        return True
+
+    with session():
+        assert not submit(b"private audit finding", sender, sensitive=True)
+        submit(b"public summary", sender)
+    assert reports == [b"public summary"]
