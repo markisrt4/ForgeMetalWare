@@ -60,18 +60,16 @@ def host_readiness() -> int:
     if not is_termux() and not (
         os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     ):
-        absent = [
-            name for name in ("xvfb-run", "xauth") if shutil.which(name) is None
-        ]
+        absent = [name for name in ("xvfb-run", "xauth") if shutil.which(name) is None]
         if absent:
             print("Optional headless GUI tools unavailable: " + ", ".join(absent))
-    network = [
-        name for name in ("ping", "dig", "nmap") if shutil.which(name) is None
-    ]
+    network = [name for name in ("ping", "dig", "nmap") if shutil.which(name) is None]
     if network:
         print("Optional network tools unavailable: " + ", ".join(network))
     if missing:
-        print("Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites.")
+        print(
+            "Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites."
+        )
     return int(bool(missing))
 
 
