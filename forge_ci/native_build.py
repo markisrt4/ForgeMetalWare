@@ -10,6 +10,7 @@ from typing import Any
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import run_logged
+from forge_core.resources import detect
 
 
 def build_directory(root: Path, settings: dict[str, Any]) -> Path:
@@ -145,7 +146,7 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             "--config",
             configuration,
             "--parallel",
-            str(jobs),
+            str(detect().workers(jobs, 1024)),
         ],
         cwd=root,
         env=environment,

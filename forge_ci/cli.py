@@ -130,6 +130,10 @@ def _main(
     ):
         return github_main(arguments)
     parser = argparse.ArgumentParser(description=__doc__)
+    workers = parser.add_mutually_exclusive_group()
+    workers.add_argument("--workers")
+    workers.add_argument("--serial", dest="workers", action="store_const", const="1")
+    parser.add_argument("--explain-plan", action="store_true")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument(
         "--fail-fast", action="store_true", help="Stop after the first failed stage"
@@ -707,6 +711,11 @@ def _main(
             parser.error("retention_days must be a nonnegative integer")
         testing = config.get("testing", {})
         if not isinstance(testing, dict) or testing.keys() - {
+            "parallel",
+            "exclusive",
+            "distribution",
+            "max_workers",
+            "worker_mib",
             "faulthandler_timeout",
             "timeout",
             "verbose",
@@ -1061,6 +1070,17 @@ def _main(
         plan = lint_plan
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
+            from forge_ci_engine.parallel import allocation
+
+            try:
+                options, reason = allocation(
+                    testing, args.workers, bool(gui or args.live_tests or forwarded)
+                )
+            except ValueError as exc:
+                parser.error(str(exc))
+            command.extend(options)
+            if args.explain_plan or options:
+                print("Pytest:", reason, flush=True)
             if args.suite or (discovery == "colocated" and not forwarded):
                 suites = discover(root, args.suite or "all")
                 if not suites:
@@ -1129,23 +1149,23 @@ def _main(
         try:
             publication = Publication(root, include_existing=args.include_existing)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-            message = f"Publication stopped: {exc}\n".encode()
+            early_message = f"Publication stopped: {exc}\n".encode()
             with tempfile.TemporaryFile() as early:
-                early.write(message)
+                early.write(early_message)
                 record(
                     root,
                     "python",
                     [("Publication", "FAIL", 0.0, 1)],
                     1,
                     early,
-                    [("Publication", 0, len(message))],
+                    [("Publication", 0, len(early_message))],
                     repr(arguments),
                 )
             try:
                 retained = DiagnosticStore(root)
-                retained.append(message)
+                retained.append(early_message)
                 if diagnostics.get("clipboard_on_failure", True):
-                    submit(message, copy)
+                    submit(early_message, copy)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError):
                 print("Diagnostic storage unavailable", file=sys.stderr)
             parser.error(str(exc))

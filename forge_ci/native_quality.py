@@ -11,6 +11,7 @@ from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
 from forge_ci.native_diagnostics import run_logged
+from forge_core.resources import detect
 
 
 def analyze(root: Path, roots: list[str], settings: dict[str, Any]) -> int:
@@ -69,7 +70,7 @@ def test_native(root: Path, settings: dict[str, Any]) -> int:
             "-C",
             settings.get("configuration", "Debug"),
             "--parallel",
-            str(settings.get("jobs", 2)),
+            str(detect().workers(settings.get("jobs", 2), 1024)),
             "--timeout",
             "300",
             "--output-on-failure",

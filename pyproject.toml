@@ -11,6 +11,7 @@ dependencies = ["packaging>=24", "rich>=13"]
 
 [project.optional-dependencies]
 terminal = ["rich>=13"]
+parallel = ["pytest-xdist>=3.6,<4"]
 
 [project.scripts]
 forge-ci = "forge_ci.cli:main"
