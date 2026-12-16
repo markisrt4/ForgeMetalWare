@@ -44,9 +44,15 @@ class LiveReport:
         self.pytest_active = False
         self.pytest_failed = False
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        if plain or not sys.stdout.isatty() or os.environ.get("CI"):
+        if plain:
             return
-        if os.environ.get("TERM") == "dumb":
+        if any(
+            os.environ.get(key, "").lower() in {"1", "true"}
+            for key in ("CI", "GITHUB_ACTIONS")
+        ):
+            return
+        if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+            print("Forge CI TUI unavailable: noninteractive terminal.", file=sys.stderr)
             return
         try:
             module = importlib.import_module("rich.live")
@@ -54,8 +60,12 @@ class LiveReport:
                 get_renderable=self.dashboard, refresh_per_second=4, transient=True
             )
             self.live.start()
-        except (ImportError, OSError, RuntimeError, ValueError):
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
             self.live = None
+            print(
+                f"Forge CI TUI unavailable: {exc}. Run forge-ci doctor.",
+                file=sys.stderr,
+            )
 
     def dashboard(self) -> Any:
         """Build a responsive dashboard from current execution state."""
