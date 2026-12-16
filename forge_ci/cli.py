@@ -1152,8 +1152,10 @@ def _main(
                     ]
                 )
         plan = lint_plan
+    observation: tuple[list[str], int] | None = None
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
+            from forge_ci_engine.history import history
             from forge_ci_engine.parallel import allocation
 
             try:
@@ -1172,6 +1174,30 @@ def _main(
                 )
             except ValueError as exc:
                 parser.error(str(exc))
+            if testing.get("parallel") and not (
+                hosted
+                or forwarded
+                or gui
+                or args.live_tests
+                or testing.get("exclusive")
+            ):
+                selection = [
+                    args.suite or "all",
+                    str(testing.get("distribution", "loadscope")),
+                    discovery,
+                    sys.version,
+                ]
+                count = int(options[1]) if options else 1
+                if options and args.workers in (None, "auto"):
+                    preferred = history(root, selection, count)
+                    if preferred < count:
+                        reason += f"; faster historical allocation: {preferred}"
+                        count = preferred
+                        if count == 1:
+                            options = []
+                        else:
+                            options[1] = str(count)
+                observation = (selection, count)
             command[3:3] = options
             if args.explain_plan or options:
                 print("Pytest:", reason, flush=True)
@@ -1275,6 +1301,8 @@ def _main(
         cache = StageCache(root, environment)
     status = 0
     results: list[tuple[str, str, float, int | None]] = []
+    if args.skip_tests:
+        results.append(("pytest", "SKIP", 0.0, None))
     blocked = False
     labeled: list[tuple[str, int, int]] = []
     diagnostic_ranges: list[tuple[int, int]] = []
@@ -1370,7 +1398,17 @@ def _main(
                     cache_stage == "pytest" and (gui is not None or args.live_tests)
                 )
             ):
+                lookup_started = time.monotonic()
                 cache_key = cache.key(cache_command, deadline)
+                if args.explain_plan:
+                    explanation = (
+                        "snapshot ready"
+                        if cache_key
+                        else "unsafe or unavailable working-tree inputs"
+                    )
+                    print(
+                        f"{cache_stage}: {explanation} ({time.monotonic() - lookup_started:.3f}s)"
+                    )
                 if cache_key is not None:
                     completed_at = cache.lookup(cache_stage, cache_key)
                     if args.explain_plan and completed_at is None:
@@ -1510,6 +1548,8 @@ def _main(
                         and cache.key(cache_command, deadline) == cache_key
                     ):
                         cache.record(cache_stage, cache_key)
+                    if outcome == "PASS" and cache_stage == "pytest" and observation:
+                        history(root, *observation, elapsed=elapsed)
                     failed = outcome == "FAIL"
                     results.append((name, outcome, elapsed, result))
                     if failed:

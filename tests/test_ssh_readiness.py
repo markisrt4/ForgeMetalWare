@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from forge_core.ssh import is_ssh, preflight, classify
+from forge_core.ssh import classify, is_ssh, preflight
 
 
 @pytest.mark.parametrize(

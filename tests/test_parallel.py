@@ -41,3 +41,16 @@ def test_scheduling(monkeypatch):
     assert not parallel.allocation(dict(settings, exclusive=["usb"]), None, False)[0]
     with pytest.raises(ValueError):
         parallel.allocation(settings, "0", False)
+
+
+def test_history_requires_repeated_observations(tmp_path, monkeypatch):
+    from forge_ci_engine.history import history
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    for n in (1, 2):
+        history(tmp_path, ["unit"], n, float(n))
+    assert history(tmp_path, ["unit"], 2) == 2
+    for n in (1, 2):
+        history(tmp_path, ["unit"], n, float(n))
+    assert history(tmp_path, ["unit"], 2) == 1
+    assert history(tmp_path, ["other"], 2) == 2
