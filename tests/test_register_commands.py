@@ -178,3 +178,40 @@ def test_migrate_consumer_pointer_to_host(monkeypatch, tmp_path, quality_scripts
     assert launcher.resolve() == pointer
     assert str(runtime / "bin") in pointer.read_text()
     assert str(consumer) not in pointer.read_text()
+
+
+def test_migrate_live_legacy_links(monkeypatch, tmp_path, quality_scripts):
+    """Migrate a pip-generated Forge script but preserve unrelated live links."""
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    home = tmp_path / "home"
+    local_bin = home / ".local/bin"
+    local_bin.mkdir(parents=True)
+    consumer = quality_scripts(tmp_path / "consumer")
+    host = quality_scripts(tmp_path / "host")
+    legacy = consumer / "forge-ci"
+    legacy.write_text(
+        f"#!{consumer}/python\nimport sys\nfrom forge_ci.cli import main\n"
+        "sys.exit(main())\n"
+    )
+    public = local_bin / "forge-ci"
+    public.symlink_to(legacy)
+    unrelated = local_bin / "forge-clipboard"
+    unrelated.symlink_to(consumer / "forge-clipboard")
+
+    assert not register_commands.register_commands(home, host)
+    assert str(host) in public.resolve().read_text()
+    assert unrelated.readlink() == consumer / "forge-clipboard"
+    assert legacy.exists()
+    assert not register_commands.register_commands(home, host)
+
+
+def test_registration_conflict_returns_failure(monkeypatch, tmp_path):
+    """Do not report a successful installation when registration is incomplete."""
+    monkeypatch.setattr(register_commands.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        register_commands.sys,
+        "prefix",
+        str(tmp_path / ".local/share/forge-ci/runtime"),
+    )
+    monkeypatch.setattr(register_commands, "register_commands", lambda *_: False)
+    assert register_commands.main() == 1
