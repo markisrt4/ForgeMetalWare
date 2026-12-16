@@ -47,3 +47,18 @@ takes precedence over FORGE_CI_DISPLAY, then the repository preference.
 The existing `--advanced` correction option is unchanged.
 The dashboard reserves test progress space and adapts its activity panel
 to terminal height. Full diagnostic logs retain technical stage identities.
+
+## Final acceptance procedure
+
+On each supported host (Debian development VM, Renegade ARM64 and Termux),
+record the candidate commit, provision host prerequisites explicitly with
+`bash scripts/provision_host.sh`, and run `forge-ci quality --check --no-cache-results`.
+Verify the four public launchers resolve to the managed host commands and
+that validation selects the repository-local quality interpreter. Use
+`forge-clipboard --last --summary` to inspect the retained report and
+`forge-clipboard --last` to request clipboard delivery. OSC52 transmission
+alone does not establish receipt; verify by pasting on the receiving host.
+Check dashboard visibility at narrow terminal sizes and after cancellation.
+
+Publication and downstream certification are separate gates. Parallel pytest
+execution and the ForgeMetalWare component transition are deferred to 0.12.0.
