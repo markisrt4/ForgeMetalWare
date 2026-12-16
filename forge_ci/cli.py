@@ -1372,7 +1372,10 @@ def _main(
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
             renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
-            if results[-1][1] in {"WARN", "FAIL", "CANCELLED"} or "forge_ci.advanced_cli" in command:
+            if (
+                results[-1][1] in {"WARN", "FAIL", "CANCELLED"}
+                or "forge_ci.advanced_cli" in command
+            ):
                 labeled.append((name, stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
         was_live = renderer.live is not None
