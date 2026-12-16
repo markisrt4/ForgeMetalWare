@@ -227,8 +227,7 @@ def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
     legacy.mkdir(parents=True)
     clipboard = legacy / "forge-clipboard"
     clipboard.write_text(
-        f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\n"
-        "main()\n"
+        f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\nmain()\n"
     )
     public = local_bin / "forge-clipboard"
     public.symlink_to(clipboard)
