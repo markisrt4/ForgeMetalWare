@@ -1442,22 +1442,20 @@ def _main(
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                if submit(summary, copy):
-                    print(
-                        "Current diagnostics queued for clipboard delivery.",
-                        flush=True,
-                    )
-                else:
-                    print(
-                        "Clipboard unavailable; diagnostic output remains available.",
-                        file=sys.stderr,
-                    )
-        elif clipboard and args.action in {"validate", "fix"}:
-            submit(quality_report(root, log, [], summary_text, log_path), copy)
+                submit(summary, copy)
+        elif args.action in {"validate", "fix"}:
+            summary = quality_report(root, log, [], summary_text, log_path)
+            try:
+                DiagnosticStore(root).append(summary)
+            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+            if clipboard:
+                submit(summary, copy)
         if log_path is not None:
             print(f"Diagnostic log: {log_path}", flush=True)
             print(
-                f"\nforge-clipboard --full < {shlex.quote(log_path)}",
+                f"\nCopy latest retained report: forge-clipboard --last\n"
+                f"Copy complete log: forge-clipboard --full < {shlex.quote(log_path)}",
                 flush=True,
             )
     return status
