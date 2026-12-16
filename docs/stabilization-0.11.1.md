@@ -30,3 +30,20 @@ output. Clipboard transport failure does not change validation status.
 Before publication, verify host migration, interactive rendering, mixed
 validation, clipboard failure handling, native package checks and full
 regression on Termux and Debian. Certify downstream consumers separately.
+
+
+## Dashboard presentation
+
+Standard mode uses friendly stage names. Advanced mode preserves technical
+stage names. Set a repository preference in forge-ci.toml:
+
+```toml
+[display]
+mode = "advanced"
+```
+
+The command-line option `--display standard` or `--display advanced`
+takes precedence over FORGE_CI_DISPLAY, then the repository preference.
+The existing `--advanced` correction option is unchanged.
+The dashboard reserves test progress space and adapts its activity panel
+to terminal height. Full diagnostic logs retain technical stage identities.
