@@ -208,16 +208,20 @@ def quality_report(
             (
                 i
                 for i, line in enumerate(lines)
-                if re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
+                if re.match(
+                    r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line
+                )
             ),
             len(lines),
         )
-        if any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
+        if any(
+            re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]
+        ):
             lines = [
                 line
                 for i, line in enumerate(lines)
                 if i >= boundary
-                or not re.fullmatch(r"[.FsSxXE]+\s+\[\s*\d+%\]", line)
+                or not re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
             ]
         sections.append(("\n".join(lines) + "\n").encode())
     return sanitize_report(header + b"\n".join(sections))
@@ -260,9 +264,12 @@ def bounded_report(data: bytes) -> bytes:
     command = clipboard_command()
     if command and Path(command[0]).name == "termux-clipboard-set":
         limit = min(limit, 240000)
-    elif not command and not os.environ.get("FORGE_CLIPBOARD_SOCKET"):
-        if os.environ.get("SSH_CONNECTION"):
-            limit = min(limit, 75000)
+    elif (
+        not command
+        and not os.environ.get("FORGE_CLIPBOARD_SOCKET")
+        and os.environ.get("SSH_CONNECTION")
+    ):
+        limit = min(limit, 75000)
     if len(data) <= limit:
         return data
     marker = b"\n[Report truncated; consult the full diagnostic log listed above.]\n"
