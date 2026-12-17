@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import pytest
 
 from forge_ci import release
-from forge_ci.metrics import category
+from forge_ci.source_policy import category
 from forge_design.__main__ import build
 from forge_release import cli
 
@@ -73,3 +73,17 @@ def test_selection_falls_back_on_shared_inputs(tmp_path, monkeypatch):
     assert changed_tests(tmp_path)[0] == ["tests/test_example.py"]
     files.append(b"tests/conftest.py")
     assert not changed_tests(tmp_path)[0]
+
+
+def test_inventory_reasons(tmp_path):
+    from forge_ci.metrics import measure
+    from forge_ci.source_policy import source_name
+
+    assert category(Path("Containerfile")) == "infrastructure"
+    assert category(Path("app.service")) == "configuration"
+    assert category(Path("LICENSE")) == "documentation"
+    assert category(Path("icons/helper.svg")) == "asset"
+    assert category(Path("vendor/LICENSE")) == "vendored"
+    assert source_name(Path("run"), b"#!/usr/bin/env bash\n") == "run.sh"
+    assert measure(tmp_path, {}, {})["reason"] == "not a Git checkout"
+    assert measure(tmp_path / "missing", {}, {})["reason"] == "checkout absent"
