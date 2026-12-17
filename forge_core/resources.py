@@ -32,13 +32,18 @@ class Capacity:
     pressure: bool
     hot: bool
     restricted: bool
+    mobile: bool = False
+    peak_millicelsius: int | None = None
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
         """Reserve memory for the controller and avoid parallelism under pressure."""
         if self.hot or self.pressure or self.restricted or self.available_mib is None:
             return 1
+        if self.mobile:
+            maximum = min(maximum, 2)
+            memory = max(memory, 768)
         cpu = min(self.logical, self.affinity, self.physical or self.logical)
-        if self.load >= self.logical:
+        if self.load >= min(self.logical, self.affinity):
             cpu = max(1, cpu // 2)
         return max(
             1,
@@ -106,10 +111,21 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         )
     except (ValueError, IndexError):
         pressure = False
-    hot = any(
-        (number(p) or 0) >= 85000
-        for p in (sysfs / "class/thermal").glob("thermal_zone*/temp")
+    mobile = (
+        sys.platform == "android"
+        or bool(os.getenv("TERMUX_VERSION"))
+        or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
     )
+    # Retain the conservative cutoff across all readable thermal zones.
+    peak = max(
+        (
+            temp
+            for path in (sysfs / "class/thermal").glob("thermal_zone*/temp")
+            if (temp := number(path)) is not None and temp > 0
+        ),
+        default=None,
+    )
+    hot = peak is not None and peak >= 85000
     return Capacity(
         logical,
         affinity,
@@ -120,6 +136,8 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         load,
         pressure,
         hot,
-        sys.platform in {"android", "emscripten", "wasi"}
-        or "TERMUX_VERSION" in os.environ,
+        sys.platform in {"emscripten", "wasi"}
+        or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        mobile,
+        peak,
     )

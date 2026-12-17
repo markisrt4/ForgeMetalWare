@@ -54,3 +54,26 @@ def test_history_requires_repeated_observations(tmp_path, monkeypatch):
         history(tmp_path, ["unit"], n, float(n))
     assert history(tmp_path, ["unit"], 2) == 1
     assert history(tmp_path, ["other"], 2) == 2
+
+
+def test_mobile_worker_budget(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("TERMUX_VERSION", "fixture")
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    host = detect(tmp_path, tmp_path)
+    assert host.mobile
+    mobile = replace(
+        host, logical=8, affinity=6, physical=None, available_mib=2425, load=0
+    )
+    assert mobile.workers() == 2
+    assert replace(mobile, available_mib=1800).workers(memory=1) == 1
+    assert replace(mobile, pressure=True).workers() == 1
+    assert replace(mobile, quota=1.5).workers() == 1
+    sensor = tmp_path / "class/thermal/thermal_zone0/temp"
+    sensor.parent.mkdir(parents=True)
+    sensor.write_text("85000")
+    assert detect(tmp_path, tmp_path).hot
+    assert replace(mobile, hot=True).workers() == 1
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert detect(tmp_path, tmp_path).restricted

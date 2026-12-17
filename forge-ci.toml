@@ -4,6 +4,11 @@ language = "python"
 [quality]
 stages = ["check", "types", "test", "build"]
 
+[testing]
+parallel = true
+max_workers = 2
+distribution = "loadfile"
+
 [diagnostics]
 persist_logs = true
 clipboard_on_failure = true
