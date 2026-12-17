@@ -1,6 +1,7 @@
 """Bound process fan-out by the tightest observable host constraint."""
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,7 @@ class Capacity:
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
         """Reserve memory for the controller and avoid parallelism under pressure."""
-        if self.excluded_trip and self.peak_millicelsius is None:
+        if self.mobile and self.peak_millicelsius is None:
             return 1
         if self.hot or self.pressure or self.restricted or self.available_mib is None:
             return 1
@@ -58,6 +59,24 @@ class Capacity:
                 (self.available_mib - 512) // memory,
             ),
         )
+
+
+def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
+    """Recognize the paired Android threshold signature only with both CPU clusters."""
+    trips = sorted(
+        (kind, value) for _, kind, value in readings if kind.startswith("cpu-hw-trip-")
+    )
+    if trips != [("cpu-hw-trip-0", 105000), ("cpu-hw-trip-1", 105000)]:
+        return set()
+    clusters = {
+        match[1]
+        for _, kind, value in readings
+        if (match := re.fullmatch(r"cpu-([01])-[0-9]+-[0-9]+", kind))
+        and 10000 <= value < 85000
+    }
+    if clusters != {"0", "1"}:
+        return set()
+    return {f"{kind}:{value}" for kind, value in trips}
 
 
 def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
@@ -124,15 +143,19 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     peak: int | None = None
     peak_zone: str | None = None
     excluded: list[str] = []
-    configured = os.getenv("FORGE_FIXED_THERMAL_READING", "")
-    fixed = {entry.strip() for entry in configured.split(",") if entry.strip()}
+    readings = []
     for sensor in sorted((sysfs / "class/thermal").glob("thermal_zone*/temp")):
         value = number(sensor)
-        if value is None or value <= 0:
-            continue
-        kind = read(sensor.parent / "type")
-        # A trip channel may expose a fixed threshold. Never infer this from
-        # temperature alone or from the kernel's unstable zone numbering.
+        if value is not None and value > 0:
+            readings.append((sensor.parent.name, read(sensor.parent / "type"), value))
+    configured = os.getenv("FORGE_FIXED_THERMAL_READING")
+    automatic = configured is None and mobile
+    fixed = (
+        _paired_trips(readings)
+        if automatic
+        else {entry.strip() for entry in (configured or "").split(",") if entry.strip()}
+    )
+    for zone, kind, value in readings:
         if (
             mobile
             and kind.startswith("cpu-hw-trip-")
@@ -140,13 +163,14 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
             and f"{kind}:{value}" in fixed
         ):
             fixed.remove(f"{kind}:{value}")
-            excluded.append(f"{sensor.parent.name} ({kind}) at {value} mC")
+            source = "auto" if automatic else "manual"
+            excluded.append(f"{zone} ({kind}) at {value} mC ({source})")
             continue
         if peak is not None and value <= peak:
             continue
         peak = value
         kind = kind[:48]
-        peak_zone = f"{sensor.parent.name} ({kind or 'unknown'})"
+        peak_zone = f"{zone} ({kind or 'unknown'})"
     hot = peak is not None and peak >= 85000
     return Capacity(
         logical,

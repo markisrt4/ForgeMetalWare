@@ -66,6 +66,8 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     mobile = replace(
         host, logical=8, affinity=6, physical=None, available_mib=2425, load=0
     )
+    assert mobile.workers() == 1
+    mobile = replace(mobile, peak_millicelsius=42000)
     assert mobile.workers() == 2
     assert replace(mobile, available_mib=1800).workers(memory=1) == 1
     assert replace(mobile, pressure=True).workers() == 1
@@ -125,3 +127,38 @@ def test_multiple_fixed_trips_leave_unlisted_channels_active(tmp_path, monkeypat
     assert capacity.hot and capacity.peak_zone == "thermal_zone2 (cpu-hw-trip-2)"
     (thermal / "thermal_zone2/temp").write_text("42000")
     assert not detect(tmp_path, tmp_path).hot
+
+
+def test_mobile_paired_trip_signature(tmp_path, monkeypatch):
+    """Require both CPU clusters and honor explicit configuration."""
+    monkeypatch.setenv("TERMUX_VERSION", "fixture")
+    monkeypatch.delenv("FORGE_FIXED_THERMAL_READING", raising=False)
+    thermal = tmp_path / "class/thermal"
+    for index, (name, value) in enumerate(
+        [
+            ("cpu-hw-trip-0", 105000),
+            ("cpu-hw-trip-1", 105000),
+            ("cpu-0-0-0", 48000),
+            ("cpu-1-1-0", 36000),
+            ("gpuss-2", 35000),
+        ]
+    ):
+        zone = thermal / f"thermal_zone{index}"
+        zone.mkdir(parents=True)
+        (zone / "type").write_text(name)
+        (zone / "temp").write_text(str(value))
+        if index == 2:
+            assert detect(tmp_path, tmp_path).hot
+    capacity = detect(tmp_path, tmp_path)
+    assert capacity.excluded_trip and capacity.excluded_trip.count("(auto)") == 2
+    assert capacity.peak_millicelsius == 48000 and not capacity.hot
+    monkeypatch.setenv("FORGE_FIXED_THERMAL_READING", "off")
+    assert detect(tmp_path, tmp_path).hot
+    monkeypatch.setenv("FORGE_FIXED_THERMAL_READING", "cpu-hw-trip-0:105000")
+    assert detect(tmp_path, tmp_path).hot
+    monkeypatch.delenv("FORGE_FIXED_THERMAL_READING")
+    (thermal / "thermal_zone4/temp").write_text("85000")
+    assert detect(tmp_path, tmp_path).hot
+    (thermal / "thermal_zone4/temp").write_text("35000")
+    (thermal / "thermal_zone1/temp").write_text("104999")
+    assert detect(tmp_path, tmp_path).hot

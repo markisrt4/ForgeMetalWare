@@ -89,7 +89,11 @@ class LiveReport:
         try:
             module = importlib.import_module("rich.live")
             self.live = module.Live(
-                get_renderable=self.dashboard, refresh_per_second=4, transient=True
+                get_renderable=self.dashboard,
+                refresh_per_second=4,
+                transient=True,
+                # Reflow on rotation can strand old frames in Termux scrollback.
+                screen=bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android",
             )
             self.live.start()
             self.enable_keys()
@@ -164,7 +168,8 @@ class LiveReport:
             if total and completed == total
             else "cyan"
         )
-        narrow = self.live is not None and self.live.console.width < 64
+        width, height = self.live.console.size if self.live is not None else (100, 40)
+        narrow = width < 64 or height < 15
         duration = time.monotonic() - self.started
         heading = rich_text(
             f"{completed}/{total}  {percent}%  {duration:.1f}s"
@@ -188,7 +193,6 @@ class LiveReport:
             "WAIT": "dim",
             "SKIP": "dim",
         }
-        height = self.live.console.height if self.live is not None else 40
         activity_height = min(8, max(3, height - len(events) - 10))
         visible_count = max(1, height - activity_height - 10)
         active_index = next(
@@ -209,7 +213,7 @@ class LiveReport:
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
         stats = rich_text(no_wrap=True, overflow="ellipsis")
-        compact = self.live is not None and self.live.console.width < 90
+        compact = width < 90 or narrow
         for key in (
             "PASS",
             "CACHED PASS",
@@ -223,6 +227,40 @@ class LiveReport:
                 continue
             label = "CACHED" if compact and key == "CACHED PASS" else key
             stats.append(f"{counts[key]} {label}  ", style=styles[key])
+        if narrow:
+            active = events[active_index] if events else None
+            status = display_stage(active.name, self.advanced) if active else self.title
+            if self.pytest_active and self.pytest_percent is not None:
+                status = f"{self.pytest_percent}% {status}"
+            if active and active.outcome != "RUN":
+                status = f"{active.outcome} {status}"
+            if self.cancelling:
+                status = "Cancelling..."
+            current = rich_text(
+                status,
+                style="bold yellow" if self.cancelling else progress_style,
+                no_wrap=True,
+                overflow="ellipsis",
+            )
+            if height < 6 or width < 24:
+                return current
+            rows = [heading, current, stats]
+            if height >= 8:
+                rows.insert(
+                    2,
+                    rich_text(
+                        self.partial or (self.activity[-1] if self.activity else ""),
+                        style=self.activity_style(),
+                        no_wrap=True,
+                        overflow="ellipsis",
+                    ),
+                )
+            return panel(
+                group(*rows),
+                title="ForgeMetalWare",
+                border_style="cyan",
+                height=len(rows) + 2,
+            )
         activity = rich_text(
             "\n".join(self.recent_lines()[-(activity_height - 2) :])
             or "Waiting for output...",
@@ -309,8 +347,9 @@ class LiveReport:
             sys.stdout.buffer.write(chunk)
             sys.stdout.buffer.flush()
             return
+        # Rich's four-Hz timer draws the latest state, even during quiet periods.
+        # Stage transitions and cancellation still request immediate redraws.
         self.capture_activity(chunk)
-        self.refresh()
 
     def capture_activity(self, chunk: bytes) -> None:
         """Assemble logical lines across arbitrary subprocess read boundaries."""
@@ -379,8 +418,9 @@ class LiveReport:
         """Restore the terminal before printing permanent results."""
         self.restore_keys()
         if self.live is not None:
-            live, self.live = self.live, None
             try:
-                live.stop()
+                self.live.stop()
             except (OSError, RuntimeError, ValueError):
                 pass
+            finally:
+                self.live = None

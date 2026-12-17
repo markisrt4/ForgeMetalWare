@@ -108,3 +108,35 @@ def test_mobile_header_keeps_progress_visible():
     console.print(report.dashboard())
     assert "1/2  50%" in stream.getvalue()
     assert "1 CACHED" in stream.getvalue()
+
+
+def test_output_bursts_wait_for_scheduled_refresh():
+    """Keep progress parsing independent of rendering frequency."""
+    from unittest.mock import Mock
+
+    report = LiveReport(plain=True, stages=["pytest"])
+    report.live = Mock()
+    report.output(b"+ python -m pytest\n")
+    for _ in range(60):
+        report.output(b".")
+    report.output(b" [ 38%]\n")
+    assert report.pytest_percent == 38
+    report.live.refresh.assert_not_called()
+    report.cancel()
+    report.live.refresh.assert_called_once_with()
+
+
+def test_dashboard_rotation_preserves_progress():
+    """Fit landscape and portrait screens without losing the test percentage."""
+    from types import SimpleNamespace
+
+    report = LiveReport(plain=True, stages=["pytest"])
+    report.stage(StageEvent("pytest", "RUN"))
+    report.capture_activity(b"+ python -m pytest\n... [ 48%]\n")
+    for width, height in [(40, 24), (92, 9), (92, 24), (40, 24)]:
+        stream = StringIO()
+        console = Console(file=stream, width=width, height=height, color_system=None)
+        report.live = SimpleNamespace(console=console)
+        console.print(report.dashboard())
+        assert "48%" in stream.getvalue()
+        assert len(stream.getvalue().splitlines()) < height

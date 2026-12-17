@@ -51,8 +51,8 @@ def allocation(
     budget = max(memory, 768) if capacity.mobile else memory
     if count == 1:
         reasons = []
-        if capacity.excluded_trip and capacity.peak_millicelsius is None:
-            reasons.append("no remaining thermal readings")
+        if capacity.mobile and capacity.peak_millicelsius is None:
+            reasons.append("no usable mobile thermal readings")
         if capacity.hot:
             reasons.append("thermal limit reached")
         if capacity.pressure:
@@ -60,13 +60,20 @@ def allocation(
         if capacity.restricted:
             reasons.append("nested worker or restricted platform")
         if capacity.available_mib is None or capacity.available_mib < 512 + 2 * budget:
-            reasons.append("insufficient available memory")
+            reasons.append(
+                f"insufficient available memory (need {512 + 2 * budget} MiB)"
+            )
         return [], "serial: " + (
             ", ".join(reasons) or "CPU, affinity, load or quota limit"
         ) + f" ({capacity})"
+    detail = ""
+    if capacity.mobile:
+        detail = (
+            f"mobile cap 2, {capacity.available_mib} MiB available, 512 MiB reserved, "
+        )
     return [
         "-n",
         str(count),
         "--dist",
         strategy,
-    ], f"{count} workers, {budget} MiB each, {strategy}, {capacity}"
+    ], f"{count} workers, {budget} MiB each, {strategy}, {detail}{capacity}"

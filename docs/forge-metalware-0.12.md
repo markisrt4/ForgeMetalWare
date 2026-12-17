@@ -89,6 +89,14 @@ Track MAR-95 dispatch, MAR-126 GUI, MAR-100 native, MAR-109 dependency policy an
 
 ### Fixed Android hardware trip readings
 
+With `FORGE_FIXED_THERMAL_READING` unset, Forge recognizes one mobile device pattern.
+The only positive CPU hardware trip readings must be `cpu-hw-trip-0` and `cpu-hw-trip-1`,
+both exactly 105000 m°C. Each cluster must also have a separate `cpu-0-N-N` or `cpu-1-N-N`
+reading from 10°C up to but excluding 85°C. This is a heuristic based on a single snapshot.
+Other positive readings still count. Missing positive readings on mobile force serial execution.
+Use `FORGE_FIXED_THERMAL_READING=off` to count all positive readings.
+An explicit list replaces automatic detection. The plan labels each exclusion as auto or manual.
+
 If a device consistently reports a known fixed trip threshold, preview a local exception with
 `FORGE_FIXED_THERMAL_READING=cpu-hw-trip-0:105000 forge-ci test --cache preview --workers 2 --explain-plan`.
 For multiple confirmed fixed channels, separate exact matches with commas, for example
@@ -98,4 +106,11 @@ temperature in millidegrees Celsius. Wildcards are unsupported.
 The preview reports excluded_trip and the hottest remaining zone. A changed reading on the same channel
 is considered again. Other sensor types remain active even at the same temperature. If exclusion leaves
 no readings the scheduler stays serial. This affects Forge worker allocation only. It makes no changes to
-Android thermal controls. Omit the variable to restore the default behavior.
+Android thermal controls. Unset the variable to restore automatic recognition.
+
+### Live progress on Termux
+
+The interactive dashboard uses the alternate screen on Android and Termux. Rich redraws four
+times per second, with immediate updates for stage changes and cancellation. Short or narrow
+terminals show a compact summary. Use `--plain` for streaming output in scrollback.
+Display changes do not alter the diagnostic log or the selected pytest command.
