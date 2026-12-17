@@ -15,6 +15,7 @@ Use a dedicated quality environment with the repository tool pins. Install the o
 | `forge-ci validate --skip-tests` | Local development only |
 | `forge-ci test --changed-tests` | Changed test modules against HEAD, including untracked files. Shared changes, source changes and deletions fall back to complete discovery |
 | `forge-ci test --serial --force` | Fresh foreground test run without Forge worker allocation |
+| `forge-ci test --cache preview` | Show the current pytest key, component digests and evidence availability without running validation or recording a pass |
 | `forge-ci validate --cache inspect` | List local evidence filenames |
 | `forge-ci validate --cache clear` | Remove only this checkout's v2 stage records |
 | `forge-ci doctor --check-ssh --remote origin` | Explicit noninteractive Git read probe for resolved SSH destinations |
@@ -42,7 +43,7 @@ Under [quality], formatting accepts required (compatibility default), advisory a
 
 ## Trust boundaries
 
-Stage reuse covers local pytest and mypy only. Git-visible file contents, modes, platform, installed distributions, execution environment except volatile SSH session fields, Forge implementation, command and timeout participate. Writes require matching before and after inputs. Retention is seven days and at most 128 records per checkout. Symlinks and submodules disable reuse. Ignored runtime data, remote services and mutable external dependencies are outside this snapshot. Use --no-cache-results or --force where those inputs matter. Hosted, publication and complete profiles bypass local evidence. A local PASS is never sufficient to publish.
+Stage reuse covers local pytest and mypy only. Git-visible file contents, modes, platform, installed distributions, execution environment except selected volatile SSH and prompt bookkeeping fields, Forge implementation, command and timeout participate. Writes require matching before and after inputs. Retention is seven days and at most 128 records per checkout. Symlinks and submodules disable reuse. Ignored runtime data, remote services and mutable external dependencies are outside this snapshot. Use --no-cache-results or --force where those inputs matter. Hosted, publication and complete profiles bypass local evidence. A local PASS is never sufficient to publish.
 
 Passive SSH diagnosis checks the client, socket, identity count, default files and Keychain availability without evaluating SSH configuration. Active probes use standard OpenSSH configuration, strict host checks, no prompts, no host key updates and a bounded Git read. Custom Git SSH commands are indeterminate. Readability does not establish write permission. Provision explicitly via scripts/provision_host.sh --ssh or --keychain. No keys, shell initialization or agents are installed by validation.
 

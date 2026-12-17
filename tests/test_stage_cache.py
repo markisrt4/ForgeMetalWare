@@ -66,3 +66,28 @@ def test_cached_stage_is_reported_as_successful():
     assert "CACHED PASS  pytest" in summary
     assert "Cached passes: 1" in summary
     assert "Overall result: PASSED" in summary
+
+
+def test_prompt_churn_and_miss_diagnostics(tmp_path, monkeypatch):
+    """Shell timing is incidental, while unknown application inputs matter."""
+    monkeypatch.setattr(stage_cache, "snapshot", lambda root: "source")
+    monkeypatch.setattr(stage_cache, "fingerprint", lambda root: "dependencies")
+    environment = {
+        "XDG_CACHE_HOME": str(tmp_path),
+        "STARSHIP_DURATION": "100",
+        "APP_MODE": "sensitive-example",
+    }
+    cache = stage_cache.StageCache(tmp_path, environment)
+    command = ["python", "-m", "pytest"]
+    key = cache.key(command, 0)
+    assert key and cache.record("pytest", key)
+    environment.update(STARSHIP_DURATION="200", SHLVL="4", SSH_AGENT_PID="10")
+    assert cache.key(command, 0) == key
+    assert cache.lookup("pytest", key)
+    environment["APP_MODE"] = "new-value"
+    assert cache.key(command, 0) != key
+    assert cache.explain("pytest") == "changed: environment"
+    assert not cache.record("pytest", key)
+    record = next(cache.directory.glob("pytest-*.json")).read_text()
+    assert "sensitive-example" not in record
+    assert "APP_MODE" not in record

@@ -144,7 +144,7 @@ def _main(
     parser.add_argument("--changed-tests", action="store_true")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--force", action="store_true")
-    parser.add_argument("--cache", choices=["inspect", "clear"])
+    parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
     workers = parser.add_mutually_exclusive_group()
     workers.add_argument("--workers")
     workers.add_argument("--serial", dest="workers", action="store_const", const="1")
@@ -280,7 +280,20 @@ def _main(
             parser.error("Skipping tests requires local development validation")
         args.skip_tests = True
         print("SKIP unit tests: development only, not certification")
-    if args.cache:
+    if args.cache == "preview":
+        if (
+            args.action != "test"
+            or hosted
+            or args.push
+            or args.sync
+            or args.force
+            or args.no_cache_results
+            or forwarded
+            or args.changed_tests
+            or args.live_tests
+        ):
+            parser.error("Cache preview requires a cacheable local test command")
+    elif args.cache:
         if args.push or hosted or complete or args.action != "validate":
             parser.error("Cache management requires local validate")
         cache_store = StageCache(args.repo.resolve(), dict(os.environ))
@@ -443,6 +456,8 @@ def _main(
             parser.error("Display configuration requires mode standard or advanced")
         if "mode" in display:
             os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
+        if args.cache == "preview" and config.get("language") != "python":
+            parser.error("Cache preview requires a Python repository")
         if args.changed_tests and config.get("language") != "python":
             parser.error("--changed-tests requires a Python repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
@@ -1366,6 +1381,30 @@ def _main(
         or publication is not None
     ):
         cache = StageCache(root, environment)
+    if args.cache == "preview":
+        if cache is None or gui is not None:
+            parser.error("Stage cache unavailable for this configuration")
+        for candidate in plan:
+            if candidate[:3] == [sys.executable, "-m", "pytest"]:
+                preview_key = cache.key(candidate, testing.get("timeout", 0))
+                if preview_key is None:
+                    parser.error("Cannot fingerprint working tree")
+                preview_state = (
+                    "hit"
+                    if cache.lookup("pytest", preview_key)
+                    else cache.explain("pytest")
+                )
+                print(
+                    f"pytest preview {preview_key[:12]}: {preview_state} (no tests run)"
+                )
+                print(
+                    " ".join(
+                        f"{category}={value[:12]}"
+                        for category, value in cache.parts.items()
+                    )
+                )
+                return 0
+        parser.error("No pytest stage to preview")
     status = 0
     results: list[tuple[str, str, float, int | None]] = []
     if args.skip_tests:
@@ -1479,7 +1518,9 @@ def _main(
                 if cache_key is not None:
                     completed_at = cache.lookup(cache_stage, cache_key)
                     if args.explain_plan and completed_at is None:
-                        print(f"{cache_stage}: no valid evidence for {cache_key[:12]}")
+                        print(
+                            f"{cache_stage}: no valid evidence for {cache_key[:12]} ({cache.explain(cache_stage)})"
+                        )
                     if completed_at is not None:
                         message = f"CACHED PASS {name} (completed {completed_at})"
                         renderer.output((message + "\n").encode())
@@ -1612,9 +1653,21 @@ def _main(
                         outcome == "PASS"
                         and cache is not None
                         and cache_key is not None
-                        and cache.key(cache_command, deadline) == cache_key
                     ):
-                        cache.record(cache_stage, cache_key)
+                        before_parts = cache.parts
+                        if cache.key(cache_command, deadline) != cache_key:
+                            changed_parts = ", ".join(
+                                k
+                                for k, v in before_parts.items()
+                                if cache.parts.get(k) != v
+                            )
+                            cache_note = f"not saved, inputs changed or unavailable: {changed_parts}"
+                        elif cache.record(cache_stage, cache_key):
+                            cache_note = f"saved success for {cache_key[:12]}"
+                        else:
+                            cache_note = "not saved, cache write failed"
+                        if args.explain_plan:
+                            print(f"{cache_stage}: {cache_note}", flush=True)
                     if outcome == "PASS" and cache_stage == "pytest" and observation:
                         history(root, *observation, elapsed=elapsed)
                     failed = outcome == "FAIL"

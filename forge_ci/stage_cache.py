@@ -13,6 +13,39 @@ from forge_ci.environment_health import fingerprint
 from forge_ci_engine.inputs import snapshot
 
 
+# Shell bookkeeping changes between prompts. Preserve unknown variables,
+# including application settings, tool options, paths and locale.
+SESSION_FIELDS = frozenset(
+    {
+        "SSH_AUTH_SOCK",
+        "SSH_AGENT_PID",
+        "SSH_CLIENT",
+        "SSH_CONNECTION",
+        "SSH_TTY",
+        "_",
+        "SHLVL",
+        "OLDPWD",
+        "HISTCMD",
+        "PS1",
+        "PS2",
+        "PROMPT_COMMAND",
+        "STARSHIP_DURATION",
+        "STARSHIP_SESSION_KEY",
+        "STARSHIP_PIPE_STATUS",
+        "STARSHIP_CMD_STATUS",
+        "STARSHIP_START_TIME",
+        "STARSHIP_SHELL",
+        "TERM_SESSION_ID",
+        "WINDOWID",
+    }
+)
+
+
+def digest(value: object) -> str:
+    """Hash canonical JSON without persisting input values."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
 class StageCache:
     def __init__(self, root: Path, environment: dict[str, str]) -> None:
         self.root = root.resolve()
@@ -20,8 +53,12 @@ class StageCache:
         checkout = hashlib.sha256(os.fsencode(self.root)).hexdigest()
         self.directory = cache_home / "forge-ci" / "results-v2" / checkout
         self.environment = environment
+        self.parts: dict[str, str] = {}
+        self.current_key: str | None = None
 
     def key(self, command: list[str], deadline: int) -> str | None:
+        self.parts = {}
+        self.current_key = None
         try:
             revision = snapshot(self.root)
             engine = hashlib.sha256()
@@ -32,30 +69,54 @@ class StageCache:
                     engine.update(
                         path.name.encode() + hashlib.sha256(path.read_bytes()).digest()
                     )
-            inputs = (
-                revision,
-                fingerprint(self.root),
-                platform.platform(),
-                platform.machine(),
-                engine.hexdigest(),
-                sorted(
-                    (k, v)
-                    for k, v in self.environment.items()
-                    if k
-                    not in {
-                        "SSH_AUTH_SOCK",
-                        "SSH_AGENT_PID",
-                        "SSH_CLIENT",
-                        "SSH_CONNECTION",
-                        "SSH_TTY",
+            self.parts = {
+                "files": revision,
+                "dependencies/config": fingerprint(self.root),
+                "platform": digest([platform.platform(), platform.machine()]),
+                "engine": engine.hexdigest(),
+                "environment": digest(
+                    {
+                        k: v
+                        for k, v in self.environment.items()
+                        if k not in SESSION_FIELDS
                     }
                 ),
-                command,
-                deadline,
-            )
-            return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+                "command/timeout": digest([command, deadline]),
+            }
+            self.current_key = digest(self.parts)
+            return self.current_key
         except (OSError, ValueError, subprocess.CalledProcessError):
             return None
+
+    def explain(self, stage: str) -> str:
+        """Compare categories against the most recent local success."""
+        if not self.current_key:
+            return "snapshot unavailable"
+        try:
+            previous = max(
+                self.directory.glob(f"{stage}-*.json"),
+                key=lambda p: p.stat().st_mtime_ns,
+                default=None,
+            )
+            if previous is None:
+                return "no stored success"
+            record = json.loads(previous.read_text())
+            if not isinstance(record, dict) or not isinstance(
+                record.get("parts"), dict
+            ):
+                return "prior record lacks input details"
+            changes = [
+                name
+                for name, value in self.parts.items()
+                if record["parts"].get(name) != value
+            ]
+            return (
+                "changed: " + ", ".join(changes)
+                if changes
+                else "record expired or invalid"
+            )
+        except (OSError, ValueError):
+            return "prior evidence unreadable"
 
     def lookup(self, stage: str, key: str) -> str | None:
         try:
@@ -73,7 +134,9 @@ class StageCache:
             pass
         return None
 
-    def record(self, stage: str, key: str) -> None:
+    def record(self, stage: str, key: str) -> bool:
+        if self.current_key != key:
+            return False
         temporary = None
         try:
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -82,10 +145,22 @@ class StageCache:
             ) as stream:
                 temporary = Path(stream.name)
                 json.dump(
-                    {"key": key, "completed_at": datetime.now(UTC).isoformat()},
+                    {
+                        "key": key,
+                        "parts": self.parts,
+                        "completed_at": datetime.now(UTC).isoformat(),
+                    },
                     stream,
                 )
             temporary.replace(self.directory / f"{stage}-{key}.json")
+        except OSError:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return False
+        try:
             for old in sorted(
                 self.directory.glob("*.json"),
                 key=lambda p: p.stat().st_mtime,
@@ -93,8 +168,5 @@ class StageCache:
             )[128:]:
                 old.unlink(missing_ok=True)
         except OSError:
-            if temporary is not None:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            pass
+        return True
