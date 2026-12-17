@@ -164,9 +164,12 @@ class LiveReport:
             if total and completed == total
             else "cyan"
         )
+        narrow = self.live is not None and self.live.console.width < 64
+        duration = time.monotonic() - self.started
         heading = rich_text(
-            f"{self.title} | {time.monotonic() - self.started:.1f}s | "
-            f"{completed}/{total} stages ({percent}%)",
+            f"{completed}/{total}  {percent}%  {duration:.1f}s"
+            if narrow
+            else f"{self.title} | {duration:.1f}s | {completed}/{total} stages ({percent}%)",
             style="bold cyan",
             no_wrap=True,
             overflow="ellipsis",
@@ -216,9 +219,10 @@ class LiveReport:
             "CANCELLED",
             "WAIT",
         ):
-            if compact and key in {"CACHED PASS", "CANCELLED", "WAIT"}:
+            if compact and (not counts[key] or key == "WAIT"):
                 continue
-            stats.append(f"{counts[key]} {key}  ", style=styles[key])
+            label = "CACHED" if compact and key == "CACHED PASS" else key
+            stats.append(f"{counts[key]} {label}  ", style=styles[key])
         activity = rich_text(
             "\n".join(self.recent_lines()[-(activity_height - 2) :])
             or "Waiting for output...",
@@ -233,7 +237,9 @@ class LiveReport:
         if self.pytest_active and self.pytest_percent is not None:
             pytest_progress = [
                 rich_text(
-                    f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
+                    f"pytest {self.pytest_percent}%"
+                    if narrow
+                    else f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
                     style="bold cyan",
                 ),
                 bar(

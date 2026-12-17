@@ -512,3 +512,33 @@ def test_quality_lint_severity() -> None:
     assert "Warnings: 1" in summary
     assert "PASSED WITH WARNINGS" in summary
     assert "Exit code: 0" in summary
+
+
+def test_quick_omits_package_by_default(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Use a sentinel build module to distinguish scheduling from a real build."""
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / "forge-ci.toml").write_text(
+        'schema_version=1\nlanguage="python"\n[quality]\nstages=["check","build"]\n'
+    )
+    (tmp_path / "build.py").write_text(
+        'from pathlib import Path\n\nPath("built").touch()\n'
+    )
+    command = [
+        "forge-ci",
+        "--repo",
+        str(tmp_path),
+        "validate",
+        "--profile",
+        "quick",
+        "--plain",
+    ]
+    result = subprocess.run(command, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout
+    assert b"SKIP  Package build" in result.stdout
+    assert not (tmp_path / "built").exists()
+    subprocess.run([*command, "--with-build"], check=True)
+    assert (tmp_path / "built").is_file()

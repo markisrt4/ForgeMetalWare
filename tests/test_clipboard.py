@@ -234,3 +234,16 @@ def test_quality_report_excludes_successful_stages(tmp_path: Path) -> None:
     assert successful not in report
     assert b"Overall result: FAILED" in report
     assert b"Diagnostic log: quality.log" in report
+
+
+def test_full_report_preserves_diagnostics_once(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from forge_ci.clipboard import quality_report
+
+    monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "full")
+    summary = "Overall result: FAILED"
+    log = BytesIO(b"failed assertion\n" + summary.encode() + b"\n")
+    report = quality_report(tmp_path, log, [], summary, None)
+    assert report.count(summary.encode()) == 1
+    assert b"failed assertion" in report

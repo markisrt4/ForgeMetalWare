@@ -8,7 +8,8 @@ Use a dedicated quality environment with the repository tool pins. Install the o
 
 | Command | Scope |
 |---|---|
-| `forge-ci validate --profile quick` | Local configured validation with tests skipped |
+| `forge-ci validate --profile quick` | Local validation skips tests and Python packaging |
+| `forge-ci validate --profile quick --with-build` | Include the configured Python build while skipping tests |
 | `forge-ci validate --profile smart --explain-plan` | Default local validation with eligible stage reuse |
 | `forge-ci validate --profile full` | Fresh configured validation requiring a test stage |
 | `forge-ci validate --profile release` | Fresh validation requiring the strict Python policy. Does not authorize publication |
@@ -40,6 +41,20 @@ Use load, loadscope, loadfile or worksteal. Keep shared services, ports, devices
 Workers share a capacity calculation with CMake and CTest. The memory estimate reserves 512 MiB for the controller. Timing observations are separate from validation evidence. Automatic allocation can select fewer workers after at least two observations per compared allocation when median duration improves by over five percent. Samples expire after 14 days. Counts are bounded by current capacity. History is local and may reflect a different revision.
 
 Under [quality], formatting accepts required (compatibility default), advisory and disabled. Explicit format remains available. max_complexity enables the Ruff C901 gate for module roots. Non-strict consumers may use module_review = true for advisory size reporting. Strict policy and hosted source limits retain enforcement. Source selection does not claim full dependency coverage.
+
+## Termux and mobile operation
+
+The Forge repository now opts into loadfile with at most two workers. Other repositories still declare compatibility themselves. The mobile budget reserves 512 MiB and at least 768 MiB per worker. A two-worker run therefore requires at least 2048 MiB available. Affinity, load, CPU quota, memory pressure, nested execution and historical timings can further constrain allocation. A peak thermal reading of 85000 millidegrees Celsius or higher keeps execution serial. Missing telemetry is distinct from a confirmed cool device. Thermal zones can report non-CPU sensors. The budget is evaluated at launch.
+
+Use `forge-ci test --cache preview --workers 2 --explain-plan` to inspect the decision without running tests. A worker request cannot override a safety limit. Use `--serial` for a serial baseline. The Quick profile keeps native compilation where analysis requires it. Smart, Full and Release retain their configured builds. The independent `--skip-tests` option retains packaging.
+
+A successful interactive Git fetch may still require a passphrase. Doctor inspects up to 128 bytes of regular default identity files to recognize encryption headers. It skips symlinks and reports only counts. An empty agent and an encrypted key can explain a noninteractive rejection. Load the intended identity interactively with ssh-add if appropriate. Doctor never loads keys or changes SSH settings. Header detection does not establish which identity a host selects.
+
+## Metrics coverage
+
+Classification version 3 includes extensionless scripts, container recipes, more source languages and explicit asset, deployment and documentation categories. Recreate a baseline before comparing with version 3. Prior reports remain historical evidence. Use `forge-ci metrics --ecosystem --explain` for unresolved paths or `--json` for reason, unclassified, unknown_extensions and omission_reasons per repository. An empty source count, unsupported lexer, non-UTF-8 source, omitted file or unknown type keeps the affected record partial.
+
+When a registered checkout lives elsewhere, use `forge-ci metrics --ecosystem --checkout OpenRoadCode=../my-checkout`. The mapping identifies an existing local working tree. Confirm its identity before using the totals. No repository is cloned or switched. Paths in metrics reports may include local untracked filenames. Review the report before sharing.
 
 ## Trust boundaries
 

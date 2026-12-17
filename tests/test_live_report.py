@@ -95,3 +95,16 @@ def test_display_key_toggle(monkeypatch) -> None:
     assert report.events[0].name == "Pytest"
     report.poll_keys()
     assert not report.advanced
+
+
+def test_mobile_header_keeps_progress_visible():
+    from types import SimpleNamespace
+
+    stream = StringIO()
+    console = Console(file=stream, width=40, color_system=None)
+    report = LiveReport(plain=True, stages=["pytest", "mypy"], title="project" * 12)
+    report.stage(StageEvent("pytest", "CACHED PASS"))
+    report.live = SimpleNamespace(console=console)
+    console.print(report.dashboard())
+    assert "1/2  50%" in stream.getvalue()
+    assert "1 CACHED" in stream.getvalue()

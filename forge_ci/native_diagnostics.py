@@ -176,7 +176,8 @@ def validate_native(
             _active_log.reset(token)
         record(root, "native", results, status, log, labeled, repr(sys.argv[1:]))
         summary = validation_summary(results, status)
-        print(summary, flush=True)
+        if not (was_live and status):
+            print(summary, flush=True)
         log.write((summary + "\n").encode())
         log.flush()
         if status:
@@ -196,10 +197,11 @@ def validate_native(
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             submit(report, copy)
-        print(f"Diagnostic log: {log.name}", flush=True)
-        print("Copy latest retained report: forge-clipboard --last", flush=True)
+        if not (was_live and status):
+            print(f"Diagnostic log: {log.name}", flush=True)
+        print("forge-clipboard --last", flush=True)
         print(
-            f"Copy complete log: forge-clipboard --full < {shlex.quote(log.name)}",
+            f"forge-clipboard --full < {shlex.quote(log.name)}",
             flush=True,
         )
     return status

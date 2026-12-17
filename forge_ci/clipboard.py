@@ -196,7 +196,9 @@ def quality_report(
         return sanitize_report(header)
     if mode == "full":
         log.seek(0)
-        return sanitize_report(header + log.read())
+        return sanitize_report(
+            header + log.read().removesuffix((summary + "\n").encode())
+        )
     sections = []
     for start, end in ranges:
         log.seek(start)

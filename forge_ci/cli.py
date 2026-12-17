@@ -142,6 +142,11 @@ def _main(
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--changed-tests", action="store_true")
+    parser.add_argument(
+        "--with-build",
+        action="store_true",
+        help="Include the configured Python package build in Quick validation",
+    )
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
@@ -260,6 +265,14 @@ def _main(
                 "Hosted quality publication requires the explicit correction path"
             )
         args.action = "validate" if args.check or hosted else "fix"
+    if (
+        args.profile == "quick"
+        and args.action == "fix"
+        and "quality" not in arguments[:separator]
+    ):
+        parser.error("Quick requires validate or quality")
+    if args.with_build and (args.profile != "quick" or args.static_only):
+        parser.error("--with-build requires Quick validation without --static-only")
     complete = args.profile in {"full", "release"}
     if args.profile != "smart" and args.action not in {"validate", "fix"}:
         parser.error("Profiles require validate or quality")
@@ -1009,9 +1022,13 @@ def _main(
             parser.error(str(exc))
         print(f"Quality interpreter: {interpreter}")
         return 0
+    skip_package = args.profile == "quick" and not args.with_build and "build" in stages
+    if args.with_build and "build" not in stages:
+        parser.error("No configured Python build stage")
     verify_command = [sys.executable, "-I", "-m", "forge_ci.verify_tools"]
     if args.action == "build" or (
         args.action in {"validate", "fix", "setup", "setup-tools", "doctor"}
+        and not skip_package
         and (not application or "build" in stages)
     ):
         verify_command.append("--require-build")
@@ -1109,6 +1126,8 @@ def _main(
         if complete and "test" not in stages:
             parser.error("Complete validation requires a test stage")
         for stage in ordered_stages:
+            if skip_package and stage == "build":
+                continue
             if args.skip_tests and stage == "test":
                 continue
             if args.static_only and stage in {"test", "build"}:
@@ -1407,6 +1426,8 @@ def _main(
         parser.error("No pytest stage to preview")
     status = 0
     results: list[tuple[str, str, float, int | None]] = []
+    if skip_package:
+        results.append(("Package build", "SKIP", 0.0, None))
     if args.skip_tests:
         results.append(("pytest", "SKIP", 0.0, None))
     blocked = False
@@ -1442,7 +1463,6 @@ def _main(
             )
             log_path = named_log.name
             log = named_log.file
-            print(f"Diagnostic log: {named_log.name}", flush=True)
         else:
             log = stack.enter_context(tempfile.TemporaryFile())
         renderer = LiveReport(
@@ -1715,10 +1735,14 @@ def _main(
                 diagnostic_ranges.append((stage_start, log.tell()))
         record(root, "python", results, status, log, labeled, repr(arguments))
         summary_text = validation_summary(results, status)
-        print(summary_text, flush=True)
+        detailed = bool(
+            status or any(row[1] == "WARN" for row in results) or args.advanced
+        )
+        if not (was_live and detailed):
+            print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
-        if status or any(row[1] == "WARN" for row in results) or args.advanced:
+        if detailed:
             summary = quality_report(
                 root, log, diagnostic_ranges, summary_text, log_path
             )
@@ -1740,10 +1764,10 @@ def _main(
             if clipboard:
                 submit(summary, copy)
         if log_path is not None:
-            print(f"Diagnostic log: {log_path}", flush=True)
+            if not (was_live and detailed):
+                print(f"Diagnostic log: {log_path}", flush=True)
             print(
-                f"\nCopy latest retained report: forge-clipboard --last\n"
-                f"Copy complete log: forge-clipboard --full < {shlex.quote(log_path)}",
+                f"\nforge-clipboard --last\nforge-clipboard --full < {shlex.quote(log_path)}",
                 flush=True,
             )
     return status
