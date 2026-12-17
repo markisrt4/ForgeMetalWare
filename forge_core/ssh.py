@@ -1,8 +1,11 @@
 """Read-only, redacted SSH diagnostics for Git transports."""
 
+import base64
+import binascii
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -15,6 +18,57 @@ def is_ssh(url: str) -> bool:
     return bool(
         re.match(r"^(?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+):(?!:).+", url)
     ) and not bool(re.match(r"^[A-Za-z]:[\\/]", url))
+
+
+def encrypted_header(header: bytes) -> bool:
+    """Recognize encrypted PEM markers or the OpenSSH container cipher field."""
+    lines = header.splitlines()
+    if not lines:
+        return False
+    kind = lines[0].removeprefix(b"-----BEGIN ").removesuffix(b"-----")
+    if kind == b"ENCRYPTED PRIVATE KEY" or b"Proc-Type: 4,ENCRYPTED" in lines:
+        return True
+    if kind != b"OPENSSH PRIVATE KEY":
+        return False
+    try:
+        prefix = base64.b64decode(b"".join(lines[1:])[:64], validate=True)
+    except binascii.Error:
+        return False
+    magic = b"openssh-key-v1\x00"
+    if not prefix.startswith(magic):
+        return False
+    length = int.from_bytes(prefix[len(magic) : len(magic) + 4], "big")
+    cipher = prefix[len(magic) + 4 :][:length]
+    return 0 < length == len(cipher) and cipher != b"none"
+
+
+def default_keys(folder: Path) -> tuple[int, int]:
+    """Inspect only bounded headers of regular default files, without following links."""
+    found = encrypted = 0
+    for name in ("id_rsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk"):
+        path = folder / name
+        try:
+            if not stat.S_ISREG(path.lstat().st_mode):
+                continue
+            found += 1
+            descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                if stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    encrypted += int(encrypted_header(os.read(descriptor, 128)))
+            finally:
+                os.close(descriptor)
+        except OSError:
+            continue
+    return found, encrypted
+
+
+def agent_hint(agent: str, encrypted: int) -> str:
+    """Explain batch authentication without assuming an agent is required."""
+    if agent == "empty":
+        return " Agent has no identities. If the intended key needs a passphrase, load it interactively with ssh-add and retry."
+    if agent in {"unset", "stale", "unreachable"} and encrypted:
+        return " Encrypted default key detected. Batch mode cannot prompt. Connect a trusted agent and load the intended key with ssh-add."
+    return ""
 
 
 def local_status() -> str:
@@ -39,14 +93,12 @@ def local_status() -> str:
         except (OSError, subprocess.TimeoutExpired):
             agent = "indeterminate"
     folder = Path.home() / ".ssh"
-    identities = sum(
-        (folder / name).is_file()
-        for name in ("id_rsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk")
-    )
+    identities, encrypted = default_keys(folder)
     return (
-        f"SSH client={bool(shutil.which('ssh'))}, agent={agent}, default identity files={identities}, "
+        f"SSH client={bool(shutil.which('ssh'))}, agent={agent}, default identity files={identities}, encrypted headers={encrypted}, "
         f"config={(folder / 'config').is_file()}, keychain={bool(shutil.which('keychain'))}, "
         f"possible forwarding={bool(sock and os.getenv('SSH_CONNECTION'))}. Authentication unverified."
+        + agent_hint(agent, encrypted)
     )
 
 
@@ -116,7 +168,10 @@ def preflight(root: Path, remote: str) -> int:
         for url in sorted(destinations):
             result = git("ls-remote", "--", url, "HEAD")
             if result.returncode:
-                raise ValueError("SSH read check failed: " + classify(result.stderr))
+                reason = classify(result.stderr)
+                if reason == "authentication rejected":
+                    reason += ". Batch mode cannot prompt for passphrases. Check the selected account, repository access and loaded identity."
+                raise ValueError("SSH read check failed: " + reason)
         return len(destinations)
     except subprocess.TimeoutExpired:
         raise ValueError("SSH readiness timeout") from None

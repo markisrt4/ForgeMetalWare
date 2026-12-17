@@ -58,3 +58,22 @@ def test_push_destination(monkeypatch, tmp_path):
     monkeypatch.delenv("GIT_SSH", raising=False)
     assert preflight(tmp_path, "origin") == 1
     assert calls[-1][1] == "ls-remote"
+
+
+def test_encrypted_header_guidance(tmp_path):
+    import base64
+
+    from forge_core.ssh import agent_hint, default_keys, encrypted_header
+
+    def header(cipher):
+        prefix = b"openssh-key-v1\x00" + len(cipher).to_bytes(4, "big") + cipher
+        return b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----\n" + base64.b64encode(prefix)
+
+    assert encrypted_header(header(b"aes256-ctr"))
+    assert not encrypted_header(header(b"none"))
+    assert not encrypted_header(b"malformed")
+    assert "ssh-add" in agent_hint("empty", 1)
+    assert not agent_hint("1 identities", 1)
+    (tmp_path / "id_ed25519").write_bytes(header(b"aes256-ctr"))
+    (tmp_path / "id_rsa").symlink_to(tmp_path / "id_ed25519")
+    assert default_keys(tmp_path) == (1, 1)
