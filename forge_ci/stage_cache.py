@@ -12,7 +12,6 @@ from pathlib import Path
 from forge_ci.environment_health import fingerprint
 from forge_ci_engine.inputs import snapshot
 
-
 # Shell bookkeeping changes between prompts. Preserve unknown variables,
 # including application settings, tool options, paths and locale.
 SESSION_FIELDS = frozenset(
