@@ -30,8 +30,17 @@ def allocation(
         if not requested.isdecimal() or int(requested) < 1:
             raise ValueError("workers must be auto or a positive integer")
         maximum = min(maximum, int(requested))
-    if isolated or exclusive or not compatible or maximum == 1:
-        return [], "serial: isolation, compatibility or worker limit"
+    if maximum == 1:
+        return [], "serial: requested or configured worker limit is one"
+    if isolated:
+        return (
+            [],
+            "serial: GUI, live reporting or forwarded pytest options require isolation",
+        )
+    if exclusive:
+        return [], "serial: exclusive resources configured"
+    if not compatible:
+        return [], "serial: repository has not declared [testing] parallel = true"
     if (
         os.getenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD")
         or importlib.util.find_spec("xdist") is None

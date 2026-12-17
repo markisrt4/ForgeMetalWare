@@ -16,9 +16,40 @@ from typing import Any
 
 from forge_design import VERSION
 
-SOURCE = set(
-    ".py .pyi .sh .bash .c .cc .cpp .h .hpp .js .jsx .ts .tsx .java .kt .rs .go .css .html .swift .cmake .sql .lua .rb .php .kts .cxx .hh .m .mm .cs .qml".split()
-)
+SOURCE = {
+    ".py",
+    ".pyi",
+    ".sh",
+    ".bash",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".h",
+    ".hpp",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".java",
+    ".kt",
+    ".rs",
+    ".go",
+    ".css",
+    ".html",
+    ".swift",
+    ".cmake",
+    ".sql",
+    ".lua",
+    ".rb",
+    ".php",
+    ".kts",
+    ".cxx",
+    ".hh",
+    ".m",
+    ".mm",
+    ".cs",
+    ".qml",
+}
 FIRST = {"production", "tests", "infrastructure", "examples"}
 
 

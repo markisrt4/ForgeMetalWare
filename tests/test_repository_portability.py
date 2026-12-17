@@ -43,7 +43,11 @@ def test_engine_package_contains_only_engine_resources():
         "check_docstrings.py",
         "check_markdown_links.py",
         "check_mermaid_legends.py",
+        "history.py",
+        "inputs.py",
         "install_quality_doxygen.sh",
+        "parallel.py",
+        "selection.py",
     }
 
 

@@ -28,6 +28,7 @@ def local_status() -> str:
             else:
                 result = subprocess.run(
                     ["ssh-add", "-l"],
+                    check=False,
                     capture_output=True,
                     timeout=3,
                     stdin=subprocess.DEVNULL,
@@ -79,6 +80,7 @@ def preflight(root: Path, remote: str) -> int:
             ["git", *args],
             cwd=root,
             stdin=subprocess.DEVNULL,
+            check=False,
             capture_output=True,
             timeout=remaining,
             env={
@@ -91,7 +93,7 @@ def preflight(root: Path, remote: str) -> int:
         )
 
     try:
-        destinations = set()
+        destinations: set[str] = set()
         for flags in ([], ["--push"]):
             result = git("remote", "get-url", "--all", *flags, "--", remote)
             if result.returncode:
