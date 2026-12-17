@@ -73,6 +73,8 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     sensor = tmp_path / "class/thermal/thermal_zone0/temp"
     sensor.parent.mkdir(parents=True)
     sensor.write_text("85000")
+    sensor.with_name("type").write_text("example-sensor")
+    assert detect(tmp_path, tmp_path).peak_zone == "thermal_zone0 (example-sensor)"
     assert detect(tmp_path, tmp_path).hot
     assert replace(mobile, hot=True).workers() == 1
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")

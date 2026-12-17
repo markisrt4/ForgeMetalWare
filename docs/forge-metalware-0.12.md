@@ -44,7 +44,7 @@ Under [quality], formatting accepts required (compatibility default), advisory a
 
 ## Termux and mobile operation
 
-The Forge repository now opts into loadfile with at most two workers. Other repositories still declare compatibility themselves. The mobile budget reserves 512 MiB and at least 768 MiB per worker. A two-worker run therefore requires at least 2048 MiB available. Affinity, load, CPU quota, memory pressure, nested execution and historical timings can further constrain allocation. A peak thermal reading of 85000 millidegrees Celsius or higher keeps execution serial. Missing telemetry is distinct from a confirmed cool device. Thermal zones can report non-CPU sensors. The budget is evaluated at launch.
+The Forge repository now opts into loadfile with at most two workers. Other repositories still declare compatibility themselves. The mobile budget reserves 512 MiB and at least 768 MiB per worker. A two-worker run therefore requires at least 2048 MiB available. Affinity, load, CPU quota, memory pressure, nested execution and historical timings can further constrain allocation. A peak thermal reading of 85000 millidegrees Celsius or higher keeps execution serial. Missing telemetry is distinct from a confirmed cool device. The peak_zone field reports the thermal zone and sensor type. Thermal zones can report non-CPU sensors. The budget is evaluated at launch.
 
 Use `forge-ci test --cache preview --workers 2 --explain-plan` to inspect the decision without running tests. A worker request cannot override a safety limit. Use `--serial` for a serial baseline. The Quick profile keeps native compilation where analysis requires it. Smart, Full and Release retain their configured builds. The independent `--skip-tests` option retains packaging.
 
@@ -52,7 +52,9 @@ A successful interactive Git fetch may still require a passphrase. Doctor inspec
 
 ## Metrics coverage
 
-Classification version 3 includes extensionless scripts, container recipes, more source languages and explicit asset, deployment and documentation categories. Recreate a baseline before comparing with version 3. Prior reports remain historical evidence. Use `forge-ci metrics --ecosystem --explain` for unresolved paths or `--json` for reason, unclassified, unknown_extensions and omission_reasons per repository. An empty source count, unsupported lexer, non-UTF-8 source, omitted file or unknown type keeps the affected record partial.
+Classification version 4 includes extensionless scripts, container recipes, more source languages and explicit asset, deployment and documentation categories. Recreate a baseline before comparing with version 4. Prior reports remain historical evidence. Use `forge-ci metrics --ecosystem --explain` for unresolved paths or `--json` for reason, unclassified, unknown_extensions and omission_reasons per repository. An empty source count, unsupported lexer, non-UTF-8 source, omitted file or unknown type keeps the affected record partial.
+
+Local relative symlinks are recorded as aliases only when the target was independently inventoried as a regular file. Links are never followed for measurement. Signing material contributes only its filename and category to the inventory fingerprint.
 
 When a registered checkout lives elsewhere, use `forge-ci metrics --ecosystem --checkout OpenRoadCode=../my-checkout`. The mapping identifies an existing local working tree. Confirm its identity before using the totals. No repository is cloned or switched. Paths in metrics reports may include local untracked filenames. Review the report before sharing.
 

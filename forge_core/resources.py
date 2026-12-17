@@ -34,6 +34,7 @@ class Capacity:
     restricted: bool
     mobile: bool = False
     peak_millicelsius: int | None = None
+    peak_zone: str | None = None
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
         """Reserve memory for the controller and avoid parallelism under pressure."""
@@ -117,14 +118,15 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
     )
     # Retain the conservative cutoff across all readable thermal zones.
-    peak = max(
-        (
-            temp
-            for path in (sysfs / "class/thermal").glob("thermal_zone*/temp")
-            if (temp := number(path)) is not None and temp > 0
-        ),
-        default=None,
-    )
+    peak: int | None = None
+    peak_zone: str | None = None
+    for sensor in sorted((sysfs / "class/thermal").glob("thermal_zone*/temp")):
+        value = number(sensor)
+        if value is None or value <= 0 or (peak is not None and value <= peak):
+            continue
+        peak = value
+        kind = read(sensor.parent / "type")[:48]
+        peak_zone = f"{sensor.parent.name} ({kind or 'unknown'})"
     hot = peak is not None and peak >= 85000
     return Capacity(
         logical,
@@ -140,4 +142,5 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         or bool(os.getenv("PYTEST_XDIST_WORKER")),
         mobile,
         peak,
+        peak_zone,
     )
