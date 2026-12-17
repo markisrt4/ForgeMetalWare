@@ -79,3 +79,29 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     assert replace(mobile, hot=True).workers() == 1
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     assert detect(tmp_path, tmp_path).restricted
+
+
+def test_fixed_trip_exclusion_is_exact_and_local(tmp_path, monkeypatch):
+    monkeypatch.setenv("TERMUX_VERSION", "fixture")
+    monkeypatch.delenv("FORGE_FIXED_THERMAL_READING", raising=False)
+    thermal = tmp_path / "class/thermal"
+    trip = thermal / "thermal_zone61"
+    trip.mkdir(parents=True)
+    (trip / "type").write_text("cpu-hw-trip-0\n")
+    (trip / "temp").write_text("105000")
+    assert detect(tmp_path, tmp_path).hot
+    monkeypatch.setenv("FORGE_FIXED_THERMAL_READING", "cpu-hw-trip-0:105000")
+    isolated = detect(tmp_path, tmp_path)
+    assert isolated.excluded_trip and isolated.peak_zone is None
+    assert isolated.workers() == 1
+    cpu = thermal / "thermal_zone1"
+    cpu.mkdir()
+    (cpu / "type").write_text("cpu0")
+    (cpu / "temp").write_text("42000")
+    active = detect(tmp_path, tmp_path)
+    assert active.peak_millicelsius == 42000 and not active.hot
+    (cpu / "temp").write_text("105000")
+    assert detect(tmp_path, tmp_path).hot
+    (cpu / "temp").write_text("42000")
+    (trip / "temp").write_text("105001")
+    assert detect(tmp_path, tmp_path).hot

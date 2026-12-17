@@ -86,3 +86,13 @@ Before the maintainer reserved testing, a synthetic 24-case wait workload took 5
 Pending owner validation includes strict typing and lint, package and offline installation, cache invalidation, parallel coverage, worker crashes and interruption, native OCI and Termux, SSH acceptance, fork isolation, read-only PR evidence and fresh downstream certification. Remaining engineering includes resource-group locking, per-test telemetry, broader dependency selection, effective SSH identity matching, trusted hosted evidence reuse, automatic PR retesting, fuller metrics coverage and downstream consolidation. Individual-test caches, visual history, additional design adapters and separate Python distributions remain deferred.
 
 Track MAR-95 dispatch, MAR-126 GUI, MAR-100 native, MAR-109 dependency policy and MAR-104 onboarding. Preserve completed MAR-89 and MAR-128 history. No Linear completion or new issue is recorded.
+
+### Fixed Android hardware trip readings
+
+If a device consistently reports a known fixed trip threshold, preview a local exception with
+`FORGE_FIXED_THERMAL_READING=cpu-hw-trip-0:105000 forge-ci test --cache preview --workers 2 --explain-plan`.
+The value matches a numbered cpu-hw-trip type and an exact integer in millidegrees Celsius on mobile only.
+The preview reports excluded_trip and the hottest remaining zone. A changed reading on the same channel
+is considered again. Other sensor types remain active even at the same temperature. If exclusion leaves
+no readings the scheduler stays serial. This affects Forge worker allocation only. It makes no changes to
+Android thermal controls. Omit the variable to restore the default behavior.

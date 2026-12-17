@@ -35,9 +35,12 @@ class Capacity:
     mobile: bool = False
     peak_millicelsius: int | None = None
     peak_zone: str | None = None
+    excluded_trip: str | None = None
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
         """Reserve memory for the controller and avoid parallelism under pressure."""
+        if self.excluded_trip and self.peak_millicelsius is None:
+            return 1
         if self.hot or self.pressure or self.restricted or self.available_mib is None:
             return 1
         if self.mobile:
@@ -120,12 +123,29 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     # Retain the conservative cutoff across all readable thermal zones.
     peak: int | None = None
     peak_zone: str | None = None
+    excluded_trip: str | None = None
+    fixed = os.getenv("FORGE_FIXED_THERMAL_READING")
     for sensor in sorted((sysfs / "class/thermal").glob("thermal_zone*/temp")):
         value = number(sensor)
-        if value is None or value <= 0 or (peak is not None and value <= peak):
+        if value is None or value <= 0:
+            continue
+        kind = read(sensor.parent / "type")
+        # A trip channel may expose a fixed threshold. Never infer this from
+        # temperature alone or from the kernel's unstable zone numbering.
+        if (
+            mobile
+            and fixed
+            and excluded_trip is None
+            and kind.startswith("cpu-hw-trip-")
+            and kind.removeprefix("cpu-hw-trip-").isdecimal()
+            and fixed == f"{kind}:{value}"
+        ):
+            excluded_trip = f"{sensor.parent.name} ({kind}) at {value} mC"
+            continue
+        if peak is not None and value <= peak:
             continue
         peak = value
-        kind = read(sensor.parent / "type")[:48]
+        kind = kind[:48]
         peak_zone = f"{sensor.parent.name} ({kind or 'unknown'})"
     hot = peak is not None and peak >= 85000
     return Capacity(
@@ -143,4 +163,5 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         mobile,
         peak,
         peak_zone,
+        excluded_trip,
     )

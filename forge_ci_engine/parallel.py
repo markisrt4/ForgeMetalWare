@@ -51,6 +51,8 @@ def allocation(
     budget = max(memory, 768) if capacity.mobile else memory
     if count == 1:
         reasons = []
+        if capacity.excluded_trip and capacity.peak_millicelsius is None:
+            reasons.append("no remaining thermal readings")
         if capacity.hot:
             reasons.append("thermal limit reached")
         if capacity.pressure:
