@@ -91,7 +91,10 @@ Track MAR-95 dispatch, MAR-126 GUI, MAR-100 native, MAR-109 dependency policy an
 
 If a device consistently reports a known fixed trip threshold, preview a local exception with
 `FORGE_FIXED_THERMAL_READING=cpu-hw-trip-0:105000 forge-ci test --cache preview --workers 2 --explain-plan`.
-The value matches a numbered cpu-hw-trip type and an exact integer in millidegrees Celsius on mobile only.
+For multiple confirmed fixed channels, separate exact matches with commas, for example
+`FORGE_FIXED_THERMAL_READING=cpu-hw-trip-0:105000,cpu-hw-trip-1:105000`.
+Each distinct entry matches at most one mobile zone by numbered cpu-hw-trip type and exact
+temperature in millidegrees Celsius. Wildcards are unsupported.
 The preview reports excluded_trip and the hottest remaining zone. A changed reading on the same channel
 is considered again. Other sensor types remain active even at the same temperature. If exclusion leaves
 no readings the scheduler stays serial. This affects Forge worker allocation only. It makes no changes to

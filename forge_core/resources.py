@@ -123,8 +123,9 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     # Retain the conservative cutoff across all readable thermal zones.
     peak: int | None = None
     peak_zone: str | None = None
-    excluded_trip: str | None = None
-    fixed = os.getenv("FORGE_FIXED_THERMAL_READING")
+    excluded: list[str] = []
+    configured = os.getenv("FORGE_FIXED_THERMAL_READING", "")
+    fixed = {entry.strip() for entry in configured.split(",") if entry.strip()}
     for sensor in sorted((sysfs / "class/thermal").glob("thermal_zone*/temp")):
         value = number(sensor)
         if value is None or value <= 0:
@@ -134,13 +135,12 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         # temperature alone or from the kernel's unstable zone numbering.
         if (
             mobile
-            and fixed
-            and excluded_trip is None
             and kind.startswith("cpu-hw-trip-")
             and kind.removeprefix("cpu-hw-trip-").isdecimal()
-            and fixed == f"{kind}:{value}"
+            and f"{kind}:{value}" in fixed
         ):
-            excluded_trip = f"{sensor.parent.name} ({kind}) at {value} mC"
+            fixed.remove(f"{kind}:{value}")
+            excluded.append(f"{sensor.parent.name} ({kind}) at {value} mC")
             continue
         if peak is not None and value <= peak:
             continue
@@ -163,5 +163,5 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         mobile,
         peak,
         peak_zone,
-        excluded_trip,
+        ", ".join(excluded) or None,
     )

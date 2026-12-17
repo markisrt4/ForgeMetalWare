@@ -105,3 +105,23 @@ def test_fixed_trip_exclusion_is_exact_and_local(tmp_path, monkeypatch):
     (cpu / "temp").write_text("42000")
     (trip / "temp").write_text("105001")
     assert detect(tmp_path, tmp_path).hot
+
+
+def test_multiple_fixed_trips_leave_unlisted_channels_active(tmp_path, monkeypatch):
+    monkeypatch.setenv("TERMUX_VERSION", "fixture")
+    monkeypatch.setenv(
+        "FORGE_FIXED_THERMAL_READING", "cpu-hw-trip-0:105000, cpu-hw-trip-1:105000"
+    )
+    thermal = tmp_path / "class/thermal"
+    for index in range(3):
+        zone = thermal / f"thermal_zone{index}"
+        zone.mkdir(parents=True)
+        (zone / "type").write_text(f"cpu-hw-trip-{index}")
+        (zone / "temp").write_text("105000")
+    capacity = detect(tmp_path, tmp_path)
+    assert capacity.excluded_trip
+    assert "cpu-hw-trip-0" in capacity.excluded_trip
+    assert "cpu-hw-trip-1" in capacity.excluded_trip
+    assert capacity.hot and capacity.peak_zone == "thermal_zone2 (cpu-hw-trip-2)"
+    (thermal / "thermal_zone2/temp").write_text("42000")
+    assert not detect(tmp_path, tmp_path).hot
