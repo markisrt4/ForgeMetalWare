@@ -87,3 +87,51 @@ def test_inventory_reasons(tmp_path):
     assert source_name(Path("run"), b"#!/usr/bin/env bash\n") == "run.sh"
     assert measure(tmp_path, {}, {})["reason"] == "not a Git checkout"
     assert measure(tmp_path / "missing", {}, {})["reason"] == "checkout absent"
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("src/music/py.typed", "configuration"),
+        ("deploy/Kbuild", "infrastructure"),
+        ("simulation/Containerfile.android", "infrastructure"),
+        ("ui/mainwindow.ui", "configuration"),
+        ("app/debug.keystore.b64", "signing-material"),
+        ("runit/app/down", "configuration"),
+        ("fixtures/device-tree-model", "data"),
+        ("LUCIDE-LICENSE", "documentation"),
+        ("airplay.sqlite3", "runtime"),
+        ("cad/part.scad", "cad"),
+    ],
+)
+def test_termux_inventory_categories(path, expected):
+    assert category(Path(path)) == expected
+
+
+def test_termux_launcher_without_shebang():
+    assert (
+        category(Path("infrastructure/deployment/termux/service/run"), b"set -eu\n")
+        == "infrastructure"
+    )
+
+
+def test_inventory_aliases(tmp_path, monkeypatch):
+    from forge_ci import metrics
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "alias.json").symlink_to("config.json")
+    (tmp_path / "missing.json").symlink_to("absent.json")
+
+    def listing(root, *args):
+        return (
+            b"config.json\0alias.json\0missing.json\0"
+            if args[0] == "ls-files"
+            else b"fixture"
+        )
+
+    monkeypatch.setattr(metrics, "git", listing)
+    monkeypatch.setattr(metrics, "import_module", lambda name: None)
+    result = metrics.measure(tmp_path, {}, {})
+    assert result["aliases"] == {"alias.json": "config.json"}
+    assert result["omitted"] == ["missing.json"]

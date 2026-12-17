@@ -51,13 +51,29 @@ def measure(
     exclusions: dict[str, str] = {}
     unknown: list[str] = []
     unknown_types: Counter[str] = Counter()
+    links: dict[str, str] = {}
+    aliases: dict[str, str] = {}
+    regular: set[str] = set()
     hygiene = []
     for raw in sorted(set(names.split(b"\0")) - {b""}):
         relative = Path(os.fsdecode(raw))
         file = root / relative
         relative_name = relative.as_posix()
         try:
-            if file.is_symlink() or file.resolve() != file:
+            if file.parent.resolve() != file.parent:
+                exclusions[relative_name] = "indirect parent"
+                continue
+            if file.is_symlink():
+                target = os.readlink(file)
+                fingerprint.update(
+                    raw + b"\0link\0" + hashlib.sha256(os.fsencode(target)).digest()
+                )
+                if Path(target).is_absolute() or ".." in Path(target).parts:
+                    exclusions[relative_name] = "unverified link destination"
+                else:
+                    links[relative_name] = (relative.parent / target).as_posix()
+                continue
+            if file.resolve() != file:
                 exclusions[relative_name] = "indirect path"
                 continue
             if not file.is_file():
@@ -66,7 +82,13 @@ def measure(
             if file.stat().st_size > 8 * 1024**2:
                 exclusions[relative_name] = "over 8 MiB"
                 continue
+            if relative.name.lower().endswith((".keystore.b64", ".keystore", ".jks")):
+                categories["signing-material"] += 1
+                fingerprint.update(raw + b"\0signing-material\0")
+                hygiene.append(relative_name)
+                continue
             content = file.read_bytes()
+            regular.add(relative_name)
         except (OSError, RuntimeError):
             exclusions[relative_name] = "unreadable"
             continue
@@ -132,6 +154,12 @@ def measure(
                     ):
                         key = hashlib.sha256(ast.dump(node).encode()).hexdigest()
                         groups["python:" + key].append(f"{identity}:{node.lineno}")
+    for link, destination in links.items():
+        if destination in regular and destination not in exclusions:
+            aliases[link] = destination
+            categories["alias"] += 1
+        else:
+            exclusions[link] = "target not independently inventoried"
     reasons = []
     if exclusions:
         reasons.append(f"{len(exclusions)} omitted")
@@ -142,6 +170,7 @@ def measure(
     return {
         "status": "partial" if reasons else "measured",
         "reason": ", ".join(reasons),
+        "aliases": aliases,
         "unclassified": unknown,
         "unknown_extensions": unknown_types,
         "omission_reasons": exclusions,
@@ -229,7 +258,7 @@ def main(root: Path, arguments: list[str]) -> int:
         totals.update(repo.get("totals", {}))
     report: dict[str, Any] = {
         "schema": 1,
-        "classification": 3,
+        "classification": 4,
         "timestamp": datetime.now(UTC).isoformat(),
         "forge": metadata.version("forge-ci"),
         "design": VERSION,
@@ -287,10 +316,14 @@ def main(root: Path, arguments: list[str]) -> int:
             if repo.get("reason"):
                 print(f"{name}: {repo['reason']}")
             if args.explain:
+                if repo.get("aliases"):
+                    print(
+                        f"{name}: {len(repo['aliases'])} local aliases counted at their targets"
+                    )
                 for item in repo.get("unclassified", []):
-                    print(f"  unclassified {ascii(item)}")
+                    print(f"  unclassified {item!a}")
                 for item, reason in repo.get("omission_reasons", {}).items():
-                    print(f"  {reason} {ascii(item)}")
+                    print(f"  {reason} {item!a}")
         for key in ("delta", "coverage_changes", "duplicates"):
             if key in report:
                 print(json.dumps(report[key], indent=2))

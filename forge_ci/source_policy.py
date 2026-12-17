@@ -80,7 +80,16 @@ FIRST = {"production", "tests", "infrastructure", "examples"}
 
 def source_name(path: Path, header: bytes) -> str:
     """Supply a lexer filename for extensionless scripts and build recipes."""
-    if path.name.lower() == "containerfile":
+    name = path.name.lower()
+    if name == "kbuild":
+        return "Makefile"
+    if (
+        not path.suffix
+        and header.startswith((b"set -eu\n", b"set -e\n"))
+        and {"deployment", "runit"}.intersection(path.parts)
+    ):
+        return path.name + ".sh"
+    if name == "containerfile" or name.startswith(("containerfile.", "dockerfile.")):
         return "Dockerfile"
     if not path.suffix and header.startswith(b"#!"):
         line = header.splitlines()[0]
@@ -127,6 +136,7 @@ def category(path: Path, header: bytes = b"") -> str:
     if parts & {"logs", "runtime", "cache"} or path.suffix in {
         ".log",
         ".sqlite",
+        ".sqlite3",
         ".db",
     }:
         return "runtime"
@@ -139,6 +149,28 @@ def category(path: Path, header: bytes = b"") -> str:
         )
     ):
         return "generated"
+    if name.endswith((".keystore.b64", ".keystore", ".jks")):
+        return "signing-material"
+    if name.endswith(".pro.user"):
+        return "runtime"
+    if name.endswith(".gemfile"):
+        return "dependencies"
+    if name.endswith(("-license", "-licence")) or name.startswith(
+        ("license-", "licence-")
+    ):
+        return "documentation"
+    if name in {"sha256sums", "source.commit"}:
+        return "provenance"
+    if (
+        name in {"py.typed", "os-release"}
+        or name.endswith((".ui", ".pro", ".target", ".conf.example", ".toml.example"))
+        or (name == "down" and "runit" in parts)
+    ):
+        return "configuration"
+    if name.endswith(".nmea") or (name == "device-tree-model" and "fixtures" in parts):
+        return "data"
+    if name.endswith(".scad"):
+        return "cad"
     if (
         name.endswith(".lock")
         or name.startswith(("requirements", "constraints"))
