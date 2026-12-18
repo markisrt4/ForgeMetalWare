@@ -1,7 +1,7 @@
 """Advisory source inventory of Git working trees. Never clone or change branches."""
 
 import argparse
-import ast
+import contextlib
 import hashlib
 import io
 import json
@@ -15,6 +15,7 @@ from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any
 
+from forge_ci.metrics_analysis import analyze, coverage, ratio
 from forge_ci.source_policy import FIRST, category, source_name
 from forge_design import VERSION
 
@@ -55,6 +56,9 @@ def measure(
     aliases: dict[str, str] = {}
     regular: set[str] = set()
     hygiene = []
+    oversized: dict[str, int] = {}
+    structures: dict[str, Any] = {}
+    tracked = set(git(root, "ls-files", "-z", "--cached").split(b"\0"))
     for raw in sorted(set(names.split(b"\0")) - {b""}):
         relative = Path(os.fsdecode(raw))
         file = root / relative
@@ -78,6 +82,8 @@ def measure(
                 exclusions[relative_name] = "absent or nonregular"
                 continue
             if file.stat().st_size > 8 * 1024**2:
+                if raw in tracked:
+                    hygiene.append(relative_name)
                 exclusions[relative_name] = "over 8 MiB"
                 continue
             if relative.name.lower().endswith((".keystore.b64", ".keystore", ".jks")):
@@ -97,7 +103,9 @@ def measure(
         if kind == "unclassified":
             unknown.append(relative_name)
             unknown_types[relative.suffix.lower() or "(no extension)"] += 1
-        if kind in {"build", "runtime"} or len(content) > 2 * 1024**2:
+        if raw in tracked and (
+            kind in {"build", "runtime", "generated", "vendored"} or len(content) > 2 * 1024**2
+        ):
             hygiene.append(str(relative))
         if kind not in FIRST or not content:
             continue
@@ -140,18 +148,14 @@ def measure(
         unique.setdefault(digest, record.source_count)
         if record.source_count >= 5:
             groups["sha256:" + digest].append(identity)
-            if relative.suffix == ".py":
-                try:
-                    tree = ast.parse(content)
-                except (ValueError, SyntaxError):
-                    continue
-                for node in ast.walk(tree):
-                    if (
-                        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        and (node.end_lineno or node.lineno) - node.lineno >= 10
-                    ):
-                        key = hashlib.sha256(ast.dump(node).encode()).hexdigest()
-                        groups["python:" + key].append(f"{identity}:{node.lineno}")
+        lines = len(content.splitlines())
+        if lines > 500:
+            oversized[relative_name] = lines
+        if relative.suffix == ".py":
+            details = analyze(content, digest)
+            for key, line in details.pop("blocks", []):
+                groups["python-body:" + key].append(f"{identity}:{line}")
+            structures[relative_name] = details
     for link, destination in links.items():
         if destination in regular and destination not in exclusions:
             aliases[link] = destination
@@ -181,6 +185,10 @@ def measure(
         "breakdown": dimensions,
         "omitted": list(exclusions),
         "hygiene": hygiene,
+        "oversized": oversized,
+        "python_structure": structures,
+        "test_to_production": ratio(dimensions["category"]),
+        "existing_coverage_percent_unverified": coverage(root),
     }
 
 
@@ -201,7 +209,10 @@ def main(root: Path, arguments: list[str]) -> int:
     )
     parser.add_argument("--ecosystem", action="store_true")
     parser.add_argument("--registry", type=Path, default=root / "repositories.toml")
-    parser.add_argument("--json", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--markdown", action="store_true")
+    parser.add_argument("--clipboard", action="store_true")
     parser.add_argument("--duplicates", action="store_true")
     parser.add_argument("--compare", type=Path)
     args = parser.parse_args(arguments)
@@ -282,6 +293,21 @@ def main(root: Path, arguments: list[str]) -> int:
             for name in names | set(old["repositories"])
             if old["repositories"].get(name, {}).get("status") != repos.get(name, {}).get("status")
         )
+    stream = io.StringIO()
+    with contextlib.redirect_stdout(stream):
+        render(report, args)
+    text = stream.getvalue()
+    print(text, end="")
+    if args.clipboard:
+        from forge_ci.clipboard import copy
+
+        copy(text.encode())
+    return 0
+
+
+def render(report: dict[str, Any], args: argparse.Namespace) -> None:
+    repos = report["repositories"]
+    totals = report["totals"]
     if args.json:
         print(json.dumps(report, sort_keys=True, indent=2))
     else:
@@ -301,11 +327,20 @@ def main(root: Path, arguments: list[str]) -> int:
                 ),
                 "|",
             )
-        print(f"\nPhysical source {totals['source']}, exact unique source {sum(unique.values())}")
+        print(
+            f"\nPhysical source {totals['source']}, exact unique source {report['exact_unique_source']}"
+        )
         for name, repo in repos.items():
             if repo.get("reason"):
                 print(f"{name}: {repo['reason']}")
             if args.explain:
+                for field in (
+                    "oversized",
+                    "hygiene",
+                    "test_to_production",
+                    "existing_coverage_percent_unverified",
+                ):
+                    print(f"{name} {field}: {repo.get(field)!a}")
                 if repo.get("aliases"):
                     print(f"{name}: {len(repo['aliases'])} local aliases counted at their targets")
                 for item in repo.get("unclassified", []):
@@ -315,4 +350,3 @@ def main(root: Path, arguments: list[str]) -> int:
         for key in ("delta", "coverage_changes", "duplicates"):
             if key in report:
                 print(json.dumps(report[key], indent=2))
-    return 0
