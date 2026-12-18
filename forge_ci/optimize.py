@@ -9,12 +9,11 @@ import sys
 import time
 from pathlib import Path
 
-from forge_core.live_report import LiveReport, StageEvent
-
 from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
+from forge_core.live_report import LiveReport, StageEvent
 
 
 def main() -> int:
@@ -62,7 +61,9 @@ def main() -> int:
     output = args.output_dir / f"{args.module}Fwd.h"
     records: set[Declaration] = set()
     stage = "Forward declaration generation"
-    report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize")
+    report = LiveReport(
+        plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize"
+    )
     started = time.monotonic()
     report.stage(StageEvent(stage, "RUN"))
     try:
