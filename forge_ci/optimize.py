@@ -1,12 +1,15 @@
 """Command-line interface for conservative C++ forward header generation."""
 
 import argparse
+import json
+import shlex
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 from forge_ci.optimize_ast import scan_header
+from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
 
@@ -18,14 +21,35 @@ def main() -> int:
     modes.add_argument("--preview", action="store_true")
     modes.add_argument("--apply", action="store_true")
     modes.add_argument("--check", action="store_true")
-    parser.add_argument("--module", required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    modes.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--build-command")
+    parser.add_argument("--prepare-command")
+    parser.add_argument("--cwd", type=Path, default=Path.cwd())
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--module")
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--compiler", default="clang++")
     parser.add_argument("--compile-db", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--flag", action="append", default=[])
-    parser.add_argument("headers", nargs="+", type=Path)
+    parser.add_argument("headers", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.benchmark:
+        if not args.build_command:
+            parser.error("--benchmark requires --build-command")
+        try:
+            result = benchmark(
+                shlex.split(args.build_command), cwd=args.cwd,
+                prepare=shlex.split(args.prepare_command) if args.prepare_command else None,
+                repeats=args.repeats,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"forge-optimize: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"samples": result.samples, "median_seconds": result.median_seconds}))
+        return 0
+    if not args.module or not args.output_dir or not args.headers:
+        parser.error("Header generation requires --module, --output-dir and headers")
     if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", args.module):
         parser.error("Module must be a PascalCase identifier")
     if bool(args.compile_db) != bool(args.source):
