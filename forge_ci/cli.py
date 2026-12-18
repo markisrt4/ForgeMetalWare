@@ -1158,10 +1158,11 @@ def _main(
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
             from forge_ci_engine.history import history
-            from forge_ci_engine.parallel import allocation
+            from forge_ci_engine.parallel import schedule
 
             try:
-                options, reason = allocation(
+                options, reason, observation = schedule(
+                    root,
                     testing,
                     args.workers,
                     bool(
@@ -1172,29 +1173,16 @@ def _main(
                             for flag in forwarded
                         )
                     ),
+                    not (hosted or forwarded or gui or args.live_tests),
+                    args.suite or "all",
+                    discovery,
                 )
             except ValueError as exc:
                 parser.error(str(exc))
-            if testing.get("parallel") and not (
-                hosted or forwarded or gui or args.live_tests or testing.get("exclusive")
-            ):
-                selection = [
-                    args.suite or "all",
-                    str(testing.get("distribution", "loadscope")),
-                    discovery,
-                    sys.version,
-                ]
-                count = int(options[1]) if options else 1
-                if options and args.workers in (None, "auto"):
-                    preferred = history(root, selection, count)
-                    if preferred < count:
-                        reason += f"; faster historical allocation: {preferred}"
-                        count = preferred
-                        if count == 1:
-                            options = []
-                        else:
-                            options[1] = str(count)
-                observation = (selection, count)
+            if complete or testing.get("parallel"):
+                command[3:3] = ["-p", "forge_ci_engine.telemetry"]
+                if args.profile == "release":
+                    command.insert(3, "--forge-release-validation")
             command[3:3] = options
             if args.explain_plan or options:
                 print("Pytest:", reason, flush=True)

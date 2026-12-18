@@ -2,8 +2,12 @@
 
 import importlib.util
 import os
+import platform
+import sys
+from pathlib import Path
 from typing import Any
 
+from forge_ci_engine.history import history
 from forge_core.resources import detect
 
 
@@ -68,3 +72,37 @@ def allocation(
         "--dist",
         strategy,
     ], f"{count} workers, {budget} MiB each, {strategy}, {detail}{capacity}"
+
+
+def schedule(
+    root: Path,
+    settings: dict[str, Any],
+    requested: str | None,
+    isolated: bool,
+    observe: bool,
+    suite: str,
+    discovery: str,
+) -> tuple[list[str], str, tuple[list[str], int] | None]:
+    """Apply measured preferences within the current safety budget."""
+    options, reason = allocation(settings, requested, isolated)
+    if not observe or not settings.get("parallel") or settings.get("exclusive"):
+        return options, reason, None
+    selection = [
+        suite,
+        str(settings.get("distribution", "loadscope")),
+        discovery,
+        sys.version,
+        platform.machine(),
+        platform.system(),
+    ]
+    count = int(options[1]) if options else 1
+    if options and requested in (None, "auto"):
+        preferred = history(root, selection, count)
+        if preferred < count:
+            reason += f"; faster historical allocation: {preferred}"
+            count = preferred
+            if count == 1:
+                options = []
+            else:
+                options[1] = str(count)
+    return options, reason, (selection, count)

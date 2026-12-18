@@ -43,6 +43,7 @@ files = [
     "forge_release",
     "forge_design",
     "forge_ci_engine/parallel.py",
+    "forge_ci_engine/telemetry.py",
     "forge_ci_engine/environment.py",
     "forge_ci_engine/stage_cache.py",
     "forge_ci_engine/inputs.py",

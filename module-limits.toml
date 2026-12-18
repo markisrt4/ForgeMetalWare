@@ -1,5 +1,5 @@
 ["forge_ci/cli.py"]
-max_lines = 1687
+max_lines = 1675
 reason = "Freeze the existing cli implementation at its strict-format baseline pending extraction."
 
 ["forge_ci/revisions.py"]
