@@ -21,9 +21,7 @@ from forge_core.executions import record
 def test_group_and_resolve(tmp_path: Path) -> None:
     """Keep context, deduplicate across lint stages and preserve archival evidence."""
     text = b"+ ruff check .\nF821 Undefined name\n --> a.py:5:1\n  |\n5 | x\n  | ^\nC408 Use literal\n --> b.py:7:2\nFound 2 errors.\n"
-    with patch(
-        "forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")
-    ):
+    with patch("forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")):
         store = DiagnosticStore(tmp_path)
         store.append(text)
         for name in ("Ruff corrections", "Ruff advisory lint"):
@@ -43,10 +41,7 @@ def test_group_and_resolve(tmp_path: Path) -> None:
             record(
                 tmp_path,
                 "python",
-                [
-                    (name, "PASS", 0.0, 0)
-                    for name in ("Ruff corrections", "Ruff advisory lint")
-                ],
+                [(name, "PASS", 0.0, 0) for name in ("Ruff corrections", "Ruff advisory lint")],
                 0,
                 io.BytesIO(),
                 [],
@@ -65,9 +60,7 @@ def test_failure_boundaries() -> None:
     assert findings(
         "mypy", "a.py:4: error: missing\na.py:4: note: hint\nFound 1 error in 1 file"
     ) == ["a.py:4: error: missing\na.py:4: note: hint"]
-    assert (
-        len(findings("build", "a.cpp:1:2: error: no\n ^\nb.cpp:3:2: error: fail")) == 2
-    )
+    assert len(findings("build", "a.cpp:1:2: error: no\n ^\nb.cpp:3:2: error: fail")) == 2
 
 
 def test_release_dependencies(tmp_path: Path) -> None:
@@ -84,12 +77,8 @@ def test_release_dependencies(tmp_path: Path) -> None:
 
 def test_dependency_failure() -> None:
     """Do not dispatch children of unsuccessful providers."""
-    context = release_certification.Certification(
-        "owner", "owner/forge-ci", "actor", "actor", "1"
-    )
-    with patch.object(
-        release_certification, "certify", return_value=(False, "failed")
-    ) as gate:
+    context = release_certification.Certification("owner", "owner/forge-ci", "actor", "actor", "1")
+    with patch.object(release_certification, "certify", return_value=(False, "failed")) as gate:
         results = release_certification.certify_ordered(
             context, [("lib", "main"), ("app", "main")], {"app": {"lib"}}, []
         )
@@ -175,9 +164,7 @@ def test_incomplete_evidence() -> None:
         "summary": {"findings": 0, "skipped": 0, "gitleaks_status": None},
     }
     with pytest.raises(ValueError, match="coverage"):
-        private_certification.verify_report(
-            {"status": 0, "repositories": [row]}, 0, {"repo": {}}
-        )
+        private_certification.verify_report({"status": 0, "repositories": [row]}, 0, {"repo": {}})
 
 
 def test_active_cli(
@@ -188,9 +175,7 @@ def test_active_cli(
 
     from forge_ci import clipboard
 
-    with patch(
-        "forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")
-    ):
+    with patch("forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")):
         store = DiagnosticStore(tmp_path)
         store.append(b"archived")
         monkeypatch.setattr(sys, "argv", ["forge-clipboard", "--active", "--summary"])

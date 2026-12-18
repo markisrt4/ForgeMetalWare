@@ -63,16 +63,13 @@ class Capacity:
 
 def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
     """Recognize the paired Android threshold signature only with both CPU clusters."""
-    trips = sorted(
-        (kind, value) for _, kind, value in readings if kind.startswith("cpu-hw-trip-")
-    )
+    trips = sorted((kind, value) for _, kind, value in readings if kind.startswith("cpu-hw-trip-"))
     if trips != [("cpu-hw-trip-0", 105000), ("cpu-hw-trip-1", 105000)]:
         return set()
     clusters = {
         match[1]
         for _, kind, value in readings
-        if (match := re.fullmatch(r"cpu-([01])-[0-9]+-[0-9]+", kind))
-        and 10000 <= value < 85000
+        if (match := re.fullmatch(r"cpu-([01])-[0-9]+-[0-9]+", kind)) and 10000 <= value < 85000
     }
     if clusters != {"0", "1"}:
         return set()
@@ -129,9 +126,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     except (AttributeError, OSError):
         load = 0.0
     try:
-        pressure = (
-            float(read(proc / "pressure/memory").split("avg10=")[1].split()[0]) >= 10
-        )
+        pressure = float(read(proc / "pressure/memory").split("avg10=")[1].split()[0]) >= 10
     except (ValueError, IndexError):
         pressure = False
     mobile = (
@@ -182,8 +177,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         load,
         pressure,
         hot,
-        sys.platform in {"emscripten", "wasi"}
-        or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        sys.platform in {"emscripten", "wasi"} or bool(os.getenv("PYTEST_XDIST_WORKER")),
         mobile,
         peak,
         peak_zone,

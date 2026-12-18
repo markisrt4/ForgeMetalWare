@@ -17,10 +17,7 @@ def catalog(tmp_path: Path) -> Path:
     path.write_text(
         json.dumps(
             [
-                *(
-                    {"version": version, "stable": True, "files": [linux]}
-                    for version in stable
-                ),
+                *({"version": version, "stable": True, "files": [linux]} for version in stable),
                 {"version": "3.12.99", "stable": False, "files": [linux]},
                 {
                     "version": "3.12.98",

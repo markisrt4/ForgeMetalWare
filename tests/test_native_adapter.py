@@ -17,9 +17,7 @@ def repository(tmp_path: Path) -> Path:
     (tmp_path / "src/main.cpp").write_text("int main() {}\n")
     (tmp_path / "src/generated.cpp").write_text("int generated;\n")
     (tmp_path / ".clang-format").write_text("BasedOnStyle: LLVM\n")
-    subprocess.run(
-        ["git", "add", "src/main.cpp", ".clang-format"], cwd=tmp_path, check=True
-    )
+    subprocess.run(["git", "add", "src/main.cpp", ".clang-format"], cwd=tmp_path, check=True)
     return tmp_path
 
 

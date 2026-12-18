@@ -37,17 +37,13 @@ def permits(path: Path, repository: str, branch: str, *, agent: bool = False) ->
         if entry.get("agent_dispatch", False) is not True:
             return False
         branches = entry.get("agent_branches", [])
-        if not isinstance(branches, list) or not all(
-            isinstance(item, str) for item in branches
-        ):
+        if not isinstance(branches, list) or not all(isinstance(item, str) for item in branches):
             raise ValueError("Agent validation requires explicit branches")
         return branch in branches
     if entry.get("enabled") is not True:
         return False
     branches = entry.get("branches")
-    if not isinstance(branches, list) or not all(
-        isinstance(item, str) for item in branches
-    ):
+    if not isinstance(branches, list) or not all(isinstance(item, str) for item in branches):
         raise ValueError("Enabled repository requires explicit branches")
     if "*" in branches:
         return branch not in {"main", "master"} and not branch.startswith("release/")
@@ -129,10 +125,7 @@ def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
             or ".." in branch
             or "//" in branch
             or branch.endswith(("/", "."))
-            or any(
-                part.startswith(".") or part.endswith(".lock")
-                for part in branch.split("/")
-            )
+            or any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))
             or pins not in ("installer", "application")
         ):
             raise ValueError("Invalid release enrollment")
@@ -158,9 +151,7 @@ def static_profile(path: Path, repository: str) -> tuple[str, str, str]:
     )
     if (
         not isinstance(root, str)
-        or not re.fullmatch(
-            r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", root
-        )
+        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", root)
         or docs not in ("docstrings", "interfaces", "none")
         or type(exceptions) is not bool
     ):
@@ -168,9 +159,7 @@ def static_profile(path: Path, repository: str) -> tuple[str, str, str]:
     return root, docs, "true" if exceptions else "false"
 
 
-def documentation_profile(
-    path: Path, repository: str
-) -> tuple[bool, bool, bool, bool, str]:
+def documentation_profile(path: Path, repository: str) -> tuple[bool, bool, bool, bool, str]:
     """Return independent trusted documentation gates, retaining legacy defaults."""
     entry = repository_entry(path, repository)
     _, legacy_docs, _ = static_profile(path, repository)
@@ -234,9 +223,7 @@ def quality_setup(path: Path, repository: str) -> str:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="List trusted repository release targets"
-    )
+    parser = argparse.ArgumentParser(description="List trusted repository release targets")
     parser.add_argument("registry", type=Path)
     parser.add_argument("owner", nargs="?")
     parser.add_argument("--static", metavar="REPOSITORY")

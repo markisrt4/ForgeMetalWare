@@ -14,9 +14,7 @@ def discover(root: Path, suite: str = "all") -> list[str]:
     for kind in kinds:
         for path in root.rglob(f"{kind}/test_*.py"):
             relative = path.relative_to(root)
-            if any(
-                part in EXCLUDED or part.startswith(".venv-") for part in relative.parts
-            ):
+            if any(part in EXCLUDED or part.startswith(".venv-") for part in relative.parts):
                 continue
             if path.is_file() and path.resolve().is_relative_to(root.resolve()):
                 suites.add(relative.parent.as_posix())

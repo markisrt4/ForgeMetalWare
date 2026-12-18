@@ -73,9 +73,7 @@ def build(output: Path) -> Path:
             info.external_attr = 0o100644 << 16
             archive.writestr(info, content)
     with target.with_suffix(".zip.sha256").open("x") as checksum:
-        checksum.write(
-            f"{hashlib.sha256(target.read_bytes()).hexdigest()}  {target.name}\n"
-        )
+        checksum.write(f"{hashlib.sha256(target.read_bytes()).hexdigest()}  {target.name}\n")
     return target
 
 

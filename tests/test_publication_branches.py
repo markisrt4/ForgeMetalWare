@@ -49,9 +49,7 @@ def test_ahead_without_corrections(repositories: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize("diverged", [False, True])
-def test_reject_non_fast_forward(
-    repositories: tuple[Path, Path], diverged: bool
-) -> None:
+def test_reject_non_fast_forward(repositories: tuple[Path, Path], diverged: bool) -> None:
     """Reject behind and diverged branches."""
     local, other = repositories
     if diverged:

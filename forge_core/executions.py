@@ -42,9 +42,9 @@ def record(
                 text = log.read(min(end - start, 65536)).decode(errors="replace")
                 if end - start > 65536:
                     log.seek(end - 65536)
-                    text += "\n[intermediate output omitted]\n" + log.read(
-                        65536
-                    ).decode(errors="replace")
+                    text += "\n[intermediate output omitted]\n" + log.read(65536).decode(
+                        errors="replace"
+                    )
                 details.setdefault(label, []).extend(findings(label, text))
             log.seek(position)
             payload = json.dumps(
@@ -53,19 +53,14 @@ def record(
                     "scope": identity,
                     "status": status,
                     "stages": [
-                        {"name": n, "outcome": o, "seconds": t, "code": c}
-                        for n, o, t, c in stages
+                        {"name": n, "outcome": o, "seconds": t, "code": c} for n, o, t, c in stages
                     ],
                 }
             )
-            db.execute(
-                "INSERT INTO executions VALUES (?,?,?)", (store.branch, now, payload)
-            )
+            db.execute("INSERT INTO executions VALUES (?,?,?)", (store.branch, now, payload))
             for name, outcome, _, _ in stages:
                 key = (store.branch, adapter, identity, name)
-                if outcome == "PASS" and all(
-                    o == "PASS" for n, o, _, _ in stages if n == name
-                ):
+                if outcome == "PASS" and all(o == "PASS" for n, o, _, _ in stages if n == name):
                     db.execute(
                         "UPDATE issues SET resolved=? WHERE branch=? AND adapter=? AND scope=? AND stage=? AND resolved IS NULL",
                         (now, *key),

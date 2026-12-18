@@ -215,6 +215,8 @@ comparison shows the full validation objectives, not a fixed execution order.
 | Additional policy | Configured architecture and module-size checks | Compiler/configuration/sanitizer matrix |
 | Result | Aggregate required checks | Aggregate required variants and checks |
 
+<p class="forge-diagram-legend">Arrows show validation order. The language decision selects the Python or native stages.</p>
+
 ```mermaid
 flowchart TB
     A["Exact revision + forge-ci.toml"] --> B{"Language"}

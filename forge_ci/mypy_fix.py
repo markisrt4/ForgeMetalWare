@@ -69,9 +69,7 @@ def preview(source: str, lines: set[int]) -> tuple[str, int]:
             or (
                 isinstance(item, ast.Return)
                 and item.value is not None
-                and not (
-                    isinstance(item.value, ast.Constant) and item.value.value is None
-                )
+                and not (isinstance(item.value, ast.Constant) and item.value.value is None)
             )
             for item in ast.walk(node)
         ):
@@ -112,9 +110,7 @@ def main() -> int:
     parser.add_argument("--allow-file", action="append", default=None)
     args = parser.parse_args()
     root = args.root.resolve()
-    allowed = (
-        None if args.allow_file is None else {root / name for name in args.allow_file}
-    )
+    allowed = None if args.allow_file is None else {root / name for name in args.allow_file}
     targets: dict[Path, set[int]] = {}
     ignores: dict[Path, set[int]] = {}
     fixtures: dict[Path, set[int]] = {}
@@ -146,9 +142,7 @@ def main() -> int:
     modified = 0
     ignored = 0
     fixture_count = 0
-    for path in sorted(
-        targets.keys() | ignores.keys() | fixtures.keys() | test_returns.keys()
-    ):
+    for path in sorted(targets.keys() | ignores.keys() | fixtures.keys() | test_returns.keys()):
         with tokenize.open(path) as stream:
             source = stream.read()
         return_lines = targets.get(path, set())
@@ -182,9 +176,7 @@ def main() -> int:
                 raw = path.read_bytes()
                 encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
                 if b"\r" in raw or raw.decode(encoding) != source:
-                    raise ValueError(
-                        f"Unsupported source encoding or newline layout: {path}"
-                    )
+                    raise ValueError(f"Unsupported source encoding or newline layout: {path}")
                 path.write_bytes(updated.encode(encoding))
                 modified += 1
     print(f"Proposed return annotations: {total}")

@@ -37,10 +37,7 @@ def verify_static_policy(
     actual_interfaces = documentation.get("interface_contracts", False)
     if type(actual_doxygen) is not bool or actual_doxygen is not expected_doxygen:
         raise ValueError("Static policy mismatch: doxygen_docstrings")
-    if (
-        type(actual_interfaces) is not bool
-        or actual_interfaces is not expected_interfaces
-    ):
+    if type(actual_interfaces) is not bool or actual_interfaces is not expected_interfaces:
         raise ValueError("Static policy mismatch: interface_contracts")
     if legacy_root is not None and not actual_doxygen:
         raise ValueError("Static policy mismatch: doxygen_root")
@@ -51,9 +48,7 @@ def verify_static_policy(
         "module_exceptions": expected_exceptions,
     }
     for key, value in expected.items():
-        actual = quality.get(
-            key, DEFAULT_MODULE_LIMIT if key == "max_module_lines" else None
-        )
+        actual = quality.get(key, DEFAULT_MODULE_LIMIT if key == "max_module_lines" else None)
         if actual != value:
             raise ValueError(f"Static policy mismatch: quality.{key}")
     if "module_roots" in quality:

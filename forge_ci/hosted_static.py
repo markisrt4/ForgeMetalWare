@@ -13,9 +13,7 @@ from forge_ci.static_policy import verify_static_policy
 def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list[str]]:
     """Resolve the trusted hosted documentation and size policy."""
     module_root, _, exceptions = static_profile(registry, repository)
-    doxygen, interfaces, links, legends, legend_class = documentation_profile(
-        registry, repository
-    )
+    doxygen, interfaces, links, legends, legend_class = documentation_profile(registry, repository)
     source = root / module_root
     if source.resolve() != source or not source.is_relative_to(root):
         raise ValueError("Unsafe hosted module root")
@@ -24,14 +22,10 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
     commands = []
     if doxygen:
         commands.append(
-            validator(
-                "forge_ci_engine.check_docstrings", "--root", str(source), engine=engine
-            )
+            validator("forge_ci_engine.check_docstrings", "--root", str(source), engine=engine)
         )
     if interfaces:
-        commands.append(
-            validator("forge_ci.interface_docs", "--root", str(root), engine=engine)
-        )
+        commands.append(validator("forge_ci.interface_docs", "--root", str(root), engine=engine))
     if links:
         commands.append(markdown(root, engine=engine))
     if legends:
@@ -56,9 +50,7 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
 def main() -> int:
     """Run all independent hosted static checks."""
     engine = Path(__file__).resolve().parents[1]
-    registry = Path(
-        os.environ.get("FORGE_CI_REGISTRY", str(engine / "repositories.toml"))
-    )
+    registry = Path(os.environ.get("FORGE_CI_REGISTRY", str(engine / "repositories.toml")))
     root = Path.cwd()
     repository = sys.argv[1]
     try:

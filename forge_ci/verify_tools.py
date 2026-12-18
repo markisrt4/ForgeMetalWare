@@ -16,14 +16,10 @@ PYTHON_TOOLS = ("ruff", "mypy", "pytest")
 
 def check_tool(tool: str) -> str | None:
     """Return a diagnostic if the executable does not report the pinned version."""
-    command = (
-        [ruff_executable()] if tool == "ruff" else [sys.executable, "-I", "-m", tool]
-    )
+    command = [ruff_executable()] if tool == "ruff" else [sys.executable, "-I", "-m", tool]
     executable = " ".join(command)
     try:
-        result = subprocess.run(
-            [*command, "--version"], capture_output=True, text=True, check=True
-        )
+        result = subprocess.run([*command, "--version"], capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError):
         return f"{tool}: unavailable or failed to report its version ({executable})"
     expected = TOOL_VERSIONS[tool]

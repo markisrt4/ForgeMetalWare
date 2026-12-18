@@ -63,9 +63,7 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     host = detect(tmp_path, tmp_path)
     assert host.mobile
-    mobile = replace(
-        host, logical=8, affinity=6, physical=None, available_mib=2425, load=0
-    )
+    mobile = replace(host, logical=8, affinity=6, physical=None, available_mib=2425, load=0)
     assert mobile.workers() == 1
     mobile = replace(mobile, peak_millicelsius=42000)
     assert mobile.workers() == 2
@@ -111,9 +109,7 @@ def test_fixed_trip_exclusion_is_exact_and_local(tmp_path, monkeypatch):
 
 def test_multiple_fixed_trips_leave_unlisted_channels_active(tmp_path, monkeypatch):
     monkeypatch.setenv("TERMUX_VERSION", "fixture")
-    monkeypatch.setenv(
-        "FORGE_FIXED_THERMAL_READING", "cpu-hw-trip-0:105000, cpu-hw-trip-1:105000"
-    )
+    monkeypatch.setenv("FORGE_FIXED_THERMAL_READING", "cpu-hw-trip-0:105000, cpu-hw-trip-1:105000")
     thermal = tmp_path / "class/thermal"
     for index in range(3):
         zone = thermal / f"thermal_zone{index}"

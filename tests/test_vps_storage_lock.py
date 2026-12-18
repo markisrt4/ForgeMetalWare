@@ -6,19 +6,12 @@ from pathlib import Path
 
 def test_storage_lock_contention(tmp_path: Path) -> None:
     """Readers coexist and an exclusive writer must wait for readers."""
-    source = (
-        Path(__file__).resolve().parents[1] / "infrastructure" / "vps_storage_lock.sh"
-    )
+    source = Path(__file__).resolve().parents[1] / "infrastructure" / "vps_storage_lock.sh"
     lock = tmp_path / "storage.lock"
     lock.touch()
     helper = tmp_path / "helper.sh"
-    helper.write_text(
-        source.read_text().replace("/var/lib/forge-ci-locks/storage.lock", str(lock))
-    )
-    command = (
-        'source "$1"; forge_storage_lock shared; '
-        'flock -sn "$2" true && ! flock -xn "$2" true'
-    )
+    helper.write_text(source.read_text().replace("/var/lib/forge-ci-locks/storage.lock", str(lock)))
+    command = 'source "$1"; forge_storage_lock shared; flock -sn "$2" true && ! flock -xn "$2" true'
     result = subprocess.run(
         ["bash", "-ec", command, "bash", str(helper), str(lock)],
         check=False,
@@ -50,9 +43,7 @@ def test_workload_lock_contention(tmp_path: Path) -> None:
     lock.touch()
     (tmp_path / "admission").mkdir()
     helper = tmp_path / "helper.sh"
-    helper.write_text(
-        source.read_text().replace("/var/lib/forge-ci-locks", str(tmp_path))
-    )
+    helper.write_text(source.read_text().replace("/var/lib/forge-ci-locks", str(tmp_path)))
     result = subprocess.run(
         [
             "bash",

@@ -143,9 +143,7 @@ class Certification:
 def select_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Prefer a successful result and then the newest active run."""
     successful = [
-        run
-        for run in runs
-        if run["status"] == "completed" and run["conclusion"] == "success"
+        run for run in runs if run["status"] == "completed" and run["conclusion"] == "success"
     ]
     active = [run for run in runs if run["status"] != "completed"]
     return max(successful or active, key=lambda run: run["id"], default=None)
@@ -191,23 +189,18 @@ def dispatch(
 
     while time.monotonic() < deadline:
         try:
-            runs = workflow_history(
-                f"{context.workflow}/runs", start, datetime.now(UTC), deadline
-            )
+            runs = workflow_history(f"{context.workflow}/runs", start, datetime.now(UTC), deadline)
         except MonitoringError as exc:
             print(f"{repo}: discovery read failed: {exc}", file=sys.stderr)
         else:
             matches = [
-                run
-                for run in runs
-                if run["id"] not in previous_ids and context.matches(run, title)
+                run for run in runs if run["id"] not in previous_ids and context.matches(run, title)
             ]
             if matches:
                 return int(max(matches, key=lambda run: run["id"])["id"])
         pause(deadline, 3)
     raise MonitoringError(
-        f"dispatch could not be confirmed ({dispatch_error}); "
-        f"reconcile {request} before retrying"
+        f"dispatch could not be confirmed ({dispatch_error}); reconcile {request} before retrying"
     )
 
 
@@ -226,10 +219,7 @@ def monitor(context: Certification, run_id: int, title: str) -> str:
             if not context.matches(run, title):
                 actor = run.get("actor")
                 incomplete = (
-                    not all(
-                        run.get(key)
-                        for key in ("display_title", "event", "head_branch")
-                    )
+                    not all(run.get(key) for key in ("display_title", "event", "head_branch"))
                     or not isinstance(actor, dict)
                     or not actor.get("login")
                 )
@@ -309,18 +299,12 @@ def certify_ordered(
 ) -> list[tuple[bool, str]]:
     """Run independent consumers concurrently and block descendants of failed gates."""
     pending = dict(targets)
-    if len(pending) != len(targets) or any(
-        deps - pending.keys() for deps in dependencies.values()
-    ):
+    if len(pending) != len(targets) or any(deps - pending.keys() for deps in dependencies.values()):
         raise ValueError("Invalid certification graph")
     outcomes: dict[str, tuple[bool, str]] = {}
     with ThreadPoolExecutor(max_workers=12) as workers:
         while pending:
-            ready = [
-                name
-                for name in pending
-                if dependencies.get(name, set()) <= outcomes.keys()
-            ]
+            ready = [name for name in pending if dependencies.get(name, set()) <= outcomes.keys()]
             if not ready:
                 raise ValueError("Cyclic certification graph")
             jobs = {}
@@ -348,19 +332,13 @@ def main() -> int:
     ):
         raise SystemExit("Empty, incomplete or duplicate certification targets")
     targets = [(row[0], row[1]) for row in rows]
-    dependencies = {
-        row[0]: set(row[3].split(",")) for row in rows if len(row) > 3 and row[3]
-    }
+    dependencies = {row[0]: set(row[3].split(",")) for row in rows if len(row) > 3 and row[3]}
     supplied_run = os.environ.get("FORGE_CI_CERTIFICATION_RUN_ID")
     correlation = supplied_run or os.environ["GITHUB_RUN_ID"]
     central = os.environ["GH_REPO"]
     actor = os.environ["FORGE_CI_ACTOR"]
     owner = sys.argv[1]
-    if (
-        not re.fullmatch(r"[0-9]+", correlation)
-        or not central.startswith(f"{owner}/")
-        or not actor
-    ):
+    if not re.fullmatch(r"[0-9]+", correlation) or not central.startswith(f"{owner}/") or not actor:
         raise SystemExit("Expected a valid certification run ID, repository and actor")
     deadline = time.monotonic() + SEARCH_TIMEOUT
     try:
@@ -379,19 +357,14 @@ def main() -> int:
         original_actor = anchor["actor"]["login"]
         context = Certification(owner, central, actor, original_actor, correlation)
         start = datetime.fromisoformat(anchor["created_at"])
-        history = workflow_history(
-            f"{context.workflow}/runs", start, datetime.now(UTC), deadline
-        )
+        history = workflow_history(f"{context.workflow}/runs", start, datetime.now(UTC), deadline)
     except (MonitoringError, KeyError, TypeError, ValueError) as exc:
         results = [
-            (False, f"{repo}: monitoring unavailable (run history): {exc}")
-            for repo, _ in targets
+            (False, f"{repo}: monitoring unavailable (run history): {exc}") for repo, _ in targets
         ]
     else:
         results = certify_ordered(context, targets, dependencies, history)
-    report = "\n".join(
-        ["### Consumer certification"] + [f"- {message}" for _, message in results]
-    )
+    report = "\n".join(["### Consumer certification"] + [f"- {message}" for _, message in results])
     print(report, flush=True)
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")

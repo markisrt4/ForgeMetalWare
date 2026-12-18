@@ -79,8 +79,7 @@ class LiveReport:
         if plain:
             return
         if any(
-            os.environ.get(key, "").lower() in {"1", "true"}
-            for key in ("CI", "GITHUB_ACTIONS")
+            os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
         ):
             return
         if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
@@ -154,8 +153,7 @@ class LiveReport:
         events = list(self.events)
         counts = Counter(event.outcome for event in events)
         completed = sum(
-            counts[key]
-            for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "CANCELLED")
+            counts[key] for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "CANCELLED")
         )
         total = len(events)
         percent = int(100 * completed / total) if total else 0
@@ -262,8 +260,7 @@ class LiveReport:
                 height=len(rows) + 2,
             )
         activity = rich_text(
-            "\n".join(self.recent_lines()[-(activity_height - 2) :])
-            or "Waiting for output...",
+            "\n".join(self.recent_lines()[-(activity_height - 2) :]) or "Waiting for output...",
             no_wrap=True,
             overflow="ellipsis",
             style=self.activity_style(),
@@ -385,9 +382,7 @@ class LiveReport:
             value = int(percentage[1] or percentage[2])
             if 0 <= value <= 100:
                 self.pytest_percent = max(self.pytest_percent or 0, value)
-        progress = re.fullmatch(
-            r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean
-        )
+        progress = re.fullmatch(r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean)
         if (
             progress
             and any(marker in progress[1] for marker in "FEX")

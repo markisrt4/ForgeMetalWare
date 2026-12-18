@@ -72,9 +72,7 @@ def test_missing_required_and_optional_with_markers(monkeypatch, tmp_path, capsy
         "[project]\ndependencies=['example_pkg >=1', 'win-only; sys_platform == \"win32\"']\n"
         "[dependency-groups]\nforge-optional=['optional']\n"
     )
-    monkeypatch.setattr(
-        metadata, "distribution", Mock(side_effect=metadata.PackageNotFoundError)
-    )
+    monkeypatch.setattr(metadata, "distribution", Mock(side_effect=metadata.PackageNotFoundError))
     assert revisions.main(["check", "--json"], root=tmp_path) == 1
     result = json.loads(capsys.readouterr().out)["dependencies"]
     assert [(row["name"], row["result"]) for row in result] == [
@@ -103,18 +101,14 @@ def test_termux_markers_and_opt_in_extra(monkeypatch, tmp_path):
 def test_published_constraints(monkeypatch, tmp_path, version, result):
     write_manifest(tmp_path, "Example_Pkg>=1,<2")
     installed(monkeypatch, tmp_path, None, version)
-    assert (
-        revisions.inspect(revisions.declarations(tmp_path)["example-pkg"]).result
-        == result
-    )
+    assert revisions.inspect(revisions.declarations(tmp_path)["example-pkg"]).result == result
 
 
 def test_conflicting_normalized_pins_are_a_configuration_error(tmp_path, capsys):
     write_manifest(tmp_path, REQUIREMENT, f"example-pkg @ git+{URL}@{STALE}")
     assert revisions.main(["check", "--json"], root=tmp_path) == 1
     assert (
-        "Conflicting declarations for example-pkg"
-        in json.loads(capsys.readouterr().out)["error"]
+        "Conflicting declarations for example-pkg" in json.loads(capsys.readouterr().out)["error"]
     )
 
 
@@ -196,10 +190,7 @@ def test_local_package_source(monkeypatch, tmp_path):
     checkout.mkdir()
     write_manifest(tmp_path, f"example_pkg @ {checkout.as_uri()}")
     installed(monkeypatch, tmp_path, {"url": checkout.as_uri(), "dir_info": {}})
-    assert (
-        revisions.inspect(revisions.declarations(tmp_path)["example-pkg"]).result
-        == "matching"
-    )
+    assert revisions.inspect(revisions.declarations(tmp_path)["example-pkg"]).result == "matching"
 
 
 @pytest.mark.parametrize(
@@ -297,9 +288,7 @@ def test_actual_interpreter_selection_uses_its_metadata(tmp_path):
                 "--dry-run",
                 "example-pkg",
             ]
-            blocked = subprocess.run(
-                command, capture_output=True, text=True, check=False
-            )
+            blocked = subprocess.run(command, capture_output=True, text=True, check=False)
             assert blocked.returncode == 1
             preview = subprocess.run(
                 [*command, "--replace-local"],
@@ -308,13 +297,8 @@ def test_actual_interpreter_selection_uses_its_metadata(tmp_path):
                 check=True,
             )
             assert f"Python (runtime): {selected}" in preview.stdout
-            assert (
-                f"would replace the local/editable installation with {PIN}"
-                in preview.stdout
-            )
-            assert (
-                json.loads((dist / "direct_url.json").read_text())["archive_info"] == {}
-            )
+            assert f"would replace the local/editable installation with {PIN}" in preview.stdout
+            assert json.loads((dist / "direct_url.json").read_text())["archive_info"] == {}
 
 
 def test_credentials_are_never_reported(monkeypatch, tmp_path, capsys):
@@ -322,9 +306,7 @@ def test_credentials_are_never_reported(monkeypatch, tmp_path, capsys):
     installed(
         monkeypatch,
         tmp_path,
-        git_metadata(
-            STALE, "https://private:secret@example.invalid/org/library.git?token=secret"
-        ),
+        git_metadata(STALE, "https://private:secret@example.invalid/org/library.git?token=secret"),
     )
     assert revisions.main(["status", "--json"], root=tmp_path) == 0
     message = capsys.readouterr().out
@@ -333,10 +315,7 @@ def test_credentials_are_never_reported(monkeypatch, tmp_path, capsys):
     assert not revisions.check(tmp_path)
     error = capsys.readouterr().err
     assert (
-        PIN in error
-        and STALE in error
-        and sys.executable in error
-        and "dependencies sync" in error
+        PIN in error and STALE in error and sys.executable in error and "dependencies sync" in error
     )
 
 
@@ -361,12 +340,8 @@ def test_quality_stage_blocks_pytest_and_ruff(tmp_path):
 def test_hosted_provisioning_checks_with_consumer_interpreter():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / ".github/workflows/hosted-validation.yml").read_text()
-    assert workflow.index("consumer setup &&") < workflow.index(
-        "consumer dependencies check"
-    )
-    assert workflow.index("consumer dependencies check") < workflow.index(
-        "consumer validate"
-    )
+    assert workflow.index("consumer setup &&") < workflow.index("consumer dependencies check")
+    assert workflow.index("consumer dependencies check") < workflow.index("consumer validate")
     action = (root / ".github/actions/provision-quality/action.yml").read_text()
     assert '.venv-quality/bin/python -I "$verifier" check' in action
     assert '--quality-extras "$TARGET_REPO"' in action
@@ -408,9 +383,7 @@ def test_local_sync_does_not_fetch_build_dependencies(monkeypatch, tmp_path):
     monkeypatch.setattr(revisions, "inspect", Mock(return_value=verified))
     pip = Mock(return_value=subprocess.CompletedProcess([], 0))
     monkeypatch.setattr(revisions.subprocess, "run", pip)
-    assert revisions.synchronize(
-        dep, revisions.Status(dep.name, dep.source), dry_run=False
-    )
+    assert revisions.synchronize(dep, revisions.Status(dep.name, dep.source), dry_run=False)
     assert "--no-build-isolation" in pip.call_args.args[0]
     assert "--no-deps" in pip.call_args.args[0]
 
@@ -430,9 +403,7 @@ def test_local_wheel_replacement_is_verified(monkeypatch, tmp_path, capsys):
     assert revisions.main(["sync", "example-pkg"], root=tmp_path) == 1
     assert "--replace-local" in capsys.readouterr().err
     pip.assert_not_called()
-    assert (
-        revisions.main(["sync", "example-pkg", "--replace-local"], root=tmp_path) == 1
-    )
+    assert revisions.main(["sync", "example-pkg", "--replace-local"], root=tmp_path) == 1
     assert "verification after installation failed" in capsys.readouterr().err
     assert pip.call_args.args[0][-1] == REQUIREMENT
 

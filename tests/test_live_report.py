@@ -86,9 +86,7 @@ def test_display_key_toggle(monkeypatch) -> None:
     report = LiveReport(plain=True, stages=["Pytest"])
     report.advanced = False
     report.input_fd = 10
-    monkeypatch.setattr(
-        "forge_core.live_report.select.select", lambda *_: ([10], [], [])
-    )
+    monkeypatch.setattr("forge_core.live_report.select.select", lambda *_: ([10], [], []))
     monkeypatch.setattr("forge_core.live_report.os.read", lambda *_: b"a")
     report.poll_keys()
     assert report.advanced

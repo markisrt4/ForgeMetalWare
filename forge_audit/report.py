@@ -38,16 +38,12 @@ def render_report(
         results = [
             {
                 "ruleId": record.detector,
-                "level": "error"
-                if record.severity in ("high", "critical")
-                else "warning",
+                "level": "error" if record.severity in ("high", "critical") else "warning",
                 "message": {"text": "Privacy candidate: " + record.detector},
                 "locations": [
                     {
                         "physicalLocation": {
-                            "artifactLocation": {
-                                "uri": quote(record.file, errors="replace")
-                            },
+                            "artifactLocation": {"uri": quote(record.file, errors="replace")},
                             "region": {"startLine": record.line},
                         }
                     }
@@ -69,9 +65,7 @@ def render_report(
                 ],
             }
         )
-    return "\n".join(
-        [json.dumps(asdict(record)) for record in records] + [json.dumps(summary)]
-    )
+    return "\n".join([json.dumps(asdict(record)) for record in records] + [json.dumps(summary)])
 
 
 def render_registry(reports: list[tuple[str, int, str]], format_name: str) -> str:

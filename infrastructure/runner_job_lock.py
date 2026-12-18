@@ -50,9 +50,7 @@ def hold(pidfd: int, ready: int, root: Path, worker: int | None = None) -> None:
                 )
 
                 membership = Path(f"/proc/{worker}/cgroup").read_text().strip()
-                if not membership.startswith("0::/") or not membership.endswith(
-                    "/runner"
-                ):
+                if not membership.startswith("0::/") or not membership.endswith("/runner"):
                     return
                 parent = (Path("/sys/fs/cgroup") / membership[4:]).parent
                 module.create_job_group(parent, worker)

@@ -23,9 +23,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/ruff-quality
     ],
 )
 @pytest.mark.parametrize("repository", ["libNetworkForge", "libWeatherForge"])
-def test_authorization(
-    tmp_path, branch, default, protected, requested, allowed, repository
-):
+def test_authorization(tmp_path, branch, default, protected, requested, allowed, repository):
     """Execute the actual workflow policy with a mocked GitHub API."""
     workflow = WORKFLOW.read_text()
     policy = workflow.split("  authorize:\n", 1)[1].split("  quality:\n", 1)[0]
@@ -61,17 +59,11 @@ def test_publish_requires_all_validation_jobs():
     """Guard the actual workflow dependency graph and success conditions."""
     workflow = WORKFLOW.read_text()
     publish = workflow.split("  publish:\n", 1)[1].split("    runs-on:", 1)[0]
-    assert (
-        "needs: [authorize, quality, static, types, unit, build, specialized]"
-        in publish
-    )
+    assert "needs: [authorize, quality, static, types, unit, build, specialized]" in publish
     for job in ("authorize", "quality", "static", "types", "unit", "specialized"):
         assert f"needs.{job}.result == 'success'" in publish
     assert "needs.build.result == 'success'" in publish
-    assert (
-        "inputs.repository == 'OpenRoadCode' && needs.build.result == 'skipped'"
-        in publish
-    )
+    assert "inputs.repository == 'OpenRoadCode' && needs.build.result == 'skipped'" in publish
     assert "needs.authorize.outputs.apply == 'true'" in publish
     assert "needs.quality.outputs.changed == 'true'" in publish
     assert "!cancelled()" in publish
@@ -103,9 +95,7 @@ def test_agent_authorization_checks_out_exact_ancestor(tmp_path, agent):
             cwd=source,
             check=True,
         )
-        return subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=source, text=True
-        ).strip()
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
 
     requested = commit("Initial policy")
     config.write_text('schema_version = 1\nlanguage = "cpp"\n')
@@ -159,8 +149,7 @@ def test_legacy_installers_inherit_distribution_repository(name):
     workflow = WORKFLOW.with_name(f"{name}-validation.yml").read_text()
     assert (
         "    env:\n"
-        "      FORGE_CI_DIST_REPOSITORY: ${{ vars.FORGE_CI_DIST_REPOSITORY }}\n"
-        in workflow
+        "      FORGE_CI_DIST_REPOSITORY: ${{ vars.FORGE_CI_DIST_REPOSITORY }}\n" in workflow
     )
 
 
@@ -172,9 +161,7 @@ def test_hosted_quality_extras(tmp_path):
     assert quality_extras(registry, "libWeatherForge") == "dev,quality,api,moon,radar"
     assert quality_extras(registry, "libSDRForge") == "dev,quality"
     invalid = tmp_path / "repositories.toml"
-    invalid.write_text(
-        'schema_version = 1\n[repositories.example]\nquality_extras = ["bad]"]\n'
-    )
+    invalid.write_text('schema_version = 1\n[repositories.example]\nquality_extras = ["bad]"]\n')
     with pytest.raises(ValueError, match="Invalid quality extras"):
         quality_extras(invalid, "example")
 
@@ -191,9 +178,7 @@ def test_child_registry_authorization(name):
 
 def test_empty_extras_provisioning():
     """Avoid constructing an empty editable extras selector."""
-    action = (
-        WORKFLOW.parents[2] / ".github/actions/provision-quality/action.yml"
-    ).read_text()
+    action = (WORKFLOW.parents[2] / ".github/actions/provision-quality/action.yml").read_text()
     assert "project=." in action
     assert 'if [[ -n "$requested_extras" ]]; then' in action
     assert 'pip install -e "$project"' in action

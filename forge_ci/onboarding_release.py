@@ -30,9 +30,7 @@ def verify_checksums(directory: Path, version: str) -> None:
 
 def verify_release(distribution: str, version: str) -> None:
     """Download public release assets and verify integrity before provisioning."""
-    if not valid_repository(distribution) or not re.fullmatch(
-        r"\d+\.\d+\.\d+", version
-    ):
+    if not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid release identity")
     with tempfile.TemporaryDirectory(prefix="forge-release-") as work:
         directory = Path(work)
@@ -41,9 +39,7 @@ def verify_release(distribution: str, version: str) -> None:
             "bootstrap_quality.sh",
             f"forge_ci-{version}-py3-none-any.whl",
         ):
-            url = (
-                f"https://github.com/{distribution}/releases/download/v{version}/{name}"
-            )
+            url = f"https://github.com/{distribution}/releases/download/v{version}/{name}"
             subprocess.run(
                 [
                     "curl",

@@ -58,9 +58,7 @@ def normalize(name: str) -> str:
 
 def git_source(url: str, *, declaration: bool = False) -> str:
     """Compare SSH and HTTPS Git transport without exposing user information."""
-    if not declaration and (
-        scp := re.fullmatch(r"(?:[^@/:]+@)?([A-Za-z0-9.-]+):([^/].*)", url)
-    ):
+    if not declaration and (scp := re.fullmatch(r"(?:[^@/:]+@)?([A-Za-z0-9.-]+):([^/].*)", url)):
         url = f"ssh://{scp[1]}/{scp[2]}"
     parsed = urlsplit(url)
     if (
@@ -101,9 +99,7 @@ def local_path(url: str) -> Path:
     return path.resolve()
 
 
-def parse_requirement(
-    value: str, *, optional: bool, extras: tuple[str, ...]
-) -> Dependency | None:
+def parse_requirement(value: str, *, optional: bool, extras: tuple[str, ...]) -> Dependency | None:
     """Read PEP 508 declarations and require full commit IDs for VCS sources."""
     direct = DIRECT.fullmatch(value)
     version = ""
@@ -124,12 +120,8 @@ def parse_requirement(
             return None
         name, url = requirement.name, requirement.url
         version = str(requirement.specifier)
-        extra_suffix = (
-            f"[{','.join(sorted(requirement.extras))}]" if requirement.extras else ""
-        )
-        value = (
-            f"{name}{extra_suffix} @ {url}" if url else f"{name}{extra_suffix}{version}"
-        )
+        extra_suffix = f"[{','.join(sorted(requirement.extras))}]" if requirement.extras else ""
+        value = f"{name}{extra_suffix} @ {url}" if url else f"{name}{extra_suffix}{version}"
     source = revision = ""
     if url:
         if url.startswith("git+"):
@@ -141,17 +133,12 @@ def parse_requirement(
             source = local_path(url).as_uri()
         if any(char.isspace() or ord(char) < 32 for char in url):
             raise ValueError(f"Invalid source for {name}")
-    return Dependency(
-        normalize(name), value, version, source, revision.lower(), optional
-    )
+    return Dependency(normalize(name), value, version, source, revision.lower(), optional)
 
 
 def is_termux() -> bool:
     """Detect Android's Termux Python environment."""
-    return bool(
-        os.environ.get("TERMUX_VERSION")
-        or "/com.termux/" in os.environ.get("PREFIX", "")
-    )
+    return bool(os.environ.get("TERMUX_VERSION") or "/com.termux/" in os.environ.get("PREFIX", ""))
 
 
 def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependency]:
@@ -177,16 +164,10 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
         ]
         result: dict[str, Dependency] = {}
         for values, optional_dependency, project_requirement in sources:
-            if not isinstance(values, list) or not all(
-                isinstance(item, str) for item in values
-            ):
-                raise ValueError(
-                    "Dependency declarations must be arrays of PEP 508 strings"
-                )
+            if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+                raise ValueError("Dependency declarations must be arrays of PEP 508 strings")
             for value in values:
-                dep = parse_requirement(
-                    value, optional=optional_dependency, extras=extras
-                )
+                dep = parse_requirement(value, optional=optional_dependency, extras=extras)
                 if dep is None:
                     continue
                 previous = result.get(dep.name)
@@ -196,12 +177,8 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
                     previous.version,
                 ) != (dep.source, dep.revision, dep.version):
                     raise ValueError(f"Conflicting declarations for {dep.name}")
-                if previous is None or (
-                    not dep.optional and not previous.project_requirement
-                ):
-                    result[dep.name] = replace(
-                        dep, project_requirement=project_requirement
-                    )
+                if previous is None or (not dep.optional and not previous.project_requirement):
+                    result[dep.name] = replace(dep, project_requirement=project_requirement)
         return result
     except (AttributeError, TypeError, tomllib.TOMLDecodeError):
         raise ValueError("Invalid dependency manifest") from None
@@ -209,9 +186,7 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
 
 def git_read(path: Path, *args: str) -> str:
     """Read local Git state without running hooks or printing Git diagnostics."""
-    env = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["GIT_OPTIONAL_LOCKS"] = "0"
     return subprocess.check_output(
         ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args],
@@ -232,9 +207,7 @@ def compare_source(status: Status, dep: Dependency, direct: dict[str, object]) -
         return "invalid-metadata"
     if "dir_info" in kinds:
         info = direct["dir_info"]
-        if not isinstance(info, dict) or not isinstance(
-            info.get("editable", False), bool
-        ):
+        if not isinstance(info, dict) or not isinstance(info.get("editable", False), bool):
             return "invalid-metadata"
         status.editable = info.get("editable", False)
         status.provenance = "editable" if status.editable else "local"
@@ -246,16 +219,12 @@ def compare_source(status: Status, dep: Dependency, direct: dict[str, object]) -
             if not path.is_dir():
                 return "unverifiable"
             try:
-                checkout = Path(
-                    git_read(path, "rev-parse", "--show-toplevel")
-                ).resolve()
+                checkout = Path(git_read(path, "rev-parse", "--show-toplevel")).resolve()
                 if dep.revision and checkout != path:
                     return "unverifiable"
             except (OSError, subprocess.SubprocessError):
                 return (
-                    "unverifiable"
-                    if dep.revision
-                    else compare_version(status, dep, path.as_uri())
+                    "unverifiable" if dep.revision else compare_version(status, dep, path.as_uri())
                 )
             status.revision = git_read(path, "rev-parse", "HEAD")
             if git_read(
@@ -267,15 +236,9 @@ def compare_source(status: Status, dep: Dependency, direct: dict[str, object]) -
             ):
                 return "dirty-editable"
             if dep.revision:
-                status.source = git_source(
-                    git_read(path, "remote", "get-url", "origin")
-                )
+                status.source = git_source(git_read(path, "remote", "get-url", "origin"))
                 return compare_revision(status, dep, status.source)
-        return (
-            compare_version(status, dep, path.as_uri())
-            if not dep.revision
-            else "unverifiable"
-        )
+        return compare_version(status, dep, path.as_uri()) if not dep.revision else "unverifiable"
     if "vcs_info" in kinds:
         if direct.get("subdirectory") is not None:
             return "unverifiable"
@@ -299,18 +262,14 @@ def compare_source(status: Status, dep: Dependency, direct: dict[str, object]) -
     if urlsplit(url).scheme == "file":
         status.source = local_path(url).as_uri()
         status.provenance = "local"
-    return (
-        "unverifiable" if dep.revision else compare_version(status, dep, status.source)
-    )
+    return "unverifiable" if dep.revision else compare_version(status, dep, status.source)
 
 
 def compare_revision(status: Status, dep: Dependency, source: str) -> str:
     """Require both the expected repository and the exact installed Git object."""
     if source != dep.source:
         return "source-mismatch"
-    return (
-        "matching" if status.revision.lower() == dep.revision else "revision-mismatch"
-    )
+    return "matching" if status.revision.lower() == dep.revision else "revision-mismatch"
 
 
 def compare_version(status: Status, dep: Dependency, source: str = "") -> str:
@@ -321,9 +280,7 @@ def compare_version(status: Status, dep: Dependency, source: str = "") -> str:
         from packaging.specifiers import SpecifierSet
         from packaging.version import Version
 
-        if not SpecifierSet(dep.version).contains(
-            Version(status.version), prereleases=True
-        ):
+        if not SpecifierSet(dep.version).contains(Version(status.version), prereleases=True):
             return "version-mismatch"
     return "matching"
 
@@ -359,15 +316,11 @@ def inspect(dep: Dependency) -> Status:
                 status.result = "unverifiable"
                 status.provenance = "legacy-editable"
                 return status
-            status.result = (
-                "unverifiable" if dep.source else compare_version(status, dep)
-            )
+            status.result = "unverifiable" if dep.source else compare_version(status, dep)
         else:
             info = json.loads(raw)
             status.result = (
-                compare_source(status, dep, info)
-                if isinstance(info, dict)
-                else "invalid-metadata"
+                compare_source(status, dep, info) if isinstance(info, dict) else "invalid-metadata"
             )
     except (OSError, ValueError, TypeError):
         status.result = "invalid-metadata"
@@ -409,7 +362,9 @@ def repair_instructions(
     policy = repair_policy(dep, status)
     if policy == "manual":
         if status.result == "invalid-metadata":
-            return "Repair: use a clean environment or repair the invalid package metadata manually."
+            return (
+                "Repair: use a clean environment or repair the invalid package metadata manually."
+            )
         return (
             "Repair: build a wheel from a separate copy and declare that wheel or an exact Git "
             "revision. Building from the declared source directory can change its files."
@@ -446,9 +401,7 @@ def synchronize(
     if policy == "manual" or (policy == "replace-local" and not replace_local):
         print(
             f"{dep.name}: blocked ({status.result}).\n"
-            + repair_instructions(
-                root or Path.cwd(), dep, status, extras=extras, context=context
-            ),
+            + repair_instructions(root or Path.cwd(), dep, status, extras=extras, context=context),
             file=sys.stderr,
         )
         return False
@@ -662,9 +615,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         if args.environment:
             command.extend(("--environment", args.environment))
         try:
-            return subprocess.run(
-                command, cwd=args.project_root or root, check=False
-            ).returncode
+            return subprocess.run(command, cwd=args.project_root or root, check=False).returncode
         except OSError:
             parser.error("Could not start the selected Python interpreter")
     if args.action != "sync" and args.dry_run:
@@ -721,13 +672,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             dep.name
             for dep, status in statuses
             if repair_policy(dep, status) == "manual"
-            or (
-                repair_policy(dep, status) == "replace-local" and not args.replace_local
-            )
-            or (
-                status.result == "matching"
-                and (status.editable or status.provenance == "local")
-            )
+            or (repair_policy(dep, status) == "replace-local" and not args.replace_local)
+            or (status.result == "matching" and (status.editable or status.provenance == "local"))
         ]
         if protected:
             print("Protected dependencies: " + ", ".join(protected), file=sys.stderr)
@@ -749,9 +695,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 synchronize(dep, status, dry_run=True, replace_local=args.replace_local)
             resolved = True
         else:
-            resolved = reconcile_requirements(
-                active, dry_run=args.dry_run, json_output=args.json
-            )
+            resolved = reconcile_requirements(active, dry_run=args.dry_run, json_output=args.json)
         health: int | None = None
         if resolved and not args.dry_run:
             health = subprocess.run(
@@ -783,9 +727,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             )
         return int(not success)
     failures = [
-        status
-        for _, status in statuses
-        if status.result not in {"matching", "optional-missing"}
+        status for _, status in statuses if status.result not in {"matching", "optional-missing"}
     ]
     if args.json:
         print(
@@ -802,9 +744,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             )
         )
     else:
-        print(
-            f"Python ({environment_label(args.environment)}): {sys.executable} ({sys.prefix})"
-        )
+        print(f"Python ({environment_label(args.environment)}): {sys.executable} ({sys.prefix})")
         for _, status in statuses:
             print(
                 f"{status.name}: {status.result}; expected {status.expected}; "

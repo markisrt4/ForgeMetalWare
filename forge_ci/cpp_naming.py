@@ -10,9 +10,7 @@ CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
 TOKEN = re.compile(
     r'R"([^ ()\\\t\n]{0,16})\([\s\S]*?\)\1"|//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
 )
-CLASS = re.compile(
-    r"\b(?:class|struct)\s+(\w+)\s*(?:<[^;{}]*>\s*)?(?:final\s*)?(?::[^;{}]+)?\s*\{"
-)
+CLASS = re.compile(r"\b(?:class|struct)\s+(\w+)\s*(?:<[^;{}]*>\s*)?(?:final\s*)?(?::[^;{}]+)?\s*\{")
 PURE = re.compile(r"\)\s*[^;{}]*?=\s*0\s*;")
 INTERFACE_NAME = re.compile(r"[A-Z][A-Za-z0-9]*If")
 INTERFACE_FILE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*_if")
@@ -49,9 +47,7 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
     findings: list[tuple[str, str]] = []
     expected = ".hpp" if suffix.lower() in HEADER_SUFFIXES else ".cpp"
     if suffix != expected:
-        findings.append(
-            ("CPP003" if expected == ".hpp" else "CPP004", f"Use {expected}")
-        )
+        findings.append(("CPP003" if expected == ".hpp" else "CPP004", f"Use {expected}"))
     interfaces = []
     concrete = []
     for match in CLASS.finditer(clean):
@@ -76,9 +72,7 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         else:
             concrete.append(name)
     if interfaces and not INTERFACE_FILE.fullmatch(path.stem):
-        findings.append(
-            ("CPP002", "Interface filename must be snake_case ending in _if")
-        )
+        findings.append(("CPP002", "Interface filename must be snake_case ending in _if"))
     if interfaces and concrete:
         findings.append(("CPP006", "Separate interface and concrete class definitions"))
     elif path.stem.endswith("_if") and concrete:

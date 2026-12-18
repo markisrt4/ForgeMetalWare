@@ -22,6 +22,4 @@ def test_address_candidate() -> None:
 
 def test_private_key_marker() -> None:
     """Private key markers are critical findings."""
-    assert scan_text("-----BEGIN " + "PRIVATE KEY-----") == [
-        Finding(1, "private_key", "critical")
-    ]
+    assert scan_text("-----BEGIN " + "PRIVATE KEY-----") == [Finding(1, "private_key", "critical")]

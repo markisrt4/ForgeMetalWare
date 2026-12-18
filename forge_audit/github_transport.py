@@ -66,8 +66,4 @@ class GitHubAuditTransport:
             None,
         )
         title = self.title(request, correlation)
-        return [
-            run["id"]
-            for run in result["workflow_runs"]
-            if run["display_title"] == title
-        ]
+        return [run["id"] for run in result["workflow_runs"] if run["display_title"] == title]

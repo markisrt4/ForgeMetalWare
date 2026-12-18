@@ -43,9 +43,7 @@ def test_existing_pr(tmp_path: Path) -> None:
         ) as capture,
         patch.object(github_tools, "clipboard") as clipboard,
     ):
-        assert (
-            github_tools.main(["--repo", str(tmp_path), "open-pr", "--no-browser"]) == 0
-        )
+        assert github_tools.main(["--repo", str(tmp_path), "open-pr", "--no-browser"]) == 0
         assert capture.call_count == 3
         clipboard.assert_called_once_with("https://github.com/owner/repo/pull/1")
 
@@ -65,9 +63,7 @@ def test_remote_mismatch(tmp_path: Path) -> None:
             ],
         ) as capture,
     ):
-        assert (
-            github_tools.main(["--repo", str(tmp_path), "open-pr", "--no-browser"]) == 1
-        )
+        assert github_tools.main(["--repo", str(tmp_path), "open-pr", "--no-browser"]) == 1
         assert capture.call_count == 5
 
 

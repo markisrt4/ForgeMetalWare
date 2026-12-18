@@ -42,10 +42,7 @@ def verify_candidate(directory: Path, version: str, sha: str) -> str:
         "bootstrap_quality.sh",
         f"forge_ci-{version}-py3-none-any.whl",
     ]
-    if any(
-        not (directory / name).is_file() or (directory / name).is_symlink()
-        for name in files
-    ):
+    if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in files):
         raise ValueError("Missing or unsafe package candidate")
     if (directory / "REVISION").read_text().strip() != sha:
         raise ValueError("Candidate revision mismatch")
@@ -109,22 +106,12 @@ def release(args: argparse.Namespace) -> int:
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     endpoint = f"repos/{repo}"
     remote = github(endpoint)
-    if (
-        remote["full_name"] != repo
-        or type(remote["id"]) is not int
-        or remote["id"] <= 0
-    ):
+    if remote["full_name"] != repo or type(remote["id"]) is not int or remote["id"] <= 0:
         raise ValueError("Repository mismatch")
     workflow = endpoint + "/actions/workflows/package-release.yml"
-    key = ExecutionKey(
-        "release", int(remote["owner"]["id"]), remote["id"], tag, "package"
-    )
+    key = ExecutionKey("release", int(remote["owner"]["id"]), remote["id"], tag, "package")
     state = (
-        Path(
-            subprocess.check_output(
-                ["git", "rev-parse", "--absolute-git-dir"], text=True
-            ).strip()
-        )
+        Path(subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], text=True).strip())
         / "forge-release.sqlite3"
     )
     digest = ""
@@ -134,17 +121,14 @@ def release(args: argparse.Namespace) -> int:
         if subprocess.check_output(["git", "status", "--porcelain"]):
             raise ValueError("Clean checkout required")
         if (
-            tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
-            != version
+            tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"] != version
             or github(endpoint + "/commits/main")["sha"] != sha
         ):
             raise ValueError("Version or main revision mismatch")
         if github(endpoint + "/git/matching-refs/tags/" + tag):
             raise ValueError("Existing or overlapping tag")
         digest = verify_candidate(args.dist, version, sha)
-        plan["consumer_revisions"] = verify_pins(
-            repo.split("/")[0], targets, version, github
-        )
+        plan["consumer_revisions"] = verify_pins(repo.split("/")[0], targets, version, github)
         gate = github(endpoint + f"/actions/runs/{args.gate}")
         if not (
             gate["head_sha"] == sha
@@ -182,9 +166,7 @@ def release(args: argparse.Namespace) -> int:
 
     def find(correlation: str) -> list[int]:
         """Reconcile an ambiguous submission without creating another one."""
-        runs = github(
-            workflow + "/runs?event=workflow_dispatch&branch=main&per_page=100"
-        )
+        runs = github(workflow + "/runs?event=workflow_dispatch&branch=main&per_page=100")
         return [
             r["id"]
             for r in runs["workflow_runs"]
@@ -210,9 +192,7 @@ def release(args: argparse.Namespace) -> int:
             ).fetchone()
             if row is None:
                 raise ValueError("No release reservation")
-        result = submit(
-            store, key, dispatch if args.action == "publish" else lambda _: 0, find
-        )
+        result = submit(store, key, dispatch if args.action == "publish" else lambda _: 0, find)
         print(
             json.dumps(
                 {

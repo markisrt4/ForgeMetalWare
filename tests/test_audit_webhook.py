@@ -20,9 +20,7 @@ from forge_audit.webhook import pull_request
         ("User", 7, 2, "push", False),
     ],
 )
-def test_sender(
-    sender_type: str, sender_id: int, head_id: int, event: str, accepted: bool
-) -> None:
+def test_sender(sender_type: str, sender_id: int, head_id: int, event: str, accepted: bool) -> None:
     """Accept only approved same-repository pull request events."""
     body = json.dumps(
         {
@@ -38,12 +36,8 @@ def test_sender(
     ).encode()
     secret = b"test-secret"
     signature = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
-    result = pull_request(
-        body, signature, secret, event, human_sender_ids=frozenset({7})
-    )
-    assert result == (
-        AuditRequest(1, 2, "a" * 40, "changed", "b" * 40) if accepted else None
-    )
+    result = pull_request(body, signature, secret, event, human_sender_ids=frozenset({7}))
+    assert result == (AuditRequest(1, 2, "a" * 40, "changed", "b" * 40) if accepted else None)
     assert pull_request(body, signature, secret, event) is None
     with pytest.raises(ValueError):
         pull_request(body, "sha256=" + "0" * 64, secret, event)

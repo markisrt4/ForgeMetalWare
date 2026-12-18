@@ -18,9 +18,7 @@ def consumer_files(
     cmake_directory: str = ".",
 ) -> dict[str, str]:
     """Render configuration and a checksum-verifying pinned installer."""
-    if not valid_repository(distribution) or not re.fullmatch(
-        r"\d+\.\d+\.\d+", version
-    ):
+    if not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid distribution repository or release version")
     if not re.fullmatch(
         r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",

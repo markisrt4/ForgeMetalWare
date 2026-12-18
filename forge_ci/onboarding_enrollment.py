@@ -26,9 +26,7 @@ def enroll(
         raise ValueError("Invalid branch")
     if ".." in branch or "//" in branch or branch.endswith(("/", ".")):
         raise ValueError("Invalid branch")
-    if any(
-        part.startswith(".") or part.endswith(".lock") for part in branch.split("/")
-    ):
+    if any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/")):
         raise ValueError("Invalid branch")
     if not re.fullmatch(
         r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
@@ -85,9 +83,7 @@ def enroll(
     if validation_only:
         addition += f"branches = {json.dumps([branch])}\n"
     else:
-        addition += (
-            f'release = {{ branch = {json.dumps(branch)}, pins = "installer" }}\n'
-        )
+        addition += f'release = {{ branch = {json.dumps(branch)}, pins = "installer" }}\n'
     if quality_extras is not None:
         addition += f"quality_extras = {json.dumps(quality_extras)}\n"
     if language == "mixed":

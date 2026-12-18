@@ -50,9 +50,7 @@ class SQLiteExecutionStore:
             raise RuntimeError("Execution reservation unavailable")
         return str(row[0]), inserted == 1
 
-    def record_run(
-        self, tenant: ExecutionTenant, correlation: str, run_id: int
-    ) -> None:
+    def record_run(self, tenant: ExecutionTenant, correlation: str, run_id: int) -> None:
         """Persist a receipt without replacing an existing external run ID."""
         if run_id <= 0:
             raise ValueError("Invalid execution run ID")

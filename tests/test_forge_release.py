@@ -8,9 +8,7 @@ import pytest
 from forge_ci.release import order, verify_candidate, version_tuple
 
 
-@pytest.mark.parametrize(
-    "version", ["01.0.0", "0.11", "v0.11.0", "0.11.0+dev", "0.11.0/other"]
-)
+@pytest.mark.parametrize("version", ["01.0.0", "0.11", "v0.11.0", "0.11.0+dev", "0.11.0/other"])
 def test_invalid_version(version: str) -> None:
     """Match the stable version grammar of the distribution workflow."""
     with pytest.raises(ValueError):

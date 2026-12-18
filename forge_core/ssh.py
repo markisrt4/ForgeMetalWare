@@ -15,9 +15,9 @@ def is_ssh(url: str) -> bool:
     """Distinguish scp-style Git destinations from paths and URI transports."""
     if "://" in url:
         return url.partition(":")[0].lower() in {"ssh", "git+ssh", "ssh+git"}
-    return bool(
-        re.match(r"^(?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+):(?!:).+", url)
-    ) and not bool(re.match(r"^[A-Za-z]:[\\/]", url))
+    return bool(re.match(r"^(?:[^/@:]+@)?(?:\[[^]]+\]|[^/:]+):(?!:).+", url)) and not bool(
+        re.match(r"^[A-Za-z]:[\\/]", url)
+    )
 
 
 def encrypted_header(header: bytes) -> bool:
@@ -87,9 +87,9 @@ def local_status() -> str:
                     timeout=3,
                     stdin=subprocess.DEVNULL,
                 )
-                agent = (
-                    {0: f"{len(result.stdout.splitlines())} identities", 1: "empty"}
-                ).get(result.returncode, "unreachable")
+                agent = ({0: f"{len(result.stdout.splitlines())} identities", 1: "empty"}).get(
+                    result.returncode, "unreachable"
+                )
         except (OSError, subprocess.TimeoutExpired):
             agent = "indeterminate"
     folder = Path.home() / ".ssh"

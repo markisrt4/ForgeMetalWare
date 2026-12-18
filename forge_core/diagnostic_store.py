@@ -24,26 +24,18 @@ def scope(root: Path) -> tuple[Path, str]:
             stderr=subprocess.DEVNULL,
         ).strip()
     except (OSError, subprocess.CalledProcessError):
-        directory_path = (
-            Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
-        )
+        directory_path = Path(tempfile.gettempdir()) / f"forge-diagnostics-{os.getuid()}"
         directory_path.mkdir(mode=0o700, exist_ok=True)
         info = directory_path.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
-            raise OSError("Diagnostic directory must be private")
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise OSError("Diagnostic directory must be private") from None
         digest = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
         return directory_path / f"{digest}.sqlite3", "non-git"
     branch = subprocess.check_output(
         ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root, text=True
     ).strip()
     if branch == "HEAD":
-        branch = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=root, text=True
-        ).strip()
+        branch = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     return Path(directory) / "forge-diagnostics.sqlite3", branch
 
 
@@ -90,19 +82,14 @@ class DiagnosticStore:
             return
         now = time.time()
         if len(payload) > 262144:
-            payload = (
-                payload[:262144]
-                + b"\n[Report truncated; consult full execution log.]\n"
-            )
+            payload = payload[:262144] + b"\n[Report truncated; consult full execution log.]\n"
         # Execution metadata changes on every run; deduplicate the diagnostic
         # body without treating different commits as equivalent.
         identity = re.sub(rb"(?m)^Diagnostic log: .*\n", b"", payload)
         identity = re.sub(rb"(?m)(?<=\s)\d+\.\d+s(?=\s|$)", b"<duration>", identity)
         digest = hashlib.sha256(identity).hexdigest()
         with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM reports WHERE created < ?", (now - 30 * 86400,)
-            )
+            connection.execute("DELETE FROM reports WHERE created < ?", (now - 30 * 86400,))
             connection.execute(
                 "INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT(branch, digest) DO UPDATE SET created=excluded.created, payload=excluded.payload",
                 (self.branch, digest, now, payload),
@@ -115,9 +102,7 @@ class DiagnosticStore:
     def reports(self, *, last: bool = False) -> list[bytes]:
         """Read reports in chronological order for the current branch."""
         with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM reports WHERE created < ?", (time.time() - 30 * 86400,)
-            )
+            connection.execute("DELETE FROM reports WHERE created < ?", (time.time() - 30 * 86400,))
             rows = connection.execute(
                 "SELECT payload FROM reports WHERE branch = ? "
                 "ORDER BY created DESC" + (" LIMIT 1" if last else ""),
@@ -127,9 +112,7 @@ class DiagnosticStore:
 
     def render(self, *, last: bool = False) -> bytes:
         """Combine retained reports with explicit execution boundaries."""
-        return b"\n\n===== Retained diagnostic report =====\n\n".join(
-            self.reports(last=last)
-        )
+        return b"\n\n===== Retained diagnostic report =====\n\n".join(self.reports(last=last))
 
     def active(self) -> bytes:
         """Render only unresolved issues without altering historical snapshots."""

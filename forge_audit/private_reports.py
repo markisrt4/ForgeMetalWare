@@ -73,11 +73,7 @@ def retain(root: Path, request: AuditRequest, correlation: str, report: str) -> 
         directory = directory / component
         directory.mkdir(mode=0o700, exist_ok=True)
         info = directory.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Unsafe report directory")
     path = directory / f"{correlation}.json"
     with tempfile.NamedTemporaryFile(
@@ -103,11 +99,7 @@ def expire(directory: Path, days: int) -> int:
     if days < 1:
         raise ValueError("Retention must be positive")
     info = directory.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Unsafe report directory")
     cutoff = time.time() - days * 86400
     removed = 0

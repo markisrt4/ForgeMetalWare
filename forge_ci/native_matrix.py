@@ -10,9 +10,7 @@ from forge_ci.native_build import build, build_directory
 from forge_ci.native_quality import analyze, test_native
 
 
-def expand(
-    root: Path, settings: dict[str, Any], matrix: dict[str, Any]
-) -> list[dict[str, Any]]:
+def expand(root: Path, settings: dict[str, Any], matrix: dict[str, Any]) -> list[dict[str, Any]]:
     """Validate and expand compiler, configuration and sanitizer axes."""
     if matrix.keys() - {"compilers", "configurations", "sanitizers"}:
         raise ValueError("Unknown native matrix axis")
@@ -49,15 +47,11 @@ def expand(
     return variants
 
 
-def run(
-    root: Path, roots: list[str], variants: list[dict[str, Any]], action: str
-) -> int:
+def run(root: Path, roots: list[str], variants: list[dict[str, Any]], action: str) -> int:
     """Run each variant sequentially and report its result."""
     failed = False
     for settings in variants:
-        print(
-            f"Native variant: {settings.get('directory', 'build/forge-ci')}", flush=True
-        )
+        print(f"Native variant: {settings.get('directory', 'build/forge-ci')}", flush=True)
         status = 0
         if action in {"build", "types", "test", "validate", "static"}:
             status = build(root, settings)

@@ -55,9 +55,7 @@ def installation_token(credentials, app):
     """Mint a token scoped to the central repository and Actions."""
     now = int(time.time())
     claims = {"iat": now - 30, "exp": now + 300, "iss": app["client_id"]}
-    message = (
-        b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(json.dumps(claims).encode())
-    )
+    message = b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(json.dumps(claims).encode())
     signature = subprocess.check_output(
         ["openssl", "dgst", "-sha256", "-sign", credentials / "agent-app-key"],
         input=message,
@@ -83,9 +81,7 @@ def dispatch(db, mint_token, repository, branch, sha):
             return None
         original_branch, correlation, run_id = row.branch, row.correlation, row.run_id
         if run_id is None and recover:
-            run_id = recover_run(
-                db, mint_token, repository, original_branch, sha, correlation
-            )
+            run_id = recover_run(db, mint_token, repository, original_branch, sha, correlation)
         if run_id is None:
             return 503, {
                 "error": "Dispatch outcome pending or unknown",
@@ -146,11 +142,7 @@ def recover_run(db, mint_token, repository, branch, sha, request_id):
             f"{WORKFLOW}/runs?event=workflow_dispatch&branch=main&per_page=100",
             mint_token(),
         )
-        matches = [
-            run["id"]
-            for run in result["workflow_runs"]
-            if run["display_title"] == title
-        ]
+        matches = [run["id"] for run in result["workflow_runs"] if run["display_title"] == title]
     except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
         return None
     if len(matches) != 1 or type(matches[0]) is not int or matches[0] < 1:
@@ -213,9 +205,7 @@ class Handler(BaseHTTPRequestHandler):
                 "sha",
             }:
                 raise ValueError
-            repository, branch, sha = (
-                data[key] for key in ("repository", "branch", "sha")
-            )
+            repository, branch, sha = (data[key] for key in ("repository", "branch", "sha"))
             if not all(isinstance(value, str) for value in (repository, branch, sha)):
                 raise ValueError
             if not valid_repository(repository) or (
@@ -235,16 +225,12 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, subprocess.SubprocessError):
             return self.reply(502, {"error": "Dispatch service unavailable"})
         except ValueError:
-            return self.reply(
-                400, {"error": "Expected repository, branch and full commit SHA"}
-            )
+            return self.reply(400, {"error": "Expected repository, branch and full commit SHA"})
         try:
             if repository not in grants or not permits(
                 self.server.registry, repository.split("/")[1], branch, agent=True
             ):
-                return self.reply(
-                    403, {"error": "Repository or branch is not authorized"}
-                )
+                return self.reply(403, {"error": "Repository or branch is not authorized"})
             status, payload = dispatch(
                 self.server.db, self.server.mint_token, repository, branch, sha
             )
@@ -263,9 +249,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     """Load systemd credentials and local dispatch state."""
     if not valid_repository(TARGET):
-        raise ValueError(
-            "FORGE_CI_TARGET_REPOSITORY must identify the central repository"
-        )
+        raise ValueError("FORGE_CI_TARGET_REPOSITORY must identify the central repository")
     credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
     app = json.loads((credentials / "agent-app").read_text())
     grants = json.loads((credentials / "agent-grants").read_text())

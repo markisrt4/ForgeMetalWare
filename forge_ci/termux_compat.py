@@ -73,9 +73,7 @@ def check_dependencies(pip: list[str]) -> None:
     if sys.platform != "android":
         subprocess.run([*pip, "check"], check=True)
         return
-    result = subprocess.run(
-        [*pip, "check"], capture_output=True, text=True, check=False
-    )
+    result = subprocess.run([*pip, "check"], capture_output=True, text=True, check=False)
     lines = result.stdout.splitlines()
     if (
         result.returncode == 1

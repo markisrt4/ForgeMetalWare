@@ -30,9 +30,7 @@ def run(
             return 2
         if (
             request.base_sha is not None
-            and git_bytes(
-                root, "rev-parse", "--verify", request.base_sha + "^{commit}"
-            ).strip()
+            and git_bytes(root, "rev-parse", "--verify", request.base_sha + "^{commit}").strip()
             != request.base_sha.encode()
         ):
             return 2
@@ -53,16 +51,12 @@ def run(
         reports = os.environ.get("AUDIT_REPORT_ROOT")
         if reports:
             destination = Path(reports).resolve(strict=True)
-            if destination != Path(reports).absolute() or destination.is_relative_to(
-                root
-            ):
+            if destination != Path(reports).absolute() or destination.is_relative_to(root):
                 return 2
             retain(destination, request, os.environ.get("AUDIT_REQUEST_ID", ""), report)
             if "AUDIT_RETENTION_DAYS" in os.environ:
                 expire(
-                    destination
-                    / str(request.installation_id)
-                    / str(request.repository_id),
+                    destination / str(request.installation_id) / str(request.repository_id),
                     int(os.environ["AUDIT_RETENTION_DAYS"]),
                 )
     except (OSError, TypeError, ValueError, subprocess.CalledProcessError):

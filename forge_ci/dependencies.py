@@ -26,15 +26,11 @@ def native_compatible(name: str, version: str) -> bool:
         tag = f"Tag: {abi}-{abi}-android_{platform.machine()}"
         if tag not in (dist.read_text("WHEEL") or "").splitlines():
             return False
-        module = importlib.import_module(
-            {"pillow": "PIL", "pyzmq": "zmq"}.get(name.lower(), name)
-        )
+        module = importlib.import_module({"pillow": "PIL", "pyzmq": "zmq"}.get(name.lower(), name))
         filename = Path(module.__file__ or "").resolve()
         if not filename.is_file() or not filename.is_relative_to(prefix):
             return False
-        owner = subprocess.check_output(
-            ["dpkg-query", "-S", str(filename)], text=True
-        ).strip()
+        owner = subprocess.check_output(["dpkg-query", "-S", str(filename)], text=True).strip()
         return owner == f"python-{name.lower()}: {filename}"
     except (ImportError, OSError, ValueError, subprocess.CalledProcessError):
         return False

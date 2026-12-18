@@ -19,9 +19,7 @@ def quality_scripts(monkeypatch, tmp_path):
     """Create fake entry points that check inherited PATH and forward arguments."""
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("ZDOTDIR", raising=False)
-    entries = [
-        EntryPoint(name, "forge_ci.cli:main", "console_scripts") for name in COMMANDS
-    ]
+    entries = [EntryPoint(name, "forge_ci.cli:main", "console_scripts") for name in COMMANDS]
     monkeypatch.setattr(
         register_commands,
         "distribution",
@@ -141,15 +139,11 @@ def test_upgrade_repairs_owned_links_and_keeps_unrelated_commands(
     assert forge.exists()
 
 
-def test_path_guard_keeps_existing_local_bin_entry(
-    monkeypatch, tmp_path, quality_scripts
-):
+def test_path_guard_keeps_existing_local_bin_entry(monkeypatch, tmp_path, quality_scripts):
     """Leave PATH ordering intact when the startup files already add local bin."""
     monkeypatch.setenv("SHELL", "/bin/bash")
     home = tmp_path / "home"
-    assert register_commands.register_commands(
-        home, quality_scripts(tmp_path / "project")
-    )
+    assert register_commands.register_commands(home, quality_scripts(tmp_path / "project"))
     path = f"{FRESH_PATH}:{home / '.local/bin'}"
     result = subprocess.run(
         ["bash", "-ic", 'printf "%s\\n" "$PATH"'],
@@ -190,8 +184,7 @@ def test_migrate_live_legacy_links(monkeypatch, tmp_path, quality_scripts):
     host = quality_scripts(tmp_path / "host")
     legacy = consumer / "forge-ci"
     legacy.write_text(
-        f"#!{consumer}/python\nimport sys\nfrom forge_ci.cli import main\n"
-        "sys.exit(main())\n"
+        f"#!{consumer}/python\nimport sys\nfrom forge_ci.cli import main\nsys.exit(main())\n"
     )
     public = local_bin / "forge-ci"
     public.symlink_to(legacy)
@@ -226,9 +219,7 @@ def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
     legacy = home / ".local/share/forge-ci/venv/bin"
     legacy.mkdir(parents=True)
     clipboard = legacy / "forge-clipboard"
-    clipboard.write_text(
-        f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\nmain()\n"
-    )
+    clipboard.write_text(f"#!{legacy}/python3\nfrom forge_ci.clipboard import main\nmain()\n")
     public = local_bin / "forge-clipboard"
     public.symlink_to(clipboard)
     unrelated = legacy / "forge-example"

@@ -14,9 +14,7 @@ def test_registry_audit(tmp_path: Path) -> None:
         'enabled = "false"\n'
     )
     registry.write_text(original, encoding="utf-8")
-    assert audit(registry) == [
-        {"repository": "bad", "error": "enabled must be a boolean"}
-    ]
+    assert audit(registry) == [{"repository": "bad", "error": "enabled must be a boolean"}]
     assert registry.read_text(encoding="utf-8") == original
 
 

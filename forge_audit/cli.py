@@ -59,11 +59,7 @@ def main() -> int:
         identities = tuple(os.environ.get("FORGE_AUDIT_IDENTITIES", "").splitlines())
         for root in roots:
             try:
-                selected = (
-                    repository_policy(args.profile_dir, root)
-                    if args.profile_dir
-                    else policy
-                )
+                selected = repository_policy(args.profile_dir, root) if args.profile_dir else policy
             except (OSError, TypeError, ValueError):
                 status, report = 2, render_report([], 1, None, args.format)
             else:
@@ -82,9 +78,7 @@ def main() -> int:
     return status
 
 
-def scan_repository(
-    args: argparse.Namespace, root: Path, policy: Policy
-) -> tuple[int, str]:
+def scan_repository(args: argparse.Namespace, root: Path, policy: Policy) -> tuple[int, str]:
     """Scan a single repository using the selected policy and scope."""
     identities = tuple(os.environ.get("FORGE_AUDIT_IDENTITIES", "").splitlines())
     entries: list[tuple[str | None, bytes]]
@@ -196,15 +190,11 @@ def scan_repository(
             omissions["metadata"] += 1
     secret_status = None
     if args.gitleaks_config is not None:
-        secret_status = scan_secrets(
-            root, history=args.history, config=args.gitleaks_config
-        )
+        secret_status = scan_secrets(root, history=args.history, config=args.gitleaks_config)
         failed = failed or secret_status == 1
     skipped = sum(omissions.values())
     status = 2 if skipped or secret_status == 2 else int(failed)
-    return status, render_report(
-        records, skipped, secret_status, args.format, omissions=omissions
-    )
+    return status, render_report(records, skipped, secret_status, args.format, omissions=omissions)
 
 
 if __name__ == "__main__":

@@ -34,11 +34,7 @@ def startup_files(home: Path) -> tuple[list[Path], str]:
         return [dotdir / ".zprofile", dotdir / ".zshrc"], POSIX_PATH
     if shell == "bash":
         login = next(
-            (
-                home / name
-                for name in (".bash_profile", ".bash_login")
-                if (home / name).is_file()
-            ),
+            (home / name for name in (".bash_profile", ".bash_login") if (home / name).is_file()),
             home / ".profile",
         )
         return [login, home / ".bashrc"], POSIX_PATH
@@ -100,9 +96,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
         or not os.access(scripts / name, os.X_OK)
         for name in entries
     ):
-        raise OSError(
-            "Forge CI console scripts are missing from the runtime environment"
-        )
+        raise OSError("Forge CI console scripts are missing from the runtime environment")
 
     local_bin.mkdir(parents=True, exist_ok=True)
     managed.mkdir(parents=True, exist_ok=True)
@@ -122,10 +116,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
             if pointer.exists() or pointer.is_symlink():
                 if pointer.is_file() and not pointer.is_symlink():
                     existing = pointer.read_bytes()
-                if (
-                    existing is None
-                    or LAUNCHER_MARKER.encode() not in existing.splitlines()[:2]
-                ):
+                if existing is None or LAUNCHER_MARKER.encode() not in existing.splitlines()[:2]:
                     print(
                         f"Forge CI left existing file in place: {pointer}",
                         file=sys.stderr,
@@ -137,11 +128,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
                 target,
             }
             stale = stale_environment_link(destination, home)
-            if (
-                not owned
-                and not stale
-                and (destination.exists() or destination.is_symlink())
-            ):
+            if not owned and not stale and (destination.exists() or destination.is_symlink()):
                 print(
                     f"Forge CI left existing command in place: {destination}",
                     file=sys.stderr,
@@ -189,9 +176,7 @@ def main() -> int:
     except OSError as exc:
         print(f"Forge CI command registration failed: {exc}", file=sys.stderr)
         return 1
-    print(
-        "Forge CI commands are available in ~/.local/bin. Open a new terminal to refresh PATH."
-    )
+    print("Forge CI commands are available in ~/.local/bin. Open a new terminal to refresh PATH.")
     return 0
 
 

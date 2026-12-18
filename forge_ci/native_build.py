@@ -34,9 +34,7 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         raise ValueError("Build directory must be repository-relative")
     target = root / directory
     if target.resolve() != target or target == root or not target.is_relative_to(root):
-        raise ValueError(
-            "Build directory must be a real subdirectory of the repository"
-        )
+        raise ValueError("Build directory must be a real subdirectory of the repository")
     if configuration not in ("Debug", "Release", "RelWithDebInfo", "MinSizeRel"):
         raise ValueError("Invalid CMake configuration")
     if compiler not in ("default", "gcc", "clang"):
@@ -58,11 +56,7 @@ def source_directory(root: Path, settings: dict[str, Any]) -> Path:
     if not isinstance(name, str) or not name or Path(name).is_absolute():
         raise ValueError("CMake source directory must be repository-relative")
     source = root / name
-    if (
-        source.resolve() != source
-        or not source.is_relative_to(root)
-        or not source.is_dir()
-    ):
+    if source.resolve() != source or not source.is_relative_to(root) or not source.is_dir():
         raise ValueError("CMake source directory must be a real repository directory")
     return source
 
@@ -98,9 +92,7 @@ def build(root: Path, settings: dict[str, Any]) -> int:
         (str(Path(sys.executable).parent), *os.get_exec_path(environment))
     )
     if sanitizer != "none":
-        flags = (
-            f"-fsanitize={sanitizer} -fno-omit-frame-pointer -fno-sanitize-recover=all"
-        )
+        flags = f"-fsanitize={sanitizer} -fno-omit-frame-pointer -fno-sanitize-recover=all"
         for variable in (
             "CFLAGS",
             "CXXFLAGS",
@@ -112,12 +104,8 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             ("C", "gcc" if compiler == "gcc" else "clang"),
             ("CXX", "g++" if compiler == "gcc" else "clang++"),
         ):
-            configure.append(
-                f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}"
-            )
-    configure.append(
-        f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}"
-    )
+            configure.append(f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}")
+    configure.append(f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}")
     try:
         result = run_logged(
             subprocess.run,
@@ -128,9 +116,7 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             timeout=180,
         )
     except subprocess.TimeoutExpired as exc:
-        raise ValueError(
-            "CMake configuration or toolchain probe timed out after 180s"
-        ) from exc
+        raise ValueError("CMake configuration or toolchain probe timed out after 180s") from exc
     if result.returncode:
         if sanitizer != "none":
             raise ValueError(

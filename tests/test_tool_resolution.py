@@ -53,9 +53,7 @@ def quality_environment(tmp_path):
     conflict.write_text('#!/bin/sh\necho "ruff 99.0.0"\nexit 17\n')
     conflict.chmod(0o755)
     cli = scripts / "forge-ci"
-    cli.write_text(
-        f"#!{python}\nfrom forge_ci.cli import main\nraise SystemExit(main())\n"
-    )
+    cli.write_text(f"#!{python}\nfrom forge_ci.cli import main\nraise SystemExit(main())\n")
     cli.chmod(0o755)
     link = tmp_path / "forge-ci"
     link.symlink_to(cli)
@@ -64,9 +62,7 @@ def quality_environment(tmp_path):
 
 
 @pytest.mark.parametrize("action", ["validate", "fix"])
-def test_symlinked_cli_uses_quality_ruff_without_activation(
-    tmp_path, quality_environment, action
-):
+def test_symlinked_cli_uses_quality_ruff_without_activation(tmp_path, quality_environment, action):
     _, ruff, link, env = quality_environment
     (tmp_path / "pyproject.toml").write_text("")
     (tmp_path / "forge-ci.toml").write_text(
@@ -91,16 +87,12 @@ def test_preflight_reports_selected_path_and_never_uses_conflicting_ruff(
     command = [python, "-I", "-m", "forge_ci.verify_tools"]
     subprocess.run(command, env=env, check=True)
     ruff.write_text('#!/bin/sh\necho "ruff 0.0.1"\n')
-    result = subprocess.run(
-        command, env=env, text=True, capture_output=True, check=False
-    )
+    result = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 1
     assert f"got ruff 0.0.1 ({ruff})" in result.stderr
     assert "forge-ci sync-tools" in result.stderr
     ruff.unlink()
-    result = subprocess.run(
-        command, env=env, text=True, capture_output=True, check=False
-    )
+    result = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 1
     from forge_ci.environment import is_termux
 
@@ -109,9 +101,7 @@ def test_preflight_reports_selected_path_and_never_uses_conflicting_ruff(
     assert "99.0.0" not in result.stderr
 
 
-def test_candidate_correction_uses_the_selected_interpreter(
-    tmp_path, quality_environment
-):
+def test_candidate_correction_uses_the_selected_interpreter(tmp_path, quality_environment):
     python, ruff, _, env = quality_environment
     subprocess.run(["git", "init", "-q", tmp_path], check=True)
     result = subprocess.run(

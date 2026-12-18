@@ -58,16 +58,10 @@ def dispatch_audit(body, signature):
     )
     if request is None:
         return 204
-    scopes = (
-        config["grants"]
-        .get(str(request.installation_id), {})
-        .get(str(request.repository_id))
-    )
+    scopes = config["grants"].get(str(request.installation_id), {}).get(str(request.repository_id))
     if scopes is None:
         return 204
-    grant = AuditGrant(
-        request.installation_id, request.repository_id, frozenset(scopes)
-    )
+    grant = AuditGrant(request.installation_id, request.repository_id, frozenset(scopes))
     app = AppCredentials(config["client_id"], credentials / "audit-app-key")
 
     def call_api(path, unused_token, payload):
@@ -76,14 +70,10 @@ def dispatch_audit(body, signature):
             config["central_installation_id"], config["central_repository_id"]
         )
         try:
-            repository = api(
-                f"/repositories/{config['central_repository_id']}", credential, "GET"
-            )
+            repository = api(f"/repositories/{config['central_repository_id']}", credential, "GET")
             if repository["full_name"].casefold() != central_repository.casefold():
                 raise ValueError("Central repository identity mismatch")
-            return api(
-                path, credential, "POST" if payload is not None else "GET", payload
-            )
+            return api(path, credential, "POST" if payload is not None else "GET", payload)
         finally:
             app.revoke(credential)
 
@@ -118,9 +108,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413)
             body = self.rfile.read(size)
             expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(
-                expected, self.headers.get("X-Hub-Signature-256", "")
-            ):
+            if not hmac.compare_digest(expected, self.headers.get("X-Hub-Signature-256", "")):
                 return self.reply(401)
             event = self.headers.get("X-GitHub-Event")
             if event == "ping":
@@ -154,24 +142,17 @@ class Handler(BaseHTTPRequestHandler):
             head = data.get("head_commit") or {}
             if (
                 head.get("message") == "style: apply safe Ruff corrections"
-                and head.get("author", {}).get("email")
-                == "forge-ci@users.noreply.github.com"
+                and head.get("author", {}).get("email") == "forge-ci@users.noreply.github.com"
             ):
                 return self.reply(204)
             delivery = self.headers.get("X-GitHub-Delivery", "")
             if not re.fullmatch(r"[0-9a-fA-F-]{36}", delivery):
                 return self.reply(400)
-            if db.execute(
-                "SELECT 1 FROM deliveries WHERE id=?", (delivery,)
-            ).fetchone():
+            if db.execute("SELECT 1 FROM deliveries WHERE id=?", (delivery,)).fetchone():
                 return self.reply(204)
-            correlation = hashlib.sha256(
-                f"{repository}/{branch}/{sha}".encode()
-            ).hexdigest()
+            correlation = hashlib.sha256(f"{repository}/{branch}/{sha}".encode()).hexdigest()
             if not reserve(db, repository, branch, sha):
-                title = (
-                    f"Forge CI / {repository_name} / {branch} / {sha} / {correlation}"
-                )
+                title = f"Forge CI / {repository_name} / {branch} / {sha} / {correlation}"
                 lookup = urllib.request.Request(
                     f"https://api.github.com/repos/{central_repository}/actions/workflows/ruff-quality.yml/runs?event=workflow_dispatch&branch=main&per_page=100",
                     headers={
@@ -217,9 +198,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(502)
             with db:
                 db.execute("DELETE FROM deliveries WHERE stamp < unixepoch()-604800")
-                db.execute(
-                    "INSERT INTO deliveries VALUES (?, unixepoch())", (delivery,)
-                )
+                db.execute("INSERT INTO deliveries VALUES (?, unixepoch())", (delivery,))
             return self.reply(204)
         except (ValueError, KeyError, TypeError):
             return self.reply(400)

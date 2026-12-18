@@ -9,9 +9,7 @@ def changed_tests(root: Path) -> tuple[list[str], str]:
     """Select modified leaf tests only, never infer source coverage from filenames."""
 
     def git(*args: str) -> set[bytes]:
-        data = subprocess.check_output(
-            ["git", *args], cwd=root, stderr=subprocess.DEVNULL
-        )
+        data = subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
         return set(data.split(b"\0")) - {b""}
 
     try:

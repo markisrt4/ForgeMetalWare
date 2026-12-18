@@ -19,9 +19,7 @@ def test_review_copies_bytes_without_editing(monkeypatch, tmp_path):
         }
     ]
     runner = Mock(
-        return_value=subprocess.CompletedProcess(
-            [], 1, stdout=json.dumps(diagnostics), stderr=""
-        )
+        return_value=subprocess.CompletedProcess([], 1, stdout=json.dumps(diagnostics), stderr="")
     )
     transport = Mock(return_value=True)
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
@@ -67,9 +65,7 @@ def test_fix_reports_review_only_findings(monkeypatch, tmp_path, capsys):
         }
     ]
     runner = Mock(
-        return_value=subprocess.CompletedProcess(
-            [], 1, stdout=json.dumps(diagnostics), stderr=""
-        )
+        return_value=subprocess.CompletedProcess([], 1, stdout=json.dumps(diagnostics), stderr="")
     )
     transport = Mock(return_value=True)
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)

@@ -38,8 +38,7 @@ class LegendParser(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if any(
-            name == "class" and self.legend_class in (value or "").split()
-            for name, value in attrs
+            name == "class" and self.legend_class in (value or "").split() for name, value in attrs
         ):
             self.found = True
 

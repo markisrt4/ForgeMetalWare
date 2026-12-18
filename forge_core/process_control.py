@@ -42,11 +42,7 @@ def cancel_process(process: subprocess.Popen[Any], *, grace: float = 5.0) -> Non
 
         while time.monotonic() < deadline:
             process.poll()
-            alive = (
-                group_alive(process.pid)
-                if os.name == "posix"
-                else process.poll() is None
-            )
+            alive = group_alive(process.pid) if os.name == "posix" else process.poll() is None
             if not alive:
                 break
             time.sleep(0.05)
@@ -84,9 +80,7 @@ def run_owned(
             process.wait()
             raise
 
-        result = subprocess.CompletedProcess(
-            command, process.returncode, stdout, stderr
-        )
+        result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
         if check:
             result.check_returncode()
         return result

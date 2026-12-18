@@ -120,13 +120,10 @@ def open_pr(root: Path, args: argparse.Namespace) -> int:
         ):
             raise ValueError("PR changed while reading checks")
         return int(
-            not checks
-            or any(not line.endswith("\tSUCCESS") for line in checks.splitlines())
+            not checks or any(not line.endswith("\tSUCCESS") for line in checks.splitlines())
         )
     if not url:
-        remote = capture(
-            root, "git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}"
-        )
+        remote = capture(root, "git", "ls-remote", "--exit-code", "origin", f"refs/heads/{branch}")
         if remote.split()[0] != capture(root, "git", "rev-parse", "HEAD"):
             raise ValueError("Push the current branch to origin before creating a PR")
         command = [

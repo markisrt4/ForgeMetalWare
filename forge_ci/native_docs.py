@@ -22,9 +22,7 @@ def documentation(root: Path, roots: list[str], config: str) -> int:
         raise ValueError("doxygen is required")
     files = sources(root, roots)
     # Doxygen accepts quoted paths; reject characters that could inject directives.
-    if any(
-        any(char in str(file) for char in ('"', "\n", "\r", "\\")) for file in files
-    ):
+    if any(any(char in str(file) for char in ('"', "\n", "\r", "\\")) for file in files):
         raise ValueError("Unsupported Doxygen input path")
     inputs = " ".join(f'"{file}"' for file in files)
     settings = (

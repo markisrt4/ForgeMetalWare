@@ -22,9 +22,7 @@ def provision(
     request: AuditRequest,
     profiles: Path,
     resolve_access: Callable[[int, int], RepositoryAccess],
-    checkout: Callable[
-        [RepositoryAccess, AuditRequest, Path], AbstractContextManager[Path]
-    ],
+    checkout: Callable[[RepositoryAccess, AuditRequest, Path], AbstractContextManager[Path]],
     scratch: Path,
 ) -> int:
     """Authorize before checkout and remove disposable state on every exit."""

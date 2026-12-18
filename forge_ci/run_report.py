@@ -100,9 +100,7 @@ def collect(repo: str, run_id: int) -> tuple[dict[str, Any], list[dict[str, Any]
             continue
         if name in {"gate", "report"} and errors:
             continue
-        failed = [
-            s["name"] for s in job.get("steps", []) if s["conclusion"] == "failure"
-        ]
+        failed = [s["name"] for s in job.get("steps", []) if s["conclusion"] == "failure"]
         try:
             try:
                 raw = gh(
@@ -129,13 +127,9 @@ def collect(repo: str, run_id: int) -> tuple[dict[str, Any], list[dict[str, Any]
             f"Failed steps: {', '.join(failed) or 'unknown'}",
             *selected[-200:],
         ]:
-            if line.strip() and not line.startswith(
-                "##[error]Process completed with exit code"
-            ):
+            if line.strip() and not line.startswith("##[error]Process completed with exit code"):
                 errors.setdefault(sanitize(line)[:2000], set()).add(name)
-    return run, [
-        {"message": line, "jobs": sorted(jobs)} for line, jobs in errors.items()
-    ]
+    return run, [{"message": line, "jobs": sorted(jobs)} for line, jobs in errors.items()]
 
 
 def lifecycle(run: dict[str, Any], errors: list[dict[str, Any]]) -> str:
@@ -145,9 +139,7 @@ def lifecycle(run: dict[str, Any], errors: list[dict[str, Any]]) -> str:
         return "validated"
     if conclusion == "cancelled":
         return "cancelled"
-    if conclusion == "timed_out" or any(
-        job["conclusion"] == "timed_out" for job in run["jobs"]
-    ):
+    if conclusion == "timed_out" or any(job["conclusion"] == "timed_out" for job in run["jobs"]):
         return "infrastructure_timeout"
     if any(
         entry["message"].startswith("Lifecycle: superseded (")
@@ -160,9 +152,7 @@ def lifecycle(run: dict[str, Any], errors: list[dict[str, Any]]) -> str:
     return "unconfirmed"
 
 
-def write_report(
-    directory: Path, run: dict[str, Any], errors: list[dict[str, Any]]
-) -> str:
+def write_report(directory: Path, run: dict[str, Any], errors: list[dict[str, Any]]) -> str:
     """Write human-readable and machine-readable reports."""
     directory.mkdir(parents=True, exist_ok=True)
     jobs = [
@@ -184,9 +174,7 @@ def write_report(
         )
         + "\n"
     )
-    diagnostics = (
-        "\n".join(f"[{', '.join(e['jobs'])}] {e['message']}" for e in errors) + "\n"
-    )
+    diagnostics = "\n".join(f"[{', '.join(e['jobs'])}] {e['message']}" for e in errors) + "\n"
     if not errors:
         diagnostics = (
             "No errors detected.\n"
@@ -212,9 +200,7 @@ def write_report(
         encoding="utf-8",
     )
     (directory / "errors.txt").write_text(diagnostics, encoding="utf-8")
-    (directory / "errors.json").write_text(
-        json.dumps(errors, indent=2), encoding="utf-8"
-    )
+    (directory / "errors.json").write_text(json.dumps(errors, indent=2), encoding="utf-8")
     return summary + "\n" + diagnostics
 
 
@@ -225,9 +211,7 @@ def main(arguments: list[str] | None = None) -> int:
     group.add_argument("--run", type=int)
     group.add_argument("--dispatch", metavar="REPOSITORY")
     parser.add_argument("--branch")
-    parser.add_argument(
-        "--target-repo", default=os.environ.get("FORGE_CI_TARGET_REPOSITORY")
-    )
+    parser.add_argument("--target-repo", default=os.environ.get("FORGE_CI_TARGET_REPOSITORY"))
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     parser.add_argument(
@@ -273,13 +257,9 @@ def main(arguments: list[str] | None = None) -> int:
                 "inputs[full_gate]=true",
             )
             details = json.loads(response) if response.strip() else {}
-            run_id = (
-                details.get("workflow_run_id") if isinstance(details, dict) else None
-            )
+            run_id = details.get("workflow_run_id") if isinstance(details, dict) else None
             if type(run_id) is not int or run_id <= 0:
-                raise ValueError(
-                    "Dispatch returned no run ID; inspect Actions before retrying."
-                )
+                raise ValueError("Dispatch returned no run ID; inspect Actions before retrying.")
             args.run = run_id
             args.watch = True
             args.clipboard = True
@@ -343,8 +323,7 @@ def main(arguments: list[str] | None = None) -> int:
                     "errors.json",
                 )
                 files = {
-                    name: sanitize((source / name).read_text(encoding="utf-8"))
-                    for name in names
+                    name: sanitize((source / name).read_text(encoding="utf-8")) for name in names
                 }
                 directory.mkdir(parents=True, exist_ok=True)
                 for name, data in files.items():
@@ -365,9 +344,7 @@ def main(arguments: list[str] | None = None) -> int:
                 print("Full runner log unavailable; see the workflow URL.")
         if args.concise:
             summary = (directory / "summary.txt").read_text(encoding="utf-8")
-            diagnostics = (
-                (directory / "errors.txt").read_text(encoding="utf-8").splitlines()
-            )
+            diagnostics = (directory / "errors.txt").read_text(encoding="utf-8").splitlines()
             report = summary + "\n" + "\n".join(diagnostics[:20])
             if len(diagnostics) > 20:
                 report += "\nSee errors.txt for the remaining diagnostics."

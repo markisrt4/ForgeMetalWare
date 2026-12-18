@@ -91,9 +91,7 @@ def summarize(data: bytes) -> bytes:
     # Only remove known pytest boilerplate from complete runs. Unknown lines
     # (including tracebacks, setup failures and other tools) remain intact.
     progress = re.compile(r"^\S+\.py\s+[.sSxX]+\s+\[\s*\d+%\]$")
-    verbose_progress = re.compile(
-        r"^\S+\.py::\S+\s+(?:PASSED|SKIPPED|XFAIL)\s+\[\s*\d+%\]$"
-    )
+    verbose_progress = re.compile(r"^\S+\.py::\S+\s+(?:PASSED|SKIPPED|XFAIL)\s+\[\s*\d+%\]$")
     result: list[str] = []
     pending: list[str] = []
     for line in lines:
@@ -145,8 +143,7 @@ def summarize(data: bytes) -> bytes:
         return ("\n".join(result) + "\n").encode("utf-8")
     # Do not apply global progress filters to diagnostic bodies.
     if any(
-        re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
-        for line in lines
+        re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line) for line in lines
     ):
         return ("\n".join(result) + "\n").encode("utf-8")
     # Preserve unknown output, but discard successful hosted job step chatter.
@@ -154,9 +151,7 @@ def summarize(data: bytes) -> bytes:
         line
         for line in result
         if not re.fullmatch(r"[.sSxX]+\s+\[\s*\d+%\]", line)
-        and not re.fullmatch(
-            r"\s+✓ (?:Run |Post Run |Set up job$|Complete job$).*", line
-        )
+        and not re.fullmatch(r"\s+✓ (?:Run |Post Run |Set up job$|Complete job$).*", line)
     ]
     return ("\n".join(result) + "\n").encode("utf-8")
 
@@ -196,9 +191,7 @@ def quality_report(
         return sanitize_report(header)
     if mode == "full":
         log.seek(0)
-        return sanitize_report(
-            header + log.read().removesuffix((summary + "\n").encode())
-        )
+        return sanitize_report(header + log.read().removesuffix((summary + "\n").encode()))
     sections = []
     for start, end in ranges:
         log.seek(start)
@@ -210,15 +203,11 @@ def quality_report(
             (
                 i
                 for i, line in enumerate(lines)
-                if re.match(
-                    r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line
-                )
+                if re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
             ),
             len(lines),
         )
-        if any(
-            re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]
-        ):
+        if any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
             lines = [
                 line
                 for i, line in enumerate(lines)
@@ -334,11 +323,7 @@ def listen(path: Path) -> int:
         return 1
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.parent.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         print("Relay requires a private socket directory.", file=sys.stderr)
         return 1
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -371,8 +356,7 @@ def listen(path: Path) -> int:
                         success = (
                             clipboard_command() is not None
                             if not data
-                            else len(data) <= MAX_RELAY_BYTES
-                            and copy_native(bytes(data))
+                            else len(data) <= MAX_RELAY_BYTES and copy_native(bytes(data))
                         )
                         connection.sendall(b"1" if success else b"0")
                         if success and (
@@ -392,17 +376,10 @@ def listen(path: Path) -> int:
 
 def copy_native(data: bytes) -> bool:
     """Deliver data using only a native clipboard backend."""
-    if (
-        os.environ.get("PYTEST_CURRENT_TEST")
-        or os.environ.get("FORGE_CLIPBOARD_DISABLED") == "1"
-    ):
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("FORGE_CLIPBOARD_DISABLED") == "1":
         return False
     command = clipboard_command()
-    if (
-        command
-        and Path(command[0]).name == "termux-clipboard-set"
-        and len(data) > 240000
-    ):
+    if command and Path(command[0]).name == "termux-clipboard-set" and len(data) > 240000:
         print(
             "Clipboard limit exceeded. Use forge-clipboard --last or --json.",
             file=sys.stderr,
@@ -428,10 +405,7 @@ def copy_native(data: bytes) -> bool:
 
 def copy(data: bytes, *, verify: bool = False) -> bool:
     """Copy bytes without turning clipboard failure into a quality failure."""
-    if (
-        os.environ.get("PYTEST_CURRENT_TEST")
-        or os.environ.get("FORGE_CLIPBOARD_DISABLED") == "1"
-    ):
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("FORGE_CLIPBOARD_DISABLED") == "1":
         return False
     if clipboard_command() is not None:
         return copy_native(data) and (not verify or verify_termux(data))
@@ -484,29 +458,19 @@ def main() -> int:
     parser.add_argument("--full", action="store_true", help="Copy unfiltered input")
     parser.add_argument("--listen", type=Path, help="Serve a private clipboard socket")
     parser.add_argument("--summary", action="store_true", help="Print without copying")
-    parser.add_argument(
-        "--doctor", action="store_true", help="Report clipboard transport"
-    )
+    parser.add_argument("--doctor", action="store_true", help="Report clipboard transport")
     parser.add_argument(
         "--probe",
         action="store_true",
         help="Check an updated relay without copying text",
     )
-    parser.add_argument(
-        "--verify", action="store_true", help="Verify Termux clipboard readback"
-    )
-    parser.add_argument(
-        "--last", action="store_true", help="Copy latest retained report"
-    )
+    parser.add_argument("--verify", action="store_true", help="Verify Termux clipboard readback")
+    parser.add_argument("--last", action="store_true", help="Copy latest retained report")
     parser.add_argument("--status", action="store_true", help="Count retained reports")
-    parser.add_argument(
-        "--clear", action="store_true", help="Clear current branch reports"
-    )
+    parser.add_argument("--clear", action="store_true", help="Clear current branch reports")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--history", action="store_true", help="List retained reports")
-    parser.add_argument(
-        "--json", action="store_true", help="Print retained reports as JSON"
-    )
+    parser.add_argument("--json", action="store_true", help="Print retained reports as JSON")
     parser.add_argument(
         "--active",
         action="store_true",
@@ -529,9 +493,7 @@ def main() -> int:
         return 1
     if args.doctor:
         print(f"Native backend: {clipboard_command()}")
-        print(
-            f"Relay socket: {os.environ.get('FORGE_CLIPBOARD_SOCKET', 'not configured')}"
-        )
+        print(f"Relay socket: {os.environ.get('FORGE_CLIPBOARD_SOCKET', 'not configured')}")
         print(f"SSH session: {bool(os.environ.get('SSH_CONNECTION'))}")
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
         if path:
@@ -591,17 +553,14 @@ def main() -> int:
                                 "branch": store.branch,
                                 **store.history(),
                                 "reports": [
-                                    report.decode("utf-8", errors="replace")
-                                    for report in reports
+                                    report.decode("utf-8", errors="replace") for report in reports
                                 ],
                             }
                         )
                     )
                 else:
                     for index, report in enumerate(reports, 1):
-                        header = report.decode("utf-8", errors="replace").splitlines()[
-                            :4
-                        ]
+                        header = report.decode("utf-8", errors="replace").splitlines()[:4]
                         print(f"Report {index}: " + " | ".join(header))
                 return 0
             data = store.render(last=True) if args.last else store.active()
@@ -617,11 +576,7 @@ def main() -> int:
         return 0 if copy(data, verify=args.verify) else 1
     source = str(args.filename) if args.filename is not None else redirected_file()
     try:
-        data = (
-            args.filename.read_bytes()
-            if args.filename is not None
-            else sys.stdin.buffer.read()
-        )
+        data = args.filename.read_bytes() if args.filename is not None else sys.stdin.buffer.read()
     except OSError as exc:
         print(f"Cannot read clipboard input: {exc}", file=sys.stderr)
         return 1

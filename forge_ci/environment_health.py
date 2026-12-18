@@ -20,9 +20,7 @@ def fingerprint(root: Path) -> str:
         (
             dist.metadata["Name"].lower(),
             dist.version,
-            hashlib.sha256(
-                (dist.read_text("direct_url.json") or "").encode()
-            ).hexdigest(),
+            hashlib.sha256((dist.read_text("direct_url.json") or "").encode()).hexdigest(),
         )
         for dist in metadata.distributions()
         if dist.metadata["Name"]
@@ -57,9 +55,7 @@ def host_readiness() -> int:
         print(f"Required host executable unavailable: {name}")
     if clipboard_command() is None and not os.environ.get("FORGE_CLIPBOARD_SOCKET"):
         print("Optional clipboard backend unavailable; diagnostic logs remain usable.")
-    if not is_termux() and not (
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    ):
+    if not is_termux() and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         absent = [name for name in ("xvfb-run", "xauth") if shutil.which(name) is None]
         if absent:
             print("Optional headless GUI tools unavailable: " + ", ".join(absent))
@@ -67,9 +63,7 @@ def host_readiness() -> int:
     if network:
         print("Optional network tools unavailable: " + ", ".join(network))
     if missing:
-        print(
-            "Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites."
-        )
+        print("Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites.")
     return int(bool(missing))
 
 

@@ -154,9 +154,7 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
     environment = os.environ.copy()
     environment["XDG_STATE_HOME"] = str(tmp_path / "state")
     command = ["forge-ci", "--repo", str(tmp_path), "test"]
-    result = subprocess.run(
-        command, env=environment, check=False, capture_output=True, timeout=20
-    )
+    result = subprocess.run(command, env=environment, check=False, capture_output=True, timeout=20)
     assert result.returncode == 1
     logs = list((tmp_path / "state" / "forge-ci").glob("quality-*.log"))
     assert len(logs) == 1
@@ -205,8 +203,7 @@ def test_policy_rejects_missing_stages(tmp_path: Path) -> None:
 def test_policy_rejects_disabled_timeout(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "forge-ci.toml").write_text(
-        'schema_version = 1\nlanguage = "python"\npolicy_version = 1\n'
-        "[testing]\ntimeout = 0\n",
+        'schema_version = 1\nlanguage = "python"\npolicy_version = 1\n[testing]\ntimeout = 0\n',
         encoding="utf-8",
     )
     result = subprocess.run(
@@ -239,9 +236,7 @@ def test_documented_module_exception(tmp_path: Path) -> None:
     assert subprocess.run(command, check=False).returncode == 0
     (tmp_path / "example.py").write_text("x = 1\ny = 2\nz = 3\n", encoding="utf-8")
     assert subprocess.run(command, check=False).returncode == 1
-    exceptions.write_text(
-        '["example.py"]\nmax_lines = 3\nreason = ""\n', encoding="utf-8"
-    )
+    exceptions.write_text('["example.py"]\nmax_lines = 3\nreason = ""\n', encoding="utf-8")
     assert subprocess.run(command, check=False).returncode == 2
 
 
@@ -254,9 +249,7 @@ def test_native_dependency_exception_is_narrow(monkeypatch: MonkeyPatch) -> None
         ("", 1),
     ):
         result = subprocess.CompletedProcess([], 1, output, "")
-        monkeypatch.setattr(
-            dependencies.subprocess, "run", lambda *a, result=result, **kw: result
-        )
+        monkeypatch.setattr(dependencies.subprocess, "run", lambda *a, result=result, **kw: result)
         assert dependencies.main() == expected
 
 
@@ -340,9 +333,7 @@ def test_architecture_extension_failure_propagates(tmp_path: Path) -> None:
     ci = tmp_path / "ci"
     ci.mkdir()
     probe = ci / "probe.py"
-    probe.write_text(
-        'import sys\nassert sys.argv[1:] == ["--check"]\n', encoding="utf-8"
-    )
+    probe.write_text('import sys\nassert sys.argv[1:] == ["--check"]\n', encoding="utf-8")
     command = ["forge-ci", "--repo", str(tmp_path), "architecture"]
     assert subprocess.run(command, check=False).returncode == 0
     probe.write_text("raise SystemExit(1)\n", encoding="utf-8")
@@ -368,8 +359,7 @@ def test_architecture_extension_rejects_external_script(tmp_path: Path) -> None:
 def test_interface_contracts(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "forge-ci.toml").write_text(
-        'schema_version = 1\nlanguage = "python"\n'
-        "[documentation]\ninterface_contracts = true\n",
+        'schema_version = 1\nlanguage = "python"\n[documentation]\ninterface_contracts = true\n',
         encoding="utf-8",
     )
     interface = tmp_path / "example_if.py"
@@ -459,9 +449,7 @@ def test_focused_mypy_preserves_strict_policy(tmp_path: Path) -> None:
     candidate.write_text("def untyped():\n    return 1\n", encoding="utf-8")
     command = ["forge-ci", "--repo", str(tmp_path), "types"]
     assert subprocess.run(command, check=False).returncode == 0
-    result = subprocess.run(
-        [*command, "--", "candidate.py"], check=False, capture_output=True
-    )
+    result = subprocess.run([*command, "--", "candidate.py"], check=False, capture_output=True)
     assert result.returncode == 1
     assert b"no-untyped-def" in result.stdout
     candidate.write_text("def typed() -> int:\n    return 1\n", encoding="utf-8")
@@ -514,9 +502,7 @@ def test_quality_lint_severity() -> None:
     assert "Exit code: 0" in summary
 
 
-def test_quick_omits_package_by_default(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
+def test_quick_omits_package_by_default(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     """Use a sentinel build module to distinguish scheduling from a real build."""
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
@@ -524,9 +510,7 @@ def test_quick_omits_package_by_default(
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version=1\nlanguage="python"\n[quality]\nstages=["check","build"]\n'
     )
-    (tmp_path / "build.py").write_text(
-        'from pathlib import Path\n\nPath("built").touch()\n'
-    )
+    (tmp_path / "build.py").write_text('from pathlib import Path\n\nPath("built").touch()\n')
     command = [
         "forge-ci",
         "--repo",

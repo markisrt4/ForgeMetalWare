@@ -40,9 +40,7 @@ def main() -> int:
                     or not isinstance(entry["reason"], str)
                     or not entry["reason"].strip()
                     or Path(name).is_absolute()
-                    or not any(
-                        (base / name).resolve().is_relative_to(root) for root in roots
-                    )
+                    or not any((base / name).resolve().is_relative_to(root) for root in roots)
                     or not (base / name).is_file()
                     or (base / name).is_symlink()
                     or (base / name).suffix != ".py"

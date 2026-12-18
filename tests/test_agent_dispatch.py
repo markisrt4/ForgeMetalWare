@@ -30,9 +30,7 @@ def service(tmp_path, monkeypatch):
         "WORKFLOW",
         "/repos/example/central-ci/actions/workflows/ruff-quality.yml",
     )
-    monkeypatch.setattr(
-        agent_dispatch, "DISPATCH", agent_dispatch.WORKFLOW + "/dispatches"
-    )
+    monkeypatch.setattr(agent_dispatch, "DISPATCH", agent_dispatch.WORKFLOW + "/dispatches")
     post = Mock(return_value={"workflow_run_id": 123})
     monkeypatch.setattr(agent_dispatch, "github", post)
     with (
@@ -50,9 +48,7 @@ def service(tmp_path, monkeypatch):
             .read_text()
             .replace("agent_dispatch = false", "agent_dispatch = true")
         )
-        server.grants = {
-            hashlib.sha256(TOKEN.encode()).hexdigest(): [REPO, "example/libSDRForge"]
-        }
+        server.grants = {hashlib.sha256(TOKEN.encode()).hexdigest(): [REPO, "example/libSDRForge"]}
         server.mint_token = Mock(return_value="app-token")
         thread = threading.Thread(target=server.serve_forever)
         thread.start()

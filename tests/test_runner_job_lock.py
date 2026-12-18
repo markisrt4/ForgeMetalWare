@@ -11,9 +11,7 @@ import pytest
 
 @pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="Linux pidfd required")
 @pytest.mark.parametrize("kill_holder", [False, True])
-def test_lock_holder_releases_after_worker_exit(
-    tmp_path: Path, kill_holder: bool
-) -> None:
+def test_lock_holder_releases_after_worker_exit(tmp_path: Path, kill_holder: bool) -> None:
     """! @brief Verify locks survive hook return and release after worker exit."""
     for name in ("workload", "storage"):
         (tmp_path / f"{name}.lock").touch()

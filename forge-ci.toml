@@ -1,8 +1,11 @@
 schema_version = 1
+policy_version = 1
 language = "python"
 
 [quality]
-stages = ["check", "types", "test", "build"]
+stages = ["check", "types", "docs", "size", "test", "build"]
+module_roots = ["forge_ci", "forge_ci_engine", "forge_core", "forge_release", "forge_audit", "forge_design"]
+module_exceptions = "module-limits.toml"
 
 [testing]
 parallel = true
@@ -12,3 +15,9 @@ distribution = "loadfile"
 [diagnostics]
 persist_logs = true
 clipboard_on_failure = true
+
+[documentation]
+interface_contracts = true
+markdown_links = true
+mermaid_legends = true
+mermaid_legend_class = "forge-diagram-legend"

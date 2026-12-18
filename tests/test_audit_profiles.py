@@ -11,12 +11,8 @@ def test_repository_profiles(tmp_path: Path) -> None:
     """Each repository receives its explicitly selected policy."""
     profiles = tmp_path / "profiles"
     profiles.mkdir()
-    (profiles / "alpha.toml").write_text(
-        '[privacy]\nfail_on = "medium"\n', encoding="utf-8"
-    )
-    (profiles / "beta.toml").write_text(
-        '[privacy]\nfail_on = "critical"\n', encoding="utf-8"
-    )
+    (profiles / "alpha.toml").write_text('[privacy]\nfail_on = "medium"\n', encoding="utf-8")
+    (profiles / "beta.toml").write_text('[privacy]\nfail_on = "critical"\n', encoding="utf-8")
     assert repository_policy(profiles, tmp_path / "alpha").fail_on == "medium"
     assert repository_policy(profiles, tmp_path / "beta").fail_on == "critical"
     with pytest.raises(ValueError):

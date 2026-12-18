@@ -79,8 +79,7 @@ def display_environment(
     if not (sys.platform.startswith("linux") or android):
         raise OSError("Xvfb isolation requires Linux or Termux")
     binaries = {
-        name: shutil.which(name, path=env.get("PATH"))
-        for name in ("Xvfb", "xauth", "xdpyinfo")
+        name: shutil.which(name, path=env.get("PATH")) for name in ("Xvfb", "xauth", "xdpyinfo")
     }
     if not all(binaries.values()):
         hint = (
@@ -94,9 +93,7 @@ def display_environment(
         authority.touch(mode=0o600)
         # X server owns display allocation; wildcard authority is private to this run.
         cookie = secrets.token_hex(16)
-        record = (
-            f"ffff 0000 0000 0012 4d49542d4d414749432d434f4f4b49452d31 0010 {cookie}\n"
-        )
+        record = f"ffff 0000 0000 0012 4d49542d4d414749432d434f4f4b49452d31 0010 {cookie}\n"
         subprocess.run(
             ["xauth", "-f", str(authority), "nmerge", "-"],
             input=record.encode(),
@@ -157,10 +154,7 @@ def display_environment(
                             return
                     time.sleep(0.05)
                 diagnostics.seek(0)
-                raise OSError(
-                    "Xvfb startup failed: "
-                    + diagnostics.read().decode(errors="replace")
-                )
+                raise OSError("Xvfb startup failed: " + diagnostics.read().decode(errors="replace"))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise OSError(f"GUI display setup failed: {exc}") from exc
         finally:

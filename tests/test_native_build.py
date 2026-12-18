@@ -84,9 +84,7 @@ def test_sanitizer_build(tmp_path: Path, sanitizer: str) -> None:
         'extern "C" int helper(void);\nint main() { return helper(); }\n'
     )
     (tmp_path / "helper.c").write_text("int helper(void) { return 0; }\n")
-    with patch.dict(
-        "os.environ", {"CFLAGS": "-DFORGE_C=1", "CXXFLAGS": "-DFORGE_CPP=1"}
-    ):
+    with patch.dict("os.environ", {"CFLAGS": "-DFORGE_C=1", "CXXFLAGS": "-DFORGE_CPP=1"}):
         assert build(tmp_path, {"compiler": "gcc", "sanitizer": sanitizer}) == 0
     database = tmp_path / "build/forge-ci/compile_commands.json"
     commands = json.loads(database.read_text())

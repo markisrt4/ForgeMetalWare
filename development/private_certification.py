@@ -16,9 +16,7 @@ from forge_audit.profiles import repository_policy
 from forge_audit.registry import repository_paths
 
 
-def snapshot(
-    registry: Path, checkouts: Path, profiles: Path, config: Path
-) -> dict[str, object]:
+def snapshot(registry: Path, checkouts: Path, profiles: Path, config: Path) -> dict[str, object]:
     """Bind audit evidence to clean, complete local clones and trusted policy inputs."""
     paths = repository_paths(registry, checkouts)
     evidence: dict[str, object] = {
@@ -51,9 +49,7 @@ def snapshot(
         evidence[path.name] = {
             "head": git("rev-parse", "HEAD").decode("ascii"),
             "refs": hashlib.sha256(git("show-ref")).hexdigest(),
-            "profile": hashlib.sha256(
-                (profiles / (path.name + ".toml")).read_bytes()
-            ).hexdigest(),
+            "profile": hashlib.sha256((profiles / (path.name + ".toml")).read_bytes()).hexdigest(),
         }
     return evidence
 
@@ -62,15 +58,9 @@ def verify_report(data: object, code: int, inputs: dict[str, object]) -> None:
     """Require a matching status and ordered evidence for every enrolled checkout."""
     identities = tuple(os.environ.get("FORGE_AUDIT_IDENTITIES", "").splitlines())
     expected = [
-        safe_path(name, identities)
-        for name in inputs
-        if name not in {"registry", "gitleaks"}
+        safe_path(name, identities) for name in inputs if name not in {"registry", "gitleaks"}
     ]
-    if (
-        not isinstance(data, dict)
-        or data.get("status") != code
-        or code not in (0, 1, 2)
-    ):
+    if not isinstance(data, dict) or data.get("status") != code or code not in (0, 1, 2):
         raise ValueError("Unexpected scan status")
     rows = data.get("repositories")
     if not isinstance(rows, list) or not expected or len(rows) != len(expected):
@@ -102,20 +92,15 @@ def verify_report(data: object, code: int, inputs: dict[str, object]) -> None:
 def run(args: argparse.Namespace) -> int:
     """Keep every report in a unique private directory outside scanned trees."""
     root = Path(__file__).resolve().parents[1]
-    registry = (
-        getattr(args, "registry", None) or root / "audit-repositories.toml"
-    ).resolve(strict=True)
+    registry = (getattr(args, "registry", None) or root / "audit-repositories.toml").resolve(
+        strict=True
+    )
     checkouts, profiles, output, config = (
-        p.resolve(strict=True)
-        for p in (args.checkouts, args.profiles, args.output, args.gitleaks)
+        p.resolve(strict=True) for p in (args.checkouts, args.profiles, args.output, args.gitleaks)
     )
     for directory in (output, profiles):
         info = directory.stat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Expected owner-only directories")
     if (
         any(
@@ -184,9 +169,7 @@ def run(args: argparse.Namespace) -> int:
         json.dump(evidence, manifest)
         manifest.flush()
         os.fsync(manifest.fileno())
-    print(
-        "Private audit finished. Review both reports in the protected output directory."
-    )
+    print("Private audit finished. Review both reports in the protected output directory.")
     return result
 
 
@@ -196,9 +179,7 @@ def main() -> int:
     for option in ("checkouts", "profiles", "output", "gitleaks"):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--registry", type=Path, help="Trusted external audit registry")
-    parser.add_argument(
-        "--execute", action="store_true", help="Run both scans after preflight"
-    )
+    parser.add_argument("--execute", action="store_true", help="Run both scans after preflight")
     parser.add_argument(
         "--generic-only",
         action="store_true",

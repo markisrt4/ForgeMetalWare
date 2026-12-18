@@ -43,9 +43,7 @@ def assess(
     documentation = config.get("documentation", {})
     if not isinstance(quality, dict) or not isinstance(documentation, dict):
         raise TypeError("Invalid consumer configuration tables")
-    language = config.get(
-        "language", "python" if (root / "pyproject.toml").exists() else "unknown"
-    )
+    language = config.get("language", "python" if (root / "pyproject.toml").exists() else "unknown")
     if language not in {"python", "c", "cpp", "mixed", "unknown"}:
         raise ValueError("Unsupported language")
     source = module_root or quality.get("module_root") or config.get("doxygen_root")
@@ -107,12 +105,8 @@ def assess(
     if language in {"c", "cpp", "mixed"}:
         native = config.get("native", {})
         if not isinstance(native, dict) or not native.get("source_roots"):
-            findings.append(
-                _finding("native_configuration", "Missing native source roots")
-            )
-        documentation_config = (
-            native.get("documentation") if isinstance(native, dict) else None
-        )
+            findings.append(_finding("native_configuration", "Missing native source roots"))
+        documentation_config = native.get("documentation") if isinstance(native, dict) else None
         if not isinstance(documentation_config, dict):
             findings.append(_finding("native_docs", "Missing native Doxygen policy"))
         else:

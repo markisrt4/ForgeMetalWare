@@ -4,9 +4,7 @@ import re
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _RUFF = re.compile(r"^[A-Z]+[0-9]{2,4}\b|^invalid-syntax:")
-_LOCATION = re.compile(
-    r"^.+?:\d+(?::\d+)?:\s+(?:fatal error:|error:|warning:|[A-Z]+\d+\b)"
-)
+_LOCATION = re.compile(r"^.+?:\d+(?::\d+)?:\s+(?:fatal error:|error:|warning:|[A-Z]+\d+\b)")
 _TEST = re.compile(r"^(?:FAILED|ERROR)\s+\S+")
 _FOOTER = re.compile(
     r"^(?:Found \d+ errors?|Stage completed:|\d+ errors? fixed|No fixes available|\d+ unsafe fix)"

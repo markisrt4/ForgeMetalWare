@@ -16,8 +16,7 @@ def preview_fixtures(source: str, lines: set[int]) -> tuple[str, int]:
     """Use qualified imports and skip files defining conflicting fixture names."""
     tree = ast.parse(source, type_comments=True)
     if any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name in _TYPES
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in _TYPES
         for node in ast.walk(tree)
     ):
         return source, 0
@@ -43,9 +42,7 @@ def preview_fixtures(source: str, lines: set[int]) -> tuple[str, int]:
         for node in ast.walk(tree)
         if isinstance(node, (ast.Import, ast.ImportFrom))
         for alias in node.names
-        if not (
-            isinstance(node, ast.Import) and alias.name in imports and not alias.asname
-        )
+        if not (isinstance(node, ast.Import) and alias.name in imports and not alias.asname)
     )
     rows = source.splitlines(keepends=True)
     edits: list[tuple[int, int, str]] = []

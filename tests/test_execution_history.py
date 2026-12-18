@@ -31,9 +31,7 @@ def test_git_error(tmp_path: Path, operation: str) -> None:
 
 def test_resolution(tmp_path: Path) -> None:
     """Deduplicate a failing line and require a passing rerun of that gate."""
-    with patch(
-        "forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")
-    ):
+    with patch("forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")):
         store = DiagnosticStore(tmp_path)
         for name, code in [("pytest", 1), ("pytest", 1), ("ruff", 0), ("pytest", 0)]:
             record(
@@ -46,9 +44,9 @@ def test_resolution(tmp_path: Path) -> None:
                 "quality",
             )
             with store.connect() as db:
-                assert db.execute(
-                    "SELECT COUNT(*) FROM issues WHERE resolved IS NULL"
-                ).fetchone()[0] == int(bool(code) or name == "ruff")
+                assert db.execute("SELECT COUNT(*) FROM issues WHERE resolved IS NULL").fetchone()[
+                    0
+                ] == int(bool(code) or name == "ruff")
         store.clear()
         assert store.history() == {"executions": [], "issues": []}
 
@@ -68,9 +66,7 @@ def test_parallel_stores(tmp_path: Path) -> None:
             str(index),
         )
 
-    with patch(
-        "forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")
-    ):
+    with patch("forge_core.diagnostic_store.scope", return_value=(tmp_path / "db", "main")):
         store = DiagnosticStore(tmp_path)
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(writer, range(10)))

@@ -65,9 +65,7 @@ def measure(
                 continue
             if file.is_symlink():
                 target = os.readlink(file)
-                fingerprint.update(
-                    raw + b"\0link\0" + hashlib.sha256(os.fsencode(target)).digest()
-                )
+                fingerprint.update(raw + b"\0link\0" + hashlib.sha256(os.fsencode(target)).digest())
                 if Path(target).is_absolute() or ".." in Path(target).parts:
                     exclusions[relative_name] = "unverified link destination"
                 else:
@@ -269,26 +267,20 @@ def main(root: Path, arguments: list[str]) -> int:
         "complete": all(item["status"] == "measured" for item in repos.values()),
     }
     if args.duplicates:
-        report["duplicates"] = {
-            key: paths for key, paths in groups.items() if len(paths) > 1
-        }
+        report["duplicates"] = {key: paths for key, paths in groups.items() if len(paths) > 1}
     if args.compare:
         old = json.loads(args.compare.read_text())
-        if any(
-            old.get(k) != report[k] for k in ("schema", "classification", "pygount")
-        ):
+        if any(old.get(k) != report[k] for k in ("schema", "classification", "pygount")):
             parser.error("Incompatible measurement policy")
         report["delta"] = {
             name: repo["totals"].get("source", 0) - previous["totals"].get("source", 0)
             for name, repo in repos.items()
-            if "totals" in repo
-            and "totals" in (previous := old["repositories"].get(name, {}))
+            if "totals" in repo and "totals" in (previous := old["repositories"].get(name, {}))
         }
         report["coverage_changes"] = sorted(
             name
             for name in names | set(old["repositories"])
-            if old["repositories"].get(name, {}).get("status")
-            != repos.get(name, {}).get("status")
+            if old["repositories"].get(name, {}).get("status") != repos.get(name, {}).get("status")
         )
     if args.json:
         print(json.dumps(report, sort_keys=True, indent=2))
@@ -309,17 +301,13 @@ def main(root: Path, arguments: list[str]) -> int:
                 ),
                 "|",
             )
-        print(
-            f"\nPhysical source {totals['source']}, exact unique source {sum(unique.values())}"
-        )
+        print(f"\nPhysical source {totals['source']}, exact unique source {sum(unique.values())}")
         for name, repo in repos.items():
             if repo.get("reason"):
                 print(f"{name}: {repo['reason']}")
             if args.explain:
                 if repo.get("aliases"):
-                    print(
-                        f"{name}: {len(repo['aliases'])} local aliases counted at their targets"
-                    )
+                    print(f"{name}: {len(repo['aliases'])} local aliases counted at their targets")
                 for item in repo.get("unclassified", []):
                     print(f"  unclassified {item!a}")
                 for item, reason in repo.get("omission_reasons", {}).items():

@@ -21,9 +21,7 @@ def format_report(candidates: list[Candidate], label: str) -> str:
             f"{diagnostic.filename}:{diagnostic.row}:{diagnostic.column}: "
             f"{diagnostic.code} {disposition}"
         )
-    report.append(
-        f"{label}: {len(candidates)} violations; no files modified during review."
-    )
+    report.append(f"{label}: {len(candidates)} violations; no files modified during review.")
     return "\n".join(report)
 
 
@@ -40,9 +38,7 @@ def main(argv: list[str] | None = None) -> int:
         command.extend(["--select", ",".join(args.rule)])
     command.append(".")
     try:
-        result = subprocess.run(
-            command, cwd=root, capture_output=True, text=True, check=False
-        )
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
         if result.returncode not in (0, 1):
             print(result.stderr)
             return 2

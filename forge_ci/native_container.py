@@ -31,9 +31,7 @@ def execution_policy(registry: Path, repository: str) -> tuple[str, str]:
         runtime not in ("docker", "podman")
         or policy.keys() != {"runtime", "image"}
         or not isinstance(image, str)
-        or not re.fullmatch(
-            r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}", image
-        )
+        or not re.fullmatch(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}", image)
         or ".." in image
         or "//" in image
     ):
@@ -58,9 +56,7 @@ def container_command(
             raise ValueError("Unsafe mount path")
     destination = Path("/workspace") / target.relative_to(root)
     identity = (
-        ["--userns=keep-id"]
-        if runtime == "podman"
-        else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        ["--userns=keep-id"] if runtime == "podman" else ["--user", f"{os.getuid()}:{os.getgid()}"]
     )
     return [
         runtime,
@@ -113,11 +109,7 @@ def application_setup(registry: Path, repository: str, root: Path) -> Path:
     ):
         raise ValueError("Application requires a trusted Python setup script")
     script = root / name
-    if (
-        script.resolve() != script
-        or not script.is_relative_to(root)
-        or not script.is_file()
-    ):
+    if script.resolve() != script or not script.is_relative_to(root) or not script.is_file():
         raise ValueError("Invalid application provisioning script")
     return script
 
@@ -151,9 +143,7 @@ def validate_part(root: Path, part: str) -> int:
         sys.argv = previous
 
 
-def execute_container(
-    command: list[str], runtime: str, name: str, *, timeout: int = 1500
-) -> int:
+def execute_container(command: list[str], runtime: str, name: str, *, timeout: int = 1500) -> int:
     """Execute a container and verify its removal on every exit path."""
     previous = signal.getsignal(signal.SIGTERM)
 
@@ -177,9 +167,7 @@ def execute_container(
             raise RuntimeError("Native container cleanup failed")
 
 
-def run_container(
-    root: Path, engine: Path, output: Path, runtime: str, image: str
-) -> int:
+def run_container(root: Path, engine: Path, output: Path, runtime: str, image: str) -> int:
     """Pull the approved image and clean up the bounded validation container."""
     with (root / "forge-ci.toml").open("rb") as stream:
         config = tomllib.load(stream)
@@ -204,11 +192,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     root = args.repo.resolve()
-    if (
-        args.part == "python"
-        and args.engine is not None
-        and args.repository is not None
-    ):
+    if args.part == "python" and args.engine is not None and args.repository is not None:
         with (root / "forge-ci.toml").open("rb") as stream:
             config = tomllib.load(stream)
         if config.get("profile") == "application":
@@ -218,9 +202,7 @@ def main() -> int:
             subprocess.run(["bash", str(script)], cwd=root, check=True, timeout=600)
             interpreter = root / ".venv-quality/bin/python"
             if not interpreter.is_file():
-                raise ValueError(
-                    "Application setup did not create its quality environment"
-                )
+                raise ValueError("Application setup did not create its quality environment")
             return subprocess.run(
                 [
                     str(interpreter),

@@ -81,9 +81,7 @@ def test_concurrent_displays() -> None:
             assert b"640x480" in output
             barrier.wait()
             display = env["DISPLAY"]
-        result = subprocess.run(
-            ["xdpyinfo"], env=env, capture_output=True, timeout=5, check=False
-        )
+        result = subprocess.run(["xdpyinfo"], env=env, capture_output=True, timeout=5, check=False)
         assert result.returncode != 0
         return display
 

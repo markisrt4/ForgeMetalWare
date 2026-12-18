@@ -50,6 +50,8 @@ declaration. PEP 508 markers are evaluated with the selected interpreter.
 Termux is identified as `platform_system == "Android"` for marker evaluation.
 Overlapping active declarations for one normalized name must agree.
 
+<p class="forge-diagram-legend">Arrows show inputs to the verifier. The diamond separates satisfied requirements from those needing repair.</p>
+
 ```mermaid
 flowchart LR
     M["pyproject.toml"] --> V["Forge dependency verifier"]

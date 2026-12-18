@@ -25,9 +25,7 @@ def test_transport() -> None:
             ]
         }
 
-    transport = GitHubAuditTransport(
-        "example/central", "main", lambda: "test-token", github
-    )
+    transport = GitHubAuditTransport("example/central", "main", lambda: "test-token", github)
     assert transport.dispatch(request, "correlation") == 42
     path, payload = calls[0]
     assert path == "/repos/example/central/actions/workflows/forge-audit.yml/dispatches"

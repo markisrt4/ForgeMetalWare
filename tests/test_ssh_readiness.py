@@ -28,10 +28,7 @@ def test_non_ssh(url):
 
 
 def test_redaction():
-    assert (
-        classify(b"secret@host: Permission denied (publickey)")
-        == "authentication rejected"
-    )
+    assert classify(b"secret@host: Permission denied (publickey)") == "authentication rejected"
 
 
 def test_push_destination(monkeypatch, tmp_path):

@@ -1,0 +1,11 @@
+["forge_ci/cli.py"]
+max_lines = 1687
+reason = "Freeze the existing cli implementation at its strict-format baseline pending extraction."
+
+["forge_ci/revisions.py"]
+max_lines = 771
+reason = "Freeze the existing revisions implementation at its strict-format baseline pending extraction."
+
+["forge_ci/clipboard.py"]
+max_lines = 607
+reason = "Freeze the existing clipboard implementation at its strict-format baseline pending extraction."

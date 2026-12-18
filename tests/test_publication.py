@@ -45,9 +45,7 @@ def test_validated_changes(checkout: Path) -> None:
     (checkout / "source.py").write_text("value = 2\n")
     publication.capture()
     assert publication.finish() == 0
-    assert git(checkout, "rev-parse", "HEAD") == git(
-        checkout, "rev-parse", "@{upstream}"
-    )
+    assert git(checkout, "rev-parse", "HEAD") == git(checkout, "rev-parse", "@{upstream}")
     assert git(checkout, "show", "HEAD:source.py") == b"value = 2\n"
 
 
@@ -102,9 +100,7 @@ def test_native_cli_publication(checkout: Path, language: str, failure: str) -> 
     config = f'schema_version = 1\nlanguage = "{language}"\n'
     if language == "mixed":
         config += '[quality]\nstages = ["check", "test"]\n'
-        (checkout / "pyproject.toml").write_text(
-            '[project]\nname = "fixture"\nversion = "0.1.0"\n'
-        )
+        (checkout / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.1.0"\n')
         (checkout / "source.py").write_text("value=1\n")
         expected = 2 if failure == "python" else 1
         (checkout / "test_fixture.py").write_text(
@@ -119,9 +115,7 @@ def test_native_cli_publication(checkout: Path, language: str, failure: str) -> 
     git(checkout, "commit", "-m", "native fixture")
     git(checkout, "push")
     before = git(checkout, "rev-parse", "HEAD")
-    with patch.object(
-        sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]
-    ):
+    with patch.object(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]):
         assert main() == int(not valid)
     after = git(checkout, "rev-parse", "HEAD")
     assert (after != before) is valid
@@ -129,6 +123,4 @@ def test_native_cli_publication(checkout: Path, language: str, failure: str) -> 
     if valid:
         if language == "mixed":
             assert git(checkout, "show", "HEAD:source.py") == b"value = 1\n"
-        assert git(checkout, "show", "HEAD:src/main.cpp") == (
-            b"int main() { return 0; }\n"
-        )
+        assert git(checkout, "show", "HEAD:src/main.cpp") == (b"int main() { return 0; }\n")

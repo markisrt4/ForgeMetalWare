@@ -25,10 +25,7 @@ def read_tracked(root: Path, name: bytes) -> bytes:
             if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
                 raise ValueError("Unsupported file")
             data = stream.read(LIMIT + 1)
-            if (
-                len(data) != info.st_size
-                or os.fstat(fd).st_mtime_ns != info.st_mtime_ns
-            ):
+            if len(data) != info.st_size or os.fstat(fd).st_mtime_ns != info.st_mtime_ns:
                 raise ValueError("File changed during scan")
             return data
     finally:

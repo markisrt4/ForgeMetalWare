@@ -92,10 +92,7 @@ def _main(
 ) -> int:
     """Execute a configured repository's quality gates."""
     arguments = sys.argv[1:]
-    if (
-        "--quiet"
-        in arguments[: arguments.index("--") if "--" in arguments else len(arguments)]
-    ):
+    if "--quiet" in arguments[: arguments.index("--") if "--" in arguments else len(arguments)]:
         original_args = sys.argv
         arguments.remove("--quiet")
         try:
@@ -136,9 +133,7 @@ def _main(
     ):
         return github_main(arguments)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--profile", choices=["quick", "smart", "full", "release"], default="smart"
-    )
+    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--changed-tests", action="store_true")
@@ -160,9 +155,7 @@ def _main(
     )
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--advanced", action="store_true")
-    parser.add_argument(
-        "--quiet", action="store_true", help="Suppress validation stdout"
-    )
+    parser.add_argument("--quiet", action="store_true", help="Suppress validation stdout")
     parser.add_argument("--display", choices=("standard", "advanced"))
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
@@ -179,18 +172,14 @@ def _main(
         action="store_true",
         help="Run Python stages without cached results",
     )
-    parser.add_argument(
-        "--check", action="store_true", help="Read-only quality validation"
-    )
+    parser.add_argument("--check", action="store_true", help="Read-only quality validation")
     parser.add_argument(
         "--sync",
         action="store_true",
         help="Fast-forward a clean branch before validation",
     )
     parser.add_argument("--suite", choices=("unit", "integration", "all"))
-    parser.add_argument(
-        "--push", action="store_true", help="Validate and publish corrections"
-    )
+    parser.add_argument("--push", action="store_true", help="Validate and publish corrections")
     parser.add_argument(
         "--include-existing",
         action="store_true",
@@ -243,15 +232,12 @@ def _main(
     if not args.advanced and (args.dry_run or args.rule):
         parser.error("--dry-run and --rule require fix --advanced")
     hosted = any(
-        os.environ.get(key, "").lower() in {"1", "true"}
-        for key in ("CI", "GITHUB_ACTIONS")
+        os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
     )
     if args.changed_tests and (
         args.action != "test" or hosted or args.suite or forwarded or args.push
     ):
-        parser.error(
-            "--changed-tests requires standalone local test without other selections"
-        )
+        parser.error("--changed-tests requires standalone local test without other selections")
     if args.check and args.action != "quality":
         parser.error("--check requires quality")
     if args.check and args.push:
@@ -261,15 +247,9 @@ def _main(
         args.static_only = True
     elif args.action == "quality":
         if hosted and args.push:
-            parser.error(
-                "Hosted quality publication requires the explicit correction path"
-            )
+            parser.error("Hosted quality publication requires the explicit correction path")
         args.action = "validate" if args.check or hosted else "fix"
-    if (
-        args.profile == "quick"
-        and args.action == "fix"
-        and "quality" not in arguments[:separator]
-    ):
+    if args.profile == "quick" and args.action == "fix" and "quality" not in arguments[:separator]:
         parser.error("Quick requires validate or quality")
     if args.with_build and (args.profile != "quick" or args.static_only):
         parser.error("--with-build requires Quick validation without --static-only")
@@ -277,9 +257,7 @@ def _main(
     if args.profile != "smart" and args.action not in {"validate", "fix"}:
         parser.error("Profiles require validate or quality")
     if complete and (
-        args.static_only
-        or forwarded
-        or (args.action == "fix" and "quality" not in arguments)
+        args.static_only or forwarded or (args.action == "fix" and "quality" not in arguments)
     ):
         parser.error("Complete profiles require comprehensive validation")
     if args.skip_tests or args.profile == "quick":
@@ -327,14 +305,8 @@ def _main(
         "types-fix",
         "test",
     }:
-        parser.error(
-            "Forwarded arguments require check, format, fix, types, types-fix or test"
-        )
-    if (
-        forwarded
-        and args.action != "test"
-        and any(item.startswith("-") for item in forwarded)
-    ):
+        parser.error("Forwarded arguments require check, format, fix, types, types-fix or test")
+    if forwarded and args.action != "test" and any(item.startswith("-") for item in forwarded):
         parser.error("Ruff and mypy forwarding accepts paths only")
     root = args.repo.resolve()
     if args.check_ssh and args.action != "doctor":
@@ -387,10 +359,7 @@ def _main(
                 or item.startswith("@")
                 or Path(item).is_absolute()
                 or not target.is_relative_to(root)
-                or not (
-                    target.is_dir()
-                    or (target.is_file() and target.suffix in {".py", ".pyi"})
-                )
+                or not (target.is_dir() or (target.is_file() and target.suffix in {".py", ".pyi"}))
             ):
                 parser.error(
                     "Mypy targets must be Python files or directories inside the repository"
@@ -402,9 +371,7 @@ def _main(
         return fix_types(root, forwarded, push=args.push, android=android)
     if args.include_existing and not args.push:
         parser.error("--include-existing requires fix --push")
-    if args.push and (
-        args.action != "fix" or forwarded or args.extra or args.static_only
-    ):
+    if args.push and (args.action != "fix" or forwarded or args.extra or args.static_only):
         parser.error("--push requires fix without extra or forwarded arguments")
 
     correction_only = (
@@ -481,10 +448,7 @@ def _main(
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 parser.error(str(exc))
         if config.get("language") == "mixed":
-            if (
-                type(config.get("schema_version")) is not int
-                or config["schema_version"] != 1
-            ):
+            if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
                 parser.error("Invalid mixed configuration schema")
             if args.action in {
                 "check",
@@ -503,9 +467,7 @@ def _main(
                     "language": "cpp",
                     "native": config.get("native"),
                 }
-                python_config = {
-                    key: value for key, value in config.items() if key != "native"
-                }
+                python_config = {key: value for key, value in config.items() if key != "native"}
                 python_config["language"] = "python"
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
@@ -549,9 +511,7 @@ def _main(
             ):
                 parser.error("Native configuration requires source_roots")
             roots = native["source_roots"]
-            if not isinstance(roots, list) or any(
-                not isinstance(item, str) for item in roots
-            ):
+            if not isinstance(roots, list) or any(not isinstance(item, str) for item in roots):
                 parser.error("Native source_roots must be a list of paths")
             if args.action not in {
                 "check",
@@ -582,16 +542,12 @@ def _main(
                         parser.error("workers must be auto or a positive integer")
                     settings = {
                         **settings,
-                        "jobs": min(
-                            settings.get("jobs", int(args.workers)), int(args.workers)
-                        ),
+                        "jobs": min(settings.get("jobs", int(args.workers)), int(args.workers)),
                     }
                 matrix = native.get("matrix")
                 if matrix is not None and not isinstance(matrix, dict):
                     parser.error("Native matrix must be a table")
-                variants = (
-                    expand(root, settings, matrix) if matrix is not None else [settings]
-                )
+                variants = expand(root, settings, matrix) if matrix is not None else [settings]
                 native_docs = native.get("documentation")
                 if native_docs is not None and (
                     not isinstance(native_docs, dict)
@@ -609,9 +565,7 @@ def _main(
                     return documentation(
                         root,
                         roots,
-                        native_docs["config"]
-                        if native_docs is not None
-                        else "Doxyfile",
+                        native_docs["config"] if native_docs is not None else "Doxyfile",
                     )
                 if args.action == "validate" or (
                     args.action == "fix" and "quality" in arguments[:separator]
@@ -639,9 +593,7 @@ def _main(
                                     root,
                                     roots,
                                     variants,
-                                    "static"
-                                    if args.static_only or args.skip_tests
-                                    else "validate",
+                                    "static" if args.static_only or args.skip_tests else "validate",
                                 ),
                             ),
                         ]
@@ -650,9 +602,7 @@ def _main(
                         native_stages.append(
                             (
                                 "Native documentation",
-                                lambda: documentation(
-                                    root, roots, native_docs["config"]
-                                ),
+                                lambda: documentation(root, roots, native_docs["config"]),
                             )
                         )
                     return validate_native(
@@ -718,11 +668,7 @@ def _main(
             parser.error("Release validation requires mandatory policy")
         stages = quality.get(
             "stages",
-            [
-                stage
-                for stage in MANDATORY_STAGES
-                if not (application and stage == "build")
-            ]
+            [stage for stage in MANDATORY_STAGES if not (application and stage == "build")]
             if strict
             else ["check", "types", "test", "docs", "size"],
         )
@@ -749,9 +695,7 @@ def _main(
                 or not check
                 or any(not isinstance(arg, str) or not arg for arg in check)
             ):
-                parser.error(
-                    "Architecture checks require a script and optional arguments"
-                )
+                parser.error("Architecture checks require a script and optional arguments")
             script = (root / check[0]).resolve()
             if (
                 Path(check[0]).is_absolute()
@@ -796,8 +740,7 @@ def _main(
             ):
                 parser.error("module_root must be inside the repository")
             if any(
-                source_root.is_relative_to(previous)
-                or previous.is_relative_to(source_root)
+                source_root.is_relative_to(previous) or previous.is_relative_to(source_root)
                 for previous in source_roots
             ):
                 parser.error("Module roots must not overlap")
@@ -931,9 +874,7 @@ def _main(
                 or not source.is_dir()
             ):
                 parser.error("doxygen_root must be a directory inside the repository")
-            docs = [
-                validator("forge_ci_engine.check_docstrings", "--root", str(source))
-            ]
+            docs = [validator("forge_ci_engine.check_docstrings", "--root", str(source))]
         documentation = config.get("documentation", {})
         if not isinstance(documentation, dict) or documentation.keys() - {
             "markdown_links",
@@ -965,9 +906,7 @@ def _main(
                 parser.error("Doxygen generation is not enabled")
             version = documentation.get("doxygen_version")
             filename = documentation.get("doxygen_config", "Doxyfile")
-            if not isinstance(version, str) or not re.fullmatch(
-                r"[0-9]+\.[0-9]+\.[0-9]+", version
-            ):
+            if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
                 parser.error("Configure an exact Doxygen version")
             if strict and version != TOOL_VERSIONS["doxygen"]:
                 parser.error("Policy requires the pinned Doxygen version")
@@ -992,12 +931,8 @@ def _main(
             )
         if strict and args.action in {"validate", "fix"}:
             if not (docs_root or documentation.get("interface_contracts")) or not size:
-                parser.error(
-                    "Policy requires Doxygen validation and quality.module_root"
-                )
-            if not documentation.get("markdown_links") or not documentation.get(
-                "mermaid_legends"
-            ):
+                parser.error("Policy requires Doxygen validation and quality.module_root")
+            if not documentation.get("markdown_links") or not documentation.get("mermaid_legends"):
                 parser.error("Policy requires Markdown and Mermaid validation")
             if documentation.get("mermaid_legend_class") != "forge-diagram-legend":
                 parser.error("Policy requires the forge-diagram-legend class")
@@ -1072,10 +1007,7 @@ def _main(
             parser.error("Application dependencies require the existing project setup")
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
-        if any(
-            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", extra)
-            for extra in args.extra
-        ):
+        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", extra) for extra in args.extra):
             parser.error("Invalid dependency extra")
         extras = ",".join(args.extra)
         target = f".[{extras}]" if extras else "."
@@ -1084,9 +1016,7 @@ def _main(
             install.append("--no-deps")
         if constraint_path is not None:
             install.extend(["-c", str(constraint_path)])
-        selected_extras = [
-            value for extra in args.extra for value in ("--extra", extra)
-        ]
+        selected_extras = [value for extra in args.extra for value in ("--extra", extra)]
         plan = [
             [*revision_command, "protect", *selected_extras],
             [*install, "-e", target],
@@ -1105,9 +1035,7 @@ def _main(
             plan.insert(0, [sys.executable, "-m", "pip", "install", *pins])
             plan.append(verify_command)
     elif args.action == "types-report":
-        plan = [
-            [sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]
-        ]
+        plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]
     elif args.action == "architecture":
         if not architecture:
             parser.error("Configure quality.architecture_checks first")
@@ -1170,11 +1098,7 @@ def _main(
             if forwarded:
                 for command in corrections:
                     command[-1:] = ["--", *forwarded]
-            if (
-                args.push
-                or _publication is not None
-                or "quality" in arguments[:separator]
-            ):
+            if args.push or _publication is not None or "quality" in arguments[:separator]:
                 plan = corrections + plan
             else:
                 plan = corrections
@@ -1185,18 +1109,10 @@ def _main(
             else commands(args.action, android=android)
         )
     if args.action in {"types", "validate", "fix"} and not (
-        complete
-        or hosted
-        or args.push
-        or _publication
-        or args.force
-        or args.no_cache_results
+        complete or hosted or args.push or _publication or args.force or args.no_cache_results
     ):
         for command in plan:
-            if (
-                command[:3] == [sys.executable, "-m", "mypy"]
-                and "--no-incremental" in command
-            ):
+            if command[:3] == [sys.executable, "-m", "mypy"] and "--no-incremental" in command:
                 command.remove("--no-incremental")
     if strict:
         for command in plan:
@@ -1252,8 +1168,7 @@ def _main(
                         gui
                         or args.live_tests
                         or any(
-                            flag not in ("-q", "-v", "-rs")
-                            and not flag.startswith("--junitxml=")
+                            flag not in ("-q", "-v", "-rs") and not flag.startswith("--junitxml=")
                             for flag in forwarded
                         )
                     ),
@@ -1261,11 +1176,7 @@ def _main(
             except ValueError as exc:
                 parser.error(str(exc))
             if testing.get("parallel") and not (
-                hosted
-                or forwarded
-                or gui
-                or args.live_tests
-                or testing.get("exclusive")
+                hosted or forwarded or gui or args.live_tests or testing.get("exclusive")
             ):
                 selection = [
                     args.suite or "all",
@@ -1299,9 +1210,7 @@ def _main(
                     selected_tests or "full suite",
                 )
                 command.extend(selected_tests)
-            if not selected_tests and (
-                args.suite or (discovery == "colocated" and not forwarded)
-            ):
+            if not selected_tests and (args.suite or (discovery == "colocated" and not forwarded)):
                 suites = discover(root, args.suite or "all")
                 if not suites:
                     parser.error("No colocated test suites found")
@@ -1361,9 +1270,7 @@ def _main(
     }:
         plan.insert(0, [*revision_command, "check"])
     if args.action == "setup-tools" or (strict and args.action == "setup"):
-        plan.append(
-            [sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"]
-        )
+        plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     publication = _publication
     if args.push:
         try:
@@ -1409,18 +1316,11 @@ def _main(
                 if preview_key is None:
                     parser.error("Cannot fingerprint working tree")
                 preview_state = (
-                    "hit"
-                    if cache.lookup("pytest", preview_key)
-                    else cache.explain("pytest")
+                    "hit" if cache.lookup("pytest", preview_key) else cache.explain("pytest")
                 )
+                print(f"pytest preview {preview_key[:12]}: {preview_state} (no tests run)")
                 print(
-                    f"pytest preview {preview_key[:12]}: {preview_state} (no tests run)"
-                )
-                print(
-                    " ".join(
-                        f"{category}={value[:12]}"
-                        for category, value in cache.parts.items()
-                    )
+                    " ".join(f"{category}={value[:12]}" for category, value in cache.parts.items())
                 )
                 return 0
         parser.error("No pytest stage to preview")
@@ -1506,23 +1406,17 @@ def _main(
             )
             renderer.stage(StageEvent(name, "RUN"))
             deadline = (
-                testing.get("timeout", 0)
-                if command[:3] == [sys.executable, "-m", "pytest"]
-                else 0
+                testing.get("timeout", 0) if command[:3] == [sys.executable, "-m", "pytest"] else 0
             )
             cache_stage = (
-                command[2]
-                if len(command) >= 3 and command[:2] == [sys.executable, "-m"]
-                else ""
+                command[2] if len(command) >= 3 and command[:2] == [sys.executable, "-m"] else ""
             )
             cache_command = executable_command.copy()
             cache_key = None
             if (
                 cache is not None
                 and cache_stage in {"mypy", "pytest"}
-                and not (
-                    cache_stage == "pytest" and (gui is not None or args.live_tests)
-                )
+                and not (cache_stage == "pytest" and (gui is not None or args.live_tests))
             ):
                 lookup_started = time.monotonic()
                 cache_key = cache.key(cache_command, deadline)
@@ -1573,18 +1467,14 @@ def _main(
             log.flush()
             started = time.monotonic()
             try:
-                test_gui = (
-                    gui if command[:3] == [sys.executable, "-m", "pytest"] else None
-                )
+                test_gui = gui if command[:3] == [sys.executable, "-m", "pytest"] else None
                 if test_gui is not None:
                     message = test_gui.description()
                     print(message, flush=True)
                     log.write((message + "\n").encode())
                     log.flush()
                 with (
-                    display_environment(
-                        test_gui, environment, android=android
-                    ) as test_environment,
+                    display_environment(test_gui, environment, android=android) as test_environment,
                     subprocess.Popen(
                         executable_command,
                         cwd=root,
@@ -1611,9 +1501,7 @@ def _main(
                         except ProcessLookupError:
                             pass
 
-                    timer = threading.Timer(
-                        deadline, terminate_test, args=(process, expired)
-                    )
+                    timer = threading.Timer(deadline, terminate_test, args=(process, expired))
                     if deadline:
                         timer.start()
                     try:
@@ -1669,19 +1557,15 @@ def _main(
                         outcome = "WARN"
                     if expired.is_set():
                         outcome = "FAIL"
-                    if (
-                        outcome == "PASS"
-                        and cache is not None
-                        and cache_key is not None
-                    ):
+                    if outcome == "PASS" and cache is not None and cache_key is not None:
                         before_parts = cache.parts
                         if cache.key(cache_command, deadline) != cache_key:
                             changed_parts = ", ".join(
-                                k
-                                for k, v in before_parts.items()
-                                if cache.parts.get(k) != v
+                                k for k, v in before_parts.items() if cache.parts.get(k) != v
                             )
-                            cache_note = f"not saved, inputs changed or unavailable: {changed_parts}"
+                            cache_note = (
+                                f"not saved, inputs changed or unavailable: {changed_parts}"
+                            )
                         elif cache.record(cache_stage, cache_key):
                             cache_note = f"saved success for {cache_key[:12]}"
                         else:
@@ -1723,9 +1607,7 @@ def _main(
             try:
                 status = publication.finish()
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-                message = (
-                    f"Publication stopped: {exc}. Inspect git status before retrying."
-                )
+                message = f"Publication stopped: {exc}. Inspect git status before retrying."
                 print(message, file=sys.stderr)
                 log.write((message + "\n").encode())
                 status = 1
@@ -1735,17 +1617,13 @@ def _main(
                 diagnostic_ranges.append((stage_start, log.tell()))
         record(root, "python", results, status, log, labeled, repr(arguments))
         summary_text = validation_summary(results, status)
-        detailed = bool(
-            status or any(row[1] == "WARN" for row in results) or args.advanced
-        )
+        detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):
             print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
         if detailed:
-            summary = quality_report(
-                root, log, diagnostic_ranges, summary_text, log_path
-            )
+            summary = quality_report(root, log, diagnostic_ranges, summary_text, log_path)
             if was_live:
                 print(summary.decode("utf-8", errors="replace"), flush=True)
             try:
@@ -1792,9 +1670,7 @@ def publish_native_corrections(
         if status:
             return status
         if config["language"] == "mixed":
-            python_config = {
-                key: value for key, value in config.items() if key != "native"
-            }
+            python_config = {key: value for key, value in config.items() if key != "native"}
             python_config["language"] = "python"
             sys.argv = ["forge-ci", "--repo", str(root), "fix"]
             status = main(_config=python_config, _publication=publication)

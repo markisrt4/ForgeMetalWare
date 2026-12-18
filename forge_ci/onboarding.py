@@ -31,14 +31,10 @@ def discover(root: Path, owner: str) -> list[dict[str, Any]]:
     )
     if not isinstance(result, list):
         raise TypeError("Invalid repository discovery response")
-    return [
-        entry for entry in result if not entry["isArchived"] and not entry["isFork"]
-    ]
+    return [entry for entry in result if not entry["isArchived"] and not entry["isFork"]]
 
 
-def inspect(
-    root: Path, repository: str, *, branch: str | None = None
-) -> dict[str, Any]:
+def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[str, Any]:
     """Inspect remote metadata and root files without executing consumer code."""
     if not valid_repository(repository):
         raise ValueError("Expected owner/repository")
@@ -52,15 +48,11 @@ def inspect(
         "--jq",
         ".commit.sha",
     )
-    files = json.loads(
-        capture(root, "gh", "api", f"repos/{repository}/contents?ref={revision}")
-    )
+    files = json.loads(capture(root, "gh", "api", f"repos/{repository}/contents?ref={revision}"))
     names = {entry["name"] for entry in files}
     python = "pyproject.toml" in names
     tree = json.loads(
-        capture(
-            root, "gh", "api", f"repos/{repository}/git/trees/{revision}?recursive=1"
-        )
+        capture(root, "gh", "api", f"repos/{repository}/git/trees/{revision}?recursive=1")
     )
     if tree.get("truncated"):
         raise ValueError("Repository tree truncated; inspect language manually")
@@ -118,14 +110,10 @@ def main(arguments: list[str], *, root: Path) -> int:
     repositories = sub.add_parser("repositories")
     repositories.add_argument("operation", choices=("discover", "list", "audit"))
     repositories.add_argument("--owner")
-    repositories.add_argument(
-        "--registry", type=Path, default=root / "repositories.toml"
-    )
+    repositories.add_argument("--registry", type=Path, default=root / "repositories.toml")
     onboard = sub.add_parser("onboard")
     onboard.add_argument("repository")
-    onboard.add_argument(
-        "--branch", help="Inspect a named branch instead of the default branch"
-    )
+    onboard.add_argument("--branch", help="Inspect a named branch instead of the default branch")
     modes = onboard.add_mutually_exclusive_group(required=True)
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument(
@@ -133,9 +121,7 @@ def main(arguments: list[str], *, root: Path) -> int:
         action="store_true",
         help="Post a separate credential probe status",
     )
-    modes.add_argument(
-        "--apply", action="store_true", help="Prepare a local registry proposal"
-    )
+    modes.add_argument("--apply", action="store_true", help="Prepare a local registry proposal")
     onboard.add_argument(
         "--checkout", type=Path, help="Apply templates to a local consumer checkout"
     )
@@ -170,9 +156,7 @@ def main(arguments: list[str], *, root: Path) -> int:
             if args.distribution or args.version:
                 from forge_ci.onboarding_templates import consumer_files
 
-                if not all(
-                    (args.distribution, args.version, args.module_root, args.docs)
-                ):
+                if not all((args.distribution, args.version, args.module_root, args.docs)):
                     raise ValueError(
                         "Templates require distribution, version, module root and docs"
                     )
@@ -201,10 +185,7 @@ def main(arguments: list[str], *, root: Path) -> int:
                 from forge_ci.onboarding_enrollment import enroll
                 from forge_ci.onboarding_preflight import preflight
 
-                if (
-                    repository(root).split("/")[0].lower()
-                    != args.repository.split("/")[0].lower()
-                ):
+                if repository(root).split("/")[0].lower() != args.repository.split("/")[0].lower():
                     raise ValueError("Consumer must belong to the registry owner")
                 if (
                     result["language"] not in {"python", "c", "cpp", "mixed"}
@@ -250,9 +231,7 @@ def main(arguments: list[str], *, root: Path) -> int:
                     use_gh_auth=args.use_gh_auth,
                     diagnostics=diagnostics,
                 )
-                result["credential_source"] = (
-                    "developer" if args.use_gh_auth else "quality-token"
-                )
+                result["credential_source"] = "developer" if args.use_gh_auth else "quality-token"
                 result["preflight"] = checks
                 result["preflight_diagnostics"] = diagnostics
                 print(json.dumps(result, indent=2, sort_keys=True))

@@ -61,12 +61,8 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
             raise ValueError("Start with a clean tracked worktree")
         original = identity(root)
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
-        remote = os.fsdecode(
-            git(root, "config", "--get", f"branch.{branch}.remote").strip()
-        )
-        target = os.fsdecode(
-            git(root, "config", "--get", f"branch.{branch}.merge").strip()
-        )
+        remote = os.fsdecode(git(root, "config", "--get", f"branch.{branch}.remote").strip())
+        target = os.fsdecode(git(root, "config", "--get", f"branch.{branch}.merge").strip())
         if push and (
             remote == "."
             or not target.startswith("refs/heads/")
@@ -81,9 +77,7 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
             and (root / os.fsdecode(name)).suffix == ".py"
             and (root / os.fsdecode(name)).is_file()
             and (root / os.fsdecode(name)).resolve() == root / os.fsdecode(name)
-            and any(
-                (root / os.fsdecode(name)).is_relative_to(scope) for scope in scopes
-            )
+            and any((root / os.fsdecode(name)).is_relative_to(scope) for scope in scopes)
         ]
         if not authorized:
             raise ValueError("No tracked Python files in requested scope")
@@ -166,10 +160,7 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
                 rejected = [
                     name
                     for name in tracked_changes(root)
-                    if any(
-                        path == name or path == str(root / name)
-                        for path, _ in new - old
-                    )
+                    if any(path == name or path == str(root / name) for path, _ in new - old)
                 ]
                 if not rejected:
                     raise ValueError("Typing diagnostics did not improve safely")
@@ -241,9 +232,7 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
             print("Incremental typing corrections validated.")
             return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        message = (
-            f"Typing correction stopped: {exc}. Inspect git status before retrying."
-        )
+        message = f"Typing correction stopped: {exc}. Inspect git status before retrying."
         print(message, file=sys.stderr)
         copy(("\n".join(output) + "\n" + message).encode())
         return 1

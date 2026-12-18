@@ -82,9 +82,7 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
             if marker in (0xE1, 0xED, 0xFE):
                 findings.append(Finding(1, "image_metadata_candidate", "medium"))
                 payload = content[offset + 4 : offset + 2 + length]
-                if payload.startswith(b"Exif\x00\x00") and has_gps_directory(
-                    payload[6:]
-                ):
+                if payload.startswith(b"Exif\x00\x00") and has_gps_directory(payload[6:]):
                     findings.append(Finding(1, "image_gps_metadata", "high"))
             offset += 2 + length
         return None
@@ -98,9 +96,7 @@ def inspect_binary(content: bytes) -> list[Finding] | None:
                 return None
             if kind in (b"eXIf", b"tEXt", b"iTXt", b"zTXt"):
                 findings.append(Finding(1, "image_metadata_candidate", "medium"))
-            if kind == b"eXIf" and has_gps_directory(
-                content[offset + 8 : offset + 8 + length]
-            ):
+            if kind == b"eXIf" and has_gps_directory(content[offset + 8 : offset + 8 + length]):
                 findings.append(Finding(1, "image_gps_metadata", "high"))
             if kind == b"IEND":
                 return findings

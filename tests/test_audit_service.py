@@ -45,9 +45,7 @@ def test_authorized_submission(tmp_path: Path) -> None:
         first = submit_audit(store, request, grant, tmp_path, dispatch, find_runs)
         assert first.state == SubmissionState.CONFIRMED
         assert first.run_id == 42
-        assert (
-            submit_audit(store, request, grant, tmp_path, dispatch, find_runs) == first
-        )
+        assert submit_audit(store, request, grant, tmp_path, dispatch, find_runs) == first
         assert calls == [first.correlation]
         (directory / "2.toml").unlink()
         with pytest.raises(ValueError):

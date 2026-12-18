@@ -21,9 +21,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return
 
 
-def api(
-    path: str, token: str, method: str, payload: dict[str, Any] | None = None
-) -> Any:
+def api(path: str, token: str, method: str, payload: dict[str, Any] | None = None) -> Any:
     """Send an authenticated request to the fixed GitHub API origin."""
     request = urllib.request.Request(
         "https://api.github.com" + path,
@@ -61,9 +59,7 @@ class AppCredentials:
         now = int(time.time())
         claims = {"iat": now - 30, "exp": now + 300, "iss": self.client_id}
         message = (
-            encode(b'{"alg":"RS256","typ":"JWT"}')
-            + b"."
-            + encode(json.dumps(claims).encode())
+            encode(b'{"alg":"RS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
         )
         signature = subprocess.check_output(
             ["openssl", "dgst", "-sha256", "-sign", str(self.key)],
@@ -88,9 +84,7 @@ class AppCredentials:
         if not isinstance(token, str) or not token or any(c.isspace() for c in token):
             raise ValueError("Invalid installation token")
         try:
-            repository = api(
-                f"/repositories/{access.grant.repository_id}", token, "GET"
-            )
+            repository = api(f"/repositories/{access.grant.repository_id}", token, "GET")
             if (
                 repository["id"] != access.grant.repository_id
                 or repository["full_name"].casefold() != access.repository.casefold()

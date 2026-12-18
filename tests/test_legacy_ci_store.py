@@ -20,9 +20,7 @@ def test_existing_records() -> None:
             ("example/project", "a" * 40, "main", "original", 42),
         )
         store = LegacyCIStore(db)
-        assert store.lookup("example/project", "a" * 40) == CIReservation(
-            "main", "original", 42
-        )
+        assert store.lookup("example/project", "a" * 40) == CIReservation("main", "original", 42)
         assert not store.reserve("example/project", "a" * 40, "other", "new")
         store.reject("original")
         assert store.lookup("example/project", "a" * 40) is not None
@@ -40,6 +38,4 @@ def test_pending_reservations() -> None:
         assert store.reserve("example/project", "a" * 40, "main", "second")
         store.record_run("second", 42)
         store.record_run("second", 42)
-        assert store.lookup("example/project", "a" * 40) == CIReservation(
-            "main", "second", 42
-        )
+        assert store.lookup("example/project", "a" * 40) == CIReservation("main", "second", 42)

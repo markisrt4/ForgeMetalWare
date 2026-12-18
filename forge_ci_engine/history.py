@@ -10,18 +10,14 @@ from pathlib import Path
 from statistics import median
 
 
-def history(
-    root: Path, selection: list[str], limit: int, elapsed: float | None = None
-) -> int:
+def history(root: Path, selection: list[str], limit: int, elapsed: float | None = None) -> int:
     """Prefer a faster observed allocation only after repeated comparable runs."""
     directory = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "forge-ci"
     key = hashlib.sha256(json.dumps([str(root), selection]).encode()).hexdigest()
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (
-            closing(
-                sqlite3.connect(directory / "scheduling-v1.sqlite", timeout=0.1)
-            ) as db,
+            closing(sqlite3.connect(directory / "scheduling-v1.sqlite", timeout=0.1)) as db,
             db,
         ):
             db.execute(
@@ -45,11 +41,7 @@ def history(
             ):
                 if type(workers) is int and isinstance(seconds, float) and seconds > 0:
                     samples.setdefault(workers, []).append(seconds)
-            typical = {
-                n: median(values[:5])
-                for n, values in samples.items()
-                if len(values) >= 2
-            }
+            typical = {n: median(values[:5]) for n, values in samples.items() if len(values) >= 2}
             if limit in typical:
                 best = min(typical, key=lambda n: typical[n])
                 if typical[best] < typical[limit] * 0.95:

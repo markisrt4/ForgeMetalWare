@@ -6,9 +6,7 @@ from pathlib import Path
 from forge_ci.github_tools import capture, repository
 
 
-def apply_files(
-    checkout: Path, target: str, revision: str, files: dict[str, str]
-) -> list[str]:
+def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str]) -> list[str]:
     """Create missing files only, refusing divergent content and symlinks."""
     checkout = checkout.resolve()
     if repository(checkout).lower() != target.lower():

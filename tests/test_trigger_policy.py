@@ -22,10 +22,7 @@ def test_push_policy(tmp_path):
 def test_agent_requires_opt_in(tmp_path):
     """An authorized branch alone does not enable agent dispatch."""
     registry = tmp_path / "repositories.toml"
-    policy = (
-        "schema_version = 1\n[repositories.example]\n"
-        'agent_branches = ["feature/test"]\n'
-    )
+    policy = 'schema_version = 1\n[repositories.example]\nagent_branches = ["feature/test"]\n'
     registry.write_text(policy)
     assert not permits(registry, "example", "feature/test", agent=True)
     registry.write_text(policy + "agent_dispatch = true\n")

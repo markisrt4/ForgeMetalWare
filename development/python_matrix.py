@@ -28,9 +28,7 @@ def available_versions(catalog: Path, ubuntu: str) -> Iterable[tuple[int, int]]:
             yield int(version[1]), int(version[2])
 
 
-def supported_versions(
-    manifest: Path, repository: str, catalog: Path, ubuntu: str
-) -> list[str]:
+def supported_versions(manifest: Path, repository: str, catalog: Path, ubuntu: str) -> list[str]:
     """Choose the highest compatible published patch for each permitted minor."""
     project: dict[str, Any] = {}
     if manifest.is_file():
@@ -52,8 +50,7 @@ def supported_versions(
     if not selected:
         policy = requirement or "the repository policy"
         raise ValueError(
-            f"No hosted Python versions satisfy {policy} "
-            f"for {repository} on Ubuntu {ubuntu} x64"
+            f"No hosted Python versions satisfy {policy} for {repository} on Ubuntu {ubuntu} x64"
         )
     return [f"3.{minor}.{selected[minor]}" for minor in sorted(selected)]
 

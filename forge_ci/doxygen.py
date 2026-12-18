@@ -19,9 +19,7 @@ def main() -> int:
         )
         installed = result.stdout.strip().split()
         if not installed or installed[0] != version:
-            print(
-                f"Doxygen {version} required; found {result.stdout.strip()} ({executable})"
-            )
+            print(f"Doxygen {version} required; found {result.stdout.strip()} ({executable})")
             return 1
         return subprocess.run([executable, config], check=False).returncode
     except (OSError, subprocess.CalledProcessError) as exc:

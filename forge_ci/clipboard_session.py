@@ -56,6 +56,4 @@ def session() -> Iterator[None]:
                 ):
                     print("Clipboard: report submitted successfully.", flush=True)
             else:
-                print(
-                    "Clipboard unavailable; consult diagnostic logs.", file=sys.stderr
-                )
+                print("Clipboard unavailable; consult diagnostic logs.", file=sys.stderr)

@@ -16,9 +16,7 @@ def main() -> int:
     """Install project dependencies while preserving native Termux packages."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--constraints", type=Path)
-    parser.add_argument(
-        "--native", action="append", choices=sorted(PACKAGES), default=[]
-    )
+    parser.add_argument("--native", action="append", choices=sorted(PACKAGES), default=[])
     parser.add_argument("--drop-constraint", action="append", default=[])
     parser.add_argument("requirements", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -74,9 +72,7 @@ def main() -> int:
                 command.extend(["-c", str(constraints)])
             subprocess.run([*command, *requirements], env=environment, check=True)
             for module in ("forge_ci.dependencies", "forge_ci.verify_tools"):
-                subprocess.run(
-                    [sys.executable, "-I", "-m", module], env=environment, check=True
-                )
+                subprocess.run([sys.executable, "-I", "-m", module], env=environment, check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)
         return 1

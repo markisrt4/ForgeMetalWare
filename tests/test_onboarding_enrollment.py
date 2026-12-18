@@ -36,12 +36,8 @@ def test_native_enrollment(tmp_path: Path) -> None:
     """Keep native enrollment disabled until reviewed."""
     registry = tmp_path / "repositories.toml"
     registry.write_text("schema_version = 1\n[repositories]\n", encoding="utf-8")
-    assert enroll(
-        registry, "example/native", "main", "src", "interfaces", language="cpp"
-    )
-    entry = repository_entry(
-        registry.with_name("repositories.toml.onboarding"), "native"
-    )
+    assert enroll(registry, "example/native", "main", "src", "interfaces", language="cpp")
+    entry = repository_entry(registry.with_name("repositories.toml.onboarding"), "native")
     assert entry["adapter"] == "native"
     assert entry["enabled"] is False
 
@@ -53,9 +49,7 @@ def test_native_authorization(tmp_path: Path) -> None:
     registry = tmp_path / "repositories.toml"
     registry.write_text("schema_version = 1\n[repositories]\n", encoding="utf-8")
     assert not permits_native_validation(registry, "native")
-    assert enroll(
-        registry, "example/native", "main", "src", "interfaces", language="mixed"
-    )
+    assert enroll(registry, "example/native", "main", "src", "interfaces", language="mixed")
     proposal = registry.with_name("repositories.toml.onboarding")
     assert permits_native_validation(proposal, "native")
     assert not permits_native_validation(proposal, "unknown")
@@ -67,9 +61,7 @@ def test_empty_quality_extras(tmp_path: Path) -> None:
 
     registry = tmp_path / "repositories.toml"
     registry.write_text("schema_version = 1\n[repositories]\n", encoding="utf-8")
-    assert enroll(
-        registry, "example/library", "main", "library", "docstrings", quality_extras=[]
-    )
+    assert enroll(registry, "example/library", "main", "library", "docstrings", quality_extras=[])
     proposal = registry.with_name("repositories.toml.onboarding")
     assert quality_extras(proposal, "library") == ""
 
@@ -88,9 +80,7 @@ def test_branch_enrollment_proposal_excludes_release_sync(tmp_path: Path) -> Non
         quality_extras=["dev"],
         validation_only=True,
     )
-    entry = repository_entry(
-        registry.with_name("repositories.toml.onboarding"), "library"
-    )
+    entry = repository_entry(registry.with_name("repositories.toml.onboarding"), "library")
     assert entry["branches"] == ["feature/ci-onboarding"]
     assert entry["enabled"] is False
     assert entry["agent_dispatch"] is False

@@ -13,9 +13,7 @@ def test_pillow_native_import_and_ownership(monkeypatch):
     monkeypatch.setattr(dependencies.sys, "platform", "android")
     monkeypatch.setattr(dependencies.sys, "base_prefix", str(prefix))
     monkeypatch.setattr(dependencies.platform, "machine", lambda: "aarch64")
-    abi = (
-        f"cp{dependencies.sys.version_info.major}{dependencies.sys.version_info.minor}"
-    )
+    abi = f"cp{dependencies.sys.version_info.major}{dependencies.sys.version_info.minor}"
     dist = Mock(version="13.0.0")
     dist.read_text.return_value = f"Tag: {abi}-{abi}-android_aarch64"
     monkeypatch.setattr(dependencies.metadata, "distribution", Mock(return_value=dist))
@@ -34,11 +32,7 @@ def test_pillow_native_import_and_ownership(monkeypatch):
 
 def test_mermaid_legend_class_tokens():
     name = "forge-diagram-legend"
-    assert has_legend(
-        '<div class="forge-diagram-legend orc-diagram-legend"></div>', name
-    )
-    assert has_legend(
-        "<div class='orc-diagram-legend forge-diagram-legend'></div>", name
-    )
+    assert has_legend('<div class="forge-diagram-legend orc-diagram-legend"></div>', name)
+    assert has_legend("<div class='orc-diagram-legend forge-diagram-legend'></div>", name)
     assert not has_legend('<div class="forge-diagram-legend-extra"></div>', name)
     assert not has_legend('<div data-class="forge-diagram-legend"></div>', name)

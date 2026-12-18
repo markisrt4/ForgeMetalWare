@@ -16,9 +16,7 @@ def test_configuration_drift(tmp_path: Path) -> None:
 
 def test_constraints_drift(tmp_path: Path) -> None:
     """Include the configured dependency constraints in the fingerprint."""
-    (tmp_path / "forge-ci.toml").write_text(
-        '[environment]\nconstraints = "constraints.txt"\n'
-    )
+    (tmp_path / "forge-ci.toml").write_text('[environment]\nconstraints = "constraints.txt"\n')
     constraints = tmp_path / "constraints.txt"
     constraints.write_text("example==1\n")
     original = fingerprint(tmp_path)

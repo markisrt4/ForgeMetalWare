@@ -48,9 +48,7 @@ def snapshot(root: Path) -> tuple[bytes, bytes]:
     changes = status(root)
     for entry in changes.split(b"\0"):
         if entry and not entry.startswith(b" M "):
-            raise ValueError(
-                "Only unstaged modifications to tracked files may be published"
-            )
+            raise ValueError("Only unstaged modifications to tracked files may be published")
     return changes, git(root, "diff", "--binary", "HEAD", "--")
 
 
@@ -109,16 +107,10 @@ class Publication:
         if include_existing:
             snapshot(root)
         elif status(root) and not resumable(root):
-            raise ValueError(
-                "fix --push requires a clean working tree or recorded corrections"
-            )
+            raise ValueError("fix --push requires a clean working tree or recorded corrections")
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
-        remote = os.fsdecode(
-            git(root, "config", "--get", f"branch.{branch}.remote").strip()
-        )
-        target = os.fsdecode(
-            git(root, "config", "--get", f"branch.{branch}.merge").strip()
-        )
+        remote = os.fsdecode(git(root, "config", "--get", f"branch.{branch}.remote").strip())
+        target = os.fsdecode(git(root, "config", "--get", f"branch.{branch}.merge").strip())
         if remote == "." or not target.startswith("refs/heads/"):
             raise ValueError("A remote branch upstream is required")
         preflight(root, remote)
@@ -157,11 +149,7 @@ class Publication:
         root = self.root
         original = self.original
         corrected = self.corrected
-        if (
-            corrected is None
-            or identity(root) != original
-            or snapshot(root) != corrected
-        ):
+        if corrected is None or identity(root) != original or snapshot(root) != corrected:
             raise ValueError("Files or branch changed during validation")
         git(root, "fetch", "--", self.remote)
         if self.upstream != git(root, "rev-parse", "@{upstream}").strip():

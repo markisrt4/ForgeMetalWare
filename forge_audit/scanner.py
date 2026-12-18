@@ -36,8 +36,7 @@ _IPV6 = re.compile(r"(?<![\w:])[0-9a-fA-F:]*:[0-9a-fA-F:]+(?![\w:])")
 _IPV6_DOCUMENTATION = ipaddress.IPv6Network("3fff::/20")
 _IPV6_EXAMPLE = ipaddress.IPv6Network("2001:db8::/32")
 _EXAMPLE_NETWORKS = tuple(
-    ipaddress.ip_network(value)
-    for value in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+    ipaddress.ip_network(value) for value in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
 
 
@@ -54,11 +53,7 @@ def scan_text(text: str, identities: tuple[str, ...] = ()) -> list[Finding]:
                     findings.append(Finding(number, detector, "medium"))
                 continue
             if re.search(pattern, line):
-                severity = (
-                    "critical"
-                    if detector in {"private_key", "credential"}
-                    else "medium"
-                )
+                severity = "critical" if detector in {"private_key", "credential"} else "medium"
                 findings.append(Finding(number, detector, severity))
         if any(value and value.casefold() in line.casefold() for value in identities):
             findings.append(Finding(number, "private_identity", "high"))

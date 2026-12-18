@@ -37,9 +37,7 @@ def test_registry_requires_explicit_activation(tmp_path):
 def test_engine_package_contains_only_engine_resources():
     """Keep infrastructure and contributor tooling out of the installed engine."""
     package = importlib.resources.files("forge_ci_engine")
-    assert {
-        item.name for item in package.iterdir() if not item.name.startswith("_")
-    } == {
+    assert {item.name for item in package.iterdir() if not item.name.startswith("_")} == {
         "check_docstrings.py",
         "check_markdown_links.py",
         "check_mermaid_legends.py",
@@ -71,9 +69,7 @@ def test_relocated_script_references():
 
 def test_tracked_files_omit_private_key_and_host_paths():
     """Detect credential markers and committed personal filesystem paths."""
-    listing = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
-    )
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True)
     sensitive = re.compile(
         rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----"
         rb"|/(?:home|Users)/[a-zA-Z0-9][\w.-]+/"

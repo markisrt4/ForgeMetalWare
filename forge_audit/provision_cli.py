@@ -32,9 +32,7 @@ def main() -> int:
             """Resolve access from administrator-controlled immutable ID mappings."""
             entry = grants[str(installation)][str(repository)]
             scopes = entry["scopes"]
-            if not isinstance(scopes, list) or not all(
-                isinstance(scope, str) for scope in scopes
-            ):
+            if not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes):
                 raise ValueError("Invalid grant scopes")
             return RepositoryAccess(
                 AuditGrant(installation, repository, frozenset(scopes)),

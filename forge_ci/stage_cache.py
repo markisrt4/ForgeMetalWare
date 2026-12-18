@@ -62,23 +62,15 @@ class StageCache:
             revision = snapshot(self.root)
             engine = hashlib.sha256()
             for package in ("forge_core", "forge_ci", "forge_ci_engine"):
-                for path in sorted(
-                    (Path(__file__).resolve().parents[1] / package).glob("*.py")
-                ):
-                    engine.update(
-                        path.name.encode() + hashlib.sha256(path.read_bytes()).digest()
-                    )
+                for path in sorted((Path(__file__).resolve().parents[1] / package).glob("*.py")):
+                    engine.update(path.name.encode() + hashlib.sha256(path.read_bytes()).digest())
             self.parts = {
                 "files": revision,
                 "dependencies/config": fingerprint(self.root),
                 "platform": digest([platform.platform(), platform.machine()]),
                 "engine": engine.hexdigest(),
                 "environment": digest(
-                    {
-                        k: v
-                        for k, v in self.environment.items()
-                        if k not in SESSION_FIELDS
-                    }
+                    {k: v for k, v in self.environment.items() if k not in SESSION_FIELDS}
                 ),
                 "command/timeout": digest([command, deadline]),
             }
@@ -100,20 +92,12 @@ class StageCache:
             if previous is None:
                 return "no stored success"
             record = json.loads(previous.read_text())
-            if not isinstance(record, dict) or not isinstance(
-                record.get("parts"), dict
-            ):
+            if not isinstance(record, dict) or not isinstance(record.get("parts"), dict):
                 return "prior record lacks input details"
             changes = [
-                name
-                for name, value in self.parts.items()
-                if record["parts"].get(name) != value
+                name for name, value in self.parts.items() if record["parts"].get(name) != value
             ]
-            return (
-                "changed: " + ", ".join(changes)
-                if changes
-                else "record expired or invalid"
-            )
+            return "changed: " + ", ".join(changes) if changes else "record expired or invalid"
         except (OSError, ValueError):
             return "prior evidence unreadable"
 
@@ -124,10 +108,7 @@ class StageCache:
                 stamp = record.get("completed_at")
                 if isinstance(stamp, str):
                     when = datetime.fromisoformat(stamp)
-                    if (
-                        when.tzinfo
-                        and 0 <= (datetime.now(UTC) - when).total_seconds() < 7 * 86400
-                    ):
+                    if when.tzinfo and 0 <= (datetime.now(UTC) - when).total_seconds() < 7 * 86400:
                         return when.isoformat()
         except (OSError, ValueError):
             pass

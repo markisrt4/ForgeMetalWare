@@ -14,12 +14,9 @@ def test_line_shifts_do_not_change_diagnostics() -> None:
 
 def test_new_diagnostic_detected_despite_reduction() -> None:
     before = diagnostics(
-        "a.py:1: error: A\na.py:2: error: B\n"
-        "Found 2 errors in 1 file (checked 2 source files)\n"
+        "a.py:1: error: A\na.py:2: error: B\nFound 2 errors in 1 file (checked 2 source files)\n"
     )
-    after = diagnostics(
-        "a.py:1: error: C\nFound 1 error in 1 file (checked 2 source files)\n"
-    )
+    after = diagnostics("a.py:1: error: C\nFound 1 error in 1 file (checked 2 source files)\n")
     assert after - before
 
 

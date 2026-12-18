@@ -16,9 +16,7 @@ def test_languages_report_applicable_requirements(
     tmp_path: Path, language: str, native: bool
 ) -> None:
     """Only native profiles require native quality gates."""
-    (tmp_path / "forge-ci.toml").write_text(
-        f'schema_version = 1\nlanguage = "{language}"\n'
-    )
+    (tmp_path / "forge-ci.toml").write_text(f'schema_version = 1\nlanguage = "{language}"\n')
     report = assess(tmp_path)
     assert ("native_build" in report["requirements"]) is native
     assert ("ruff_check" in report["requirements"]) is (language in {"python", "mixed"})
@@ -55,8 +53,7 @@ def test_doxygen_migration_is_classified_by_actual_recheck(tmp_path: Path) -> No
 def test_mermaid_legend_and_broken_links(tmp_path: Path) -> None:
     """Keep content violations reviewable rather than inserting filler."""
     (tmp_path / "docs.md").write_text(
-        "# Architecture\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n"
-        "[Bad link](missing.md)\n"
+        "# Architecture\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n[Bad link](missing.md)\n"
     )
     report = assess(tmp_path)
     rules = {item["rule"] for item in report["findings"]}
@@ -99,9 +96,7 @@ def test_line_shift_preserves_semantic_findings(tmp_path: Path) -> None:
     # Explicit Python discovery is necessary for a new checkout.
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\n")
     report = assess(tmp_path, module_root="api", docs="docstrings")
-    missing = [
-        item for item in report["findings"] if "missing @param value" in item["detail"]
-    ]
+    missing = [item for item in report["findings"] if "missing @param value" in item["detail"]]
     assert len(missing) == 1
     assert missing[0]["automatic"] is False
 
@@ -114,9 +109,7 @@ def test_markdown_gate_parity(tmp_path: Path) -> None:
     expected, _, _, _ = inspect_links(tmp_path)
     report = assess(tmp_path)
     assert [
-        item["detail"]
-        for item in report["findings"]
-        if item["rule"] == "markdown_links"
+        item["detail"] for item in report["findings"] if item["rule"] == "markdown_links"
     ] == expected
 
 

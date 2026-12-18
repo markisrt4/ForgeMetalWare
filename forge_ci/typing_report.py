@@ -11,14 +11,10 @@ def configured_files(root: Path) -> set[Path]:
     with (root / "pyproject.toml").open("rb") as stream:
         config = tomllib.load(stream).get("tool", {}).get("mypy", {})
     targets = config.get("files")
-    if not isinstance(targets, list) or not all(
-        isinstance(item, str) for item in targets
-    ):
+    if not isinstance(targets, list) or not all(isinstance(item, str) for item in targets):
         raise ValueError("types-report requires an explicit TOML mypy files list")
     if any((root / name).exists() for name in ("mypy.ini", ".mypy.ini")):
-        raise ValueError(
-            "types-report cannot resolve competing mypy configuration files"
-        )
+        raise ValueError("types-report cannot resolve competing mypy configuration files")
     if config.get("exclude") or config.get("exclude_gitignore"):
         raise ValueError("types-report does not yet support mypy discovery exclusions")
     files: set[Path] = set()
@@ -42,10 +38,7 @@ def configured_files(root: Path) -> set[Path]:
                     and not {"__pycache__", "site-packages"}.intersection(
                         candidate.relative_to(root).parts
                     )
-                    and not any(
-                        part.startswith(".")
-                        for part in candidate.relative_to(root).parts
-                    )
+                    and not any(part.startswith(".") for part in candidate.relative_to(root).parts)
                 ):
                     files.add(candidate.relative_to(root))
     return files

@@ -40,9 +40,7 @@ def test_unsafe_directory(tmp_path: Path) -> None:
         retain(root, AuditRequest(1, 2, "a" * 40, "full"), "a" * 36, "{}")
 
 
-def test_retention_without_hard_links(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_retention_without_hard_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Publish atomically when Python does not expose hard links."""
     monkeypatch.delattr(os, "link", raising=False)
 

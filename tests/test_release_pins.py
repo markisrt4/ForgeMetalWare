@@ -51,9 +51,7 @@ def test_release_targets_require_explicit_enrollment(tmp_path):
         'release = { branch = "stable/v1", pins = "installer" }\n'
         "[repositories.other]\nenabled = true\n"
     )
-    assert release_targets(registry, "example-org") == [
-        ("example", "stable/v1", "installer")
-    ]
+    assert release_targets(registry, "example-org") == [("example", "stable/v1", "installer")]
 
 
 @pytest.mark.parametrize("branch", ["main\tother", "../main", "foo//bar", "foo.lock"])

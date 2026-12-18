@@ -7,9 +7,7 @@ from forge_ci import run_report
 
 def test_redaction(monkeypatch):
     monkeypatch.setenv("EXAMPLE_TOKEN", "private-value-123")
-    result = run_report.sanitize(
-        "private-value-123 Bearer abc123 https://user:pass@example.com"
-    )
+    result = run_report.sanitize("private-value-123 Bearer abc123 https://user:pass@example.com")
     assert "private-value-123" not in result
     assert "abc123" not in result
     assert "user:pass" not in result

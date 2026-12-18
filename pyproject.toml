@@ -30,6 +30,7 @@ forge_ci = ["preflight.cmake"]
 forge_ci_engine = ["install_quality_doxygen.sh"]
 
 [tool.ruff]
+line-length = 100
 extend-exclude = ["build", "dist", "*.egg-info"]
 force-exclude = true
 

@@ -30,9 +30,7 @@ _standard_runner = subprocess.run
 _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=None)
 
 
-_active_renderer: ContextVar[LiveReport | None] = ContextVar(
-    "native_renderer", default=None
-)
+_active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", default=None)
 
 
 def run_logged(
@@ -62,15 +60,10 @@ def run_logged(
                 chunk = reader.read(65536)
                 if chunk:
                     if renderer is None:
-                        print(
-                            chunk.decode("utf-8", errors="replace"), end="", flush=True
-                        )
+                        print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
                     else:
                         renderer.output(chunk)
-                elif (
-                    finished.wait(0.05)
-                    and reader.tell() >= os.fstat(reader.fileno()).st_size
-                ):
+                elif finished.wait(0.05) and reader.tell() >= os.fstat(reader.fileno()).st_size:
                     break
 
     errors: list[Exception] = []

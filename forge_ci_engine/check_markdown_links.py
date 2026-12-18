@@ -43,10 +43,7 @@ def _markdown_files(root: Path | None = None) -> list[Path]:
     files: list[Path] = []
     for path in root.rglob("*.md"):
         relative = path.relative_to(root)
-        if any(
-            part in EXCLUDED_PARTS or part.startswith(".venv-")
-            for part in relative.parts
-        ):
+        if any(part in EXCLUDED_PARTS or part.startswith(".venv-") for part in relative.parts):
             continue
         if path.resolve().is_relative_to(root.resolve()):
             files.append(path)
@@ -102,9 +99,7 @@ def _local_destination(
 def _destinations(markdown: str) -> list[str]:
     """Extract inline, image, and reference-style Markdown destinations."""
     destinations = [match.group(1) for match in INLINE_LINK_PATTERN.finditer(markdown)]
-    destinations.extend(
-        match.group(1) for match in REFERENCE_LINK_PATTERN.finditer(markdown)
-    )
+    destinations.extend(match.group(1) for match in REFERENCE_LINK_PATTERN.finditer(markdown))
     return destinations
 
 
@@ -158,15 +153,11 @@ def inspect_links(root: Path) -> tuple[list[str], int, int, int]:
             try:
                 target.relative_to(root)
             except ValueError:
-                failures.append(
-                    f"{path.relative_to(root)}: link escapes repository: {destination}"
-                )
+                failures.append(f"{path.relative_to(root)}: link escapes repository: {destination}")
                 continue
 
             if not target.exists():
-                failures.append(
-                    f"{path.relative_to(root)}: missing link target: {destination}"
-                )
+                failures.append(f"{path.relative_to(root)}: missing link target: {destination}")
                 continue
 
             if not fragment or target.suffix.lower() != ".md":

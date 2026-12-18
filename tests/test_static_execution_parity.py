@@ -29,9 +29,7 @@ def test_static_execution(tmp_path: Path, lines: int, exception: bool) -> None:
         f"size_exceptions = {str(exception).lower()}\n",
         encoding="utf-8",
     )
-    size = validator(
-        "forge_ci.module_size", "--max-lines", "500", "--root", str(source)
-    )
+    size = validator("forge_ci.module_size", "--max-lines", "500", "--root", str(source))
     if exception:
         exceptions = root / "forge-ci-exceptions.toml"
         exceptions.write_text(
@@ -74,9 +72,7 @@ def test_documentation_execution(tmp_path: Path, docs: str) -> None:
     )
     if docs == "docstrings":
         target = source / "example.py"
-        invalid = (
-            '"""! @brief Example module."""\ndef value(x: int) -> int:\n    return x\n'
-        )
+        invalid = '"""! @brief Example module."""\ndef value(x: int) -> int:\n    return x\n'
         valid = (
             '"""! @brief Example module."""\n'
             "def value(x: int) -> int:\n"
@@ -88,9 +84,7 @@ def test_documentation_execution(tmp_path: Path, docs: str) -> None:
         local = validator("forge_ci_engine.check_docstrings", "--root", str(source))
     else:
         target = source / "example_if.py"
-        invalid = (
-            "class Example:\n    def value(self, x: int) -> int:\n        return x\n"
-        )
+        invalid = "class Example:\n    def value(self, x: int) -> int:\n        return x\n"
         valid = (
             "class Example:\n"
             "    def value(self, x: int) -> int:\n"
@@ -104,9 +98,7 @@ def test_documentation_execution(tmp_path: Path, docs: str) -> None:
     for content, expected in ((invalid, 1), (valid, 0)):
         target.write_text(content, encoding="utf-8")
         for command in (local, hosted):
-            result = subprocess.run(
-                command, cwd=root, check=False, capture_output=True, text=True
-            )
+            result = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True)
             assert result.returncode == expected, result.stdout + result.stderr
             if expected:
                 assert "missing docstring" in result.stdout + result.stderr

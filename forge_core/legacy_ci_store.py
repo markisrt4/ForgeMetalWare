@@ -30,15 +30,12 @@ class LegacyCIStore:
     def lookup(self, repository: str, sha: str) -> CIReservation | None:
         """Retrieve the original reservation without altering its identity."""
         row = self._db.execute(
-            "SELECT branch, request_id, run_id FROM agent_runs "
-            "WHERE repository=? AND sha=?",
+            "SELECT branch, request_id, run_id FROM agent_runs WHERE repository=? AND sha=?",
             (repository, sha),
         ).fetchone()
         if row is None:
             return None
-        return CIReservation(
-            str(row[0]), str(row[1]), None if row[2] is None else int(row[2])
-        )
+        return CIReservation(str(row[0]), str(row[1]), None if row[2] is None else int(row[2]))
 
     def reserve(self, repository: str, sha: str, branch: str, correlation: str) -> bool:
         """Reserve a revision while preserving existing duplicate semantics."""

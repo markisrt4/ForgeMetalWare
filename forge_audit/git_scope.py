@@ -7,9 +7,7 @@ from pathlib import Path
 
 def git_bytes(root: Path, *args: str) -> bytes:
     """Execute a read-only Git query without exposing diagnostic output."""
-    return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True
-    ).stdout
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True).stdout
 
 
 def changed_paths(root: Path, base: str) -> list[bytes]:
@@ -36,13 +34,9 @@ def changed_paths(root: Path, base: str) -> list[bytes]:
 def historical_blobs(root: Path) -> Iterator[tuple[str, bytes]]:
     """Yield unique reachable blob and path pairs across local refs."""
     seen: set[tuple[str, bytes]] = set()
-    commits = dict.fromkeys(
-        git_bytes(root, "log", "--format=%T", "--all", "HEAD").splitlines()
-    )
+    commits = dict.fromkeys(git_bytes(root, "log", "--format=%T", "--all", "HEAD").splitlines())
     for commit in commits:
-        entries = git_bytes(root, "ls-tree", "-r", "-z", commit.decode("ascii")).split(
-            b"\0"
-        )
+        entries = git_bytes(root, "ls-tree", "-r", "-z", commit.decode("ascii")).split(b"\0")
         for entry in entries:
             if not entry:
                 continue

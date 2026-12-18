@@ -28,8 +28,7 @@ def test_core_dependency_direction():
                 assert not (node.module or "").startswith(("forge_ci", "forge_release"))
             if isinstance(node, ast.Import):
                 assert not any(
-                    item.name.startswith(("forge_ci", "forge_release"))
-                    for item in node.names
+                    item.name.startswith(("forge_ci", "forge_release")) for item in node.names
                 )
 
 
@@ -67,9 +66,7 @@ def test_selection_falls_back_on_shared_inputs(tmp_path, monkeypatch):
     files = [b"tests/test_example.py"]
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_example.py").touch()
-    monkeypatch.setattr(
-        "subprocess.check_output", lambda *args, **kwargs: b"\0".join(files)
-    )
+    monkeypatch.setattr("subprocess.check_output", lambda *args, **kwargs: b"\0".join(files))
     assert changed_tests(tmp_path)[0] == ["tests/test_example.py"]
     files.append(b"tests/conftest.py")
     assert not changed_tests(tmp_path)[0]
@@ -124,11 +121,7 @@ def test_inventory_aliases(tmp_path, monkeypatch):
     (tmp_path / "missing.json").symlink_to("absent.json")
 
     def listing(root, *args):
-        return (
-            b"config.json\0alias.json\0missing.json\0"
-            if args[0] == "ls-files"
-            else b"fixture"
-        )
+        return b"config.json\0alias.json\0missing.json\0" if args[0] == "ls-files" else b"fixture"
 
     monkeypatch.setattr(metrics, "git", listing)
     monkeypatch.setattr(metrics, "import_module", lambda name: None)

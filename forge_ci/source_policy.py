@@ -155,9 +155,7 @@ def category(path: Path, header: bytes = b"") -> str:
         return "runtime"
     if name.endswith(".gemfile"):
         return "dependencies"
-    if name.endswith(("-license", "-licence")) or name.startswith(
-        ("license-", "licence-")
-    ):
+    if name.endswith(("-license", "-licence")) or name.startswith(("license-", "licence-")):
         return "documentation"
     if name in {"sha256sums", "source.commit"}:
         return "provenance"
@@ -192,8 +190,7 @@ def category(path: Path, header: bytes = b"") -> str:
             "codeowners",
         }
         or name in {"license.md", "license.txt", "copying.md", "copying.txt"}
-        or path.suffix.lower()
-        in {".patch", ".diff", ".adoc", ".mdx", ".rst", ".markdown"}
+        or path.suffix.lower() in {".patch", ".diff", ".adoc", ".mdx", ".rst", ".markdown"}
     ):
         return "documentation"
     if name in {

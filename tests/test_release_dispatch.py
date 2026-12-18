@@ -19,9 +19,7 @@ TITLE = f"Forge CI / example / main / {SHA} / {REQUEST}"
 CONTEXT = certification.Certification(OWNER, CENTRAL, "maintainer", "former", "123")
 
 
-def run(
-    run_id: int, status: str = "completed", conclusion: str = "success"
-) -> dict[str, Any]:
+def run(run_id: int, status: str = "completed", conclusion: str = "success") -> dict[str, Any]:
     """Build a correlated run response as returned by the GitHub API."""
     return {
         "id": run_id,
@@ -149,9 +147,7 @@ def test_history_paginates_past_recent_runs(monkeypatch: pytest.MonkeyPatch) -> 
     assert certification.select_run(history) == run(100)
 
 
-def test_consumer_api_failure_is_isolated(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_consumer_api_failure_is_isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Write results for every consumer when one branch lookup fails."""
 
     def github(path: str, *, deadline: float) -> dict[str, Any]:

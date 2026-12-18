@@ -97,9 +97,7 @@ def test_incomplete_and_non_test_output() -> None:
 
 def test_multiple_sessions() -> None:
     session = (
-        b"=== test session starts ===\n"
-        b"tests/test_one.py . [100%]\n"
-        b"=== 1 passed in 0.12s ===\n"
+        b"=== test session starts ===\ntests/test_one.py . [100%]\n=== 1 passed in 0.12s ===\n"
     )
     assert summarize(session + session) == b"=== 1 passed in 0.12s ===\n" * 2
 

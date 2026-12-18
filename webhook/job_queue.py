@@ -61,9 +61,7 @@ def finish(db: sqlite3.Connection, job_id: int, state: str) -> None:
     """! @brief Record a terminal outcome for a claimed job."""
     if state not in {"success", "failure", "error", "superseded"}:
         raise ValueError("Invalid terminal state")
-    result = db.execute(
-        "UPDATE jobs SET state=? WHERE id=? AND state='running'", (state, job_id)
-    )
+    result = db.execute("UPDATE jobs SET state=? WHERE id=? AND state='running'", (state, job_id))
     if result.rowcount != 1:
         raise ValueError("Job is not running")
 
