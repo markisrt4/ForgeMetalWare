@@ -153,7 +153,8 @@ class LiveReport:
         events = list(self.events)
         counts = Counter(event.outcome for event in events)
         completed = sum(
-            counts[key] for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "CANCELLED")
+            counts[key]
+            for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "NOT EVALUATED", "CANCELLED")
         )
         total = len(events)
         percent = int(100 * completed / total) if total else 0
@@ -190,6 +191,7 @@ class LiveReport:
             "RUN": "bold cyan",
             "WAIT": "dim",
             "SKIP": "dim",
+            "NOT EVALUATED": "dim",
         }
         activity_height = min(8, max(3, height - len(events) - 10))
         visible_count = max(1, height - activity_height - 10)
@@ -218,6 +220,7 @@ class LiveReport:
             "FAIL",
             "WARN",
             "SKIP",
+            "NOT EVALUATED",
             "CANCELLED",
             "WAIT",
         ):

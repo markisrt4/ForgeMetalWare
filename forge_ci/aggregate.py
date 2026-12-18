@@ -77,6 +77,8 @@ def validation_summary(results: list[tuple[str, str, float, int | None]], status
         ("Skipped", "SKIP"),
     ):
         lines.append(f"{label}: {sum(row[1] == outcome for row in results)}")
+    if pending := sum(row[1] == "NOT EVALUATED" for row in results):
+        lines.append(f"Not evaluated: {pending}")
     if cached := sum(row[1] == "CACHED PASS" for row in results):
         lines.append(f"Cached passes: {cached}")
     cancelled = sum(row[1] == "CANCELLED" for row in results)

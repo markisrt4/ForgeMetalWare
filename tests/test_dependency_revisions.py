@@ -332,9 +332,9 @@ def test_quality_stage_blocks_pytest_and_ruff(tmp_path):
     )
     assert result.returncode == 1
     assert "FAIL  Dependency revisions" in result.stdout
-    assert "SKIP  Ruff advisory lint" in result.stdout
-    assert "SKIP  Ruff mandatory lint" in result.stdout
-    assert "SKIP  pytest" in result.stdout
+    assert "NOT EVALUATED  Ruff advisory lint" in result.stdout
+    assert "NOT EVALUATED  Ruff mandatory lint" in result.stdout
+    assert "NOT EVALUATED  pytest" in result.stdout
 
 
 def test_hosted_provisioning_checks_with_consumer_interpreter():
