@@ -13,17 +13,17 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from forge_ci.onboarding_release import verify_checksums
-from forge_ci.registry import (
+from forge_core.persistence import ExecutionKey
+from forge_core.sqlite_store import SQLiteExecutionStore
+from forge_core.submission import SubmissionState, submit
+from forge_release.onboarding_release import verify_checksums
+from forge_release.registry import (
     order,
     release_dependencies,
     release_targets,
     valid_repository,
 )
-from forge_ci.release_pins import verify_pins
-from forge_core.persistence import ExecutionKey
-from forge_core.sqlite_store import SQLiteExecutionStore
-from forge_core.submission import SubmissionState, submit
+from forge_release.release_pins import verify_pins
 
 
 def version_tuple(value: str) -> tuple[int, ...]:
