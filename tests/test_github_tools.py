@@ -85,3 +85,62 @@ def test_watch_status(tmp_path: Path) -> None:
         call.assert_called_once_with(
             ["--run", "123", "--target-repo", "owner/repo", "--watch", "--clipboard"]
         )
+
+
+@pytest.mark.parametrize("event,code", [("pull_request", 0), ("pull_request_target", 1)])
+def test_retest_is_bound_to_pull_request(tmp_path, event, code):
+    import json
+
+    sha = "a" * 40
+    run = {
+        "event": event,
+        "status": "completed",
+        "head_sha": sha,
+        "head_branch": "feature",
+        "head_repository": {"full_name": "owner/repo"},
+        "pull_requests": [{"number": 4}],
+    }
+    with (
+        patch.object(github_tools, "repository", return_value="owner/repo"),
+        patch.object(
+            github_tools,
+            "capture",
+            side_effect=[
+                "feature",
+                "main",
+                "https://github.com/owner/repo/pull/4",
+                sha,
+                sha,
+                json.dumps(run),
+                "",
+            ],
+        ) as capture,
+    ):
+        assert github_tools.main(["--repo", str(tmp_path), "pr", "--retest", "23"]) == code
+        assert capture.call_count == 7 - code
+
+
+@pytest.mark.parametrize("checks", ["lint\tSUCCESS", "tests\tSKIPPED", ""])
+def test_required_check_missing_or_skipped(tmp_path, checks):
+    with (
+        patch.object(github_tools, "repository", return_value="owner/repo"),
+        patch.object(
+            github_tools,
+            "capture",
+            side_effect=[
+                "feature",
+                "main",
+                "https://github.com/owner/repo/pull/4",
+                "abc",
+                "abc",
+                checks,
+                "abc",
+            ],
+        ),
+    ):
+        assert (
+            github_tools.main(
+                ["--repo", str(tmp_path), "pr", "--status", "--require-check", "tests"]
+            )
+            == 1
+        )

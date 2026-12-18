@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -73,7 +74,7 @@ def open_pr(root: Path, args: argparse.Namespace) -> int:
         "[.[] | select(.isCrossRepository == false and "
         f'.headRepositoryOwner.login == "{owner}")] | .[0].url // empty',
     )
-    if args.status:
+    if args.status or args.retest is not None:
         if not url:
             raise ValueError("No open PR for this branch")
         revision = capture(root, "git", "rev-parse", "HEAD")
@@ -92,6 +93,29 @@ def open_pr(root: Path, args: argparse.Namespace) -> int:
             != revision
         ):
             raise ValueError("PR head differs from local HEAD")
+        if args.retest is not None:
+            if args.retest < 1:
+                raise ValueError("Expected a positive workflow run ID")
+            run = json.loads(capture(root, "gh", "api", f"repos/{repo}/actions/runs/{args.retest}"))
+            if (
+                not isinstance(run, dict)
+                or run.get("head_sha") != revision
+                or run.get("head_branch") != branch
+                or run.get("event") != "pull_request"
+                or run.get("status") != "completed"
+                or not isinstance(run.get("head_repository"), dict)
+                or run["head_repository"].get("full_name") != repo
+                or not any(
+                    isinstance(pr, dict)
+                    and pr.get("html_url", f"https://github.com/{repo}/pull/{pr.get('number')}")
+                    == url
+                    for pr in run.get("pull_requests") or []
+                )
+            ):
+                raise ValueError("Retest requires a completed same-repository PR workflow at HEAD")
+            capture(root, "gh", "run", "rerun", str(args.retest), "-R", repo)
+            print(f"Retest requested for run {args.retest} at {revision}")
+            return 0
         checks = capture(
             root,
             "gh",
@@ -119,6 +143,11 @@ def open_pr(root: Path, args: argparse.Namespace) -> int:
             != revision
         ):
             raise ValueError("PR changed while reading checks")
+        present = {line.partition("\t")[0] for line in checks.splitlines()}
+        missing = sorted(set(args.require_check) - present)
+        if missing:
+            print("Missing checks: " + ", ".join(missing), file=sys.stderr)
+            return 1
         return int(
             not checks or any(not line.endswith("\tSUCCESS") for line in checks.splitlines())
         )
@@ -163,7 +192,10 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     commands = parser.add_subparsers(dest="action", required=True)
     pr = commands.add_parser("open-pr", aliases=["pr"])
-    pr.add_argument("--status", action="store_true")
+    modes = pr.add_mutually_exclusive_group()
+    modes.add_argument("--status", action="store_true")
+    modes.add_argument("--retest", type=int, metavar="RUN_ID")
+    pr.add_argument("--require-check", action="append", default=[])
     pr.add_argument("--base")
     pr.add_argument("--title")
     pr.add_argument("--body")
@@ -177,6 +209,8 @@ def main(arguments: list[str] | None = None) -> int:
     root = args.repo.resolve()
     try:
         if args.action in {"open-pr", "pr"}:
+            if args.require_check and not args.status:
+                parser.error("--require-check requires --status")
             return open_pr(root, args)
         repo = args.target_repo or repository(root)
         return report_main(
