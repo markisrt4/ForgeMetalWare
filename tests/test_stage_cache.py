@@ -86,3 +86,33 @@ def test_prompt_churn_and_miss_diagnostics(tmp_path, monkeypatch):
     record = next(cache.directory.glob("pytest-*.json")).read_text()
     assert "sensitive-example" not in record
     assert "APP_MODE" not in record
+
+
+def test_concurrent_cache_and_recovery(tmp_path, monkeypatch):
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(stage_cache, "snapshot", lambda root: "files")
+    monkeypatch.setattr(stage_cache, "fingerprint", lambda root: "installed")
+    cache = stage_cache.StageCache(tmp_path, {"XDG_CACHE_HOME": str(tmp_path)})
+    key = cache.key(["pytest"], 10)
+    assert key
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert all(pool.map(lambda _: cache.record("pytest", key), range(8)))
+    path = cache.directory / f"pytest-{key}.json"
+    data = json.loads(path.read_text())
+    for field, value in [
+        ("stage", "mypy"),
+        ("schema", 3),
+        ("outcome", "FAIL"),
+        ("parts", {}),
+        ("completed_at", "2000-01-01T00:00:00+00:00"),
+    ]:
+        path.write_text(json.dumps({**data, field: value}))
+        assert cache.lookup("pytest", key) is None
+    path.write_text("{")
+    assert cache.lookup("pytest", key) is None
+    assert cache.record("pytest", key)
+    other = cache.key(["pytest"], 11)
+    assert other and cache.record("pytest", other)
+    assert cache.lookup("pytest", key) and cache.lookup("pytest", other)

@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import subprocess
+import sysconfig
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -61,13 +62,27 @@ class StageCache:
         try:
             revision = snapshot(self.root)
             engine = hashlib.sha256()
-            for package in ("forge_core", "forge_ci", "forge_ci_engine"):
+            for package in (
+                "forge_core",
+                "forge_ci",
+                "forge_ci_engine",
+                "forge_release",
+                "forge_audit",
+                "forge_design",
+            ):
                 for path in sorted((Path(__file__).resolve().parents[1] / package).glob("*.py")):
                     engine.update(path.name.encode() + hashlib.sha256(path.read_bytes()).digest())
             self.parts = {
                 "files": revision,
                 "dependencies/config": fingerprint(self.root),
-                "platform": digest([platform.platform(), platform.machine()]),
+                "platform": digest(
+                    [
+                        platform.platform(),
+                        platform.machine(),
+                        sysconfig.get_config_var("SOABI"),
+                        platform.libc_ver(),
+                    ]
+                ),
                 "engine": engine.hexdigest(),
                 "environment": digest(
                     {k: v for k, v in self.environment.items() if k not in SESSION_FIELDS}
@@ -98,19 +113,26 @@ class StageCache:
                 name for name, value in self.parts.items() if record["parts"].get(name) != value
             ]
             return "changed: " + ", ".join(changes) if changes else "record expired or invalid"
-        except (OSError, ValueError):
+        except (OSError, ValueError, OverflowError, RecursionError):
             return "prior evidence unreadable"
 
     def lookup(self, stage: str, key: str) -> str | None:
         try:
             record = json.loads((self.directory / f"{stage}-{key}.json").read_text())
-            if isinstance(record, dict) and record.get("key") == key:
+            if (
+                isinstance(record, dict)
+                and record.get("key") == key
+                and record.get("schema") == 2
+                and record.get("stage") == stage
+                and record.get("outcome") == "PASS"
+                and digest(record.get("parts")) == key
+            ):
                 stamp = record.get("completed_at")
                 if isinstance(stamp, str):
                     when = datetime.fromisoformat(stamp)
                     if when.tzinfo and 0 <= (datetime.now(UTC) - when).total_seconds() < 7 * 86400:
                         return when.isoformat()
-        except (OSError, ValueError):
+        except (OSError, ValueError, OverflowError, RecursionError):
             pass
         return None
 
@@ -126,6 +148,9 @@ class StageCache:
                 temporary = Path(stream.name)
                 json.dump(
                     {
+                        "schema": 2,
+                        "stage": stage,
+                        "outcome": "PASS",
                         "key": key,
                         "parts": self.parts,
                         "completed_at": datetime.now(UTC).isoformat(),

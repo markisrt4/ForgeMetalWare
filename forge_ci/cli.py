@@ -1374,8 +1374,8 @@ def _main(
         for command in plan:
             name = stage_name(command)
             if blocked:
-                results.append((name, "SKIP", 0.0, None))
-                renderer.stage(StageEvent(name, "SKIP"))
+                results.append((name, "NOT EVALUATED", 0.0, None))
+                renderer.stage(StageEvent(name, "NOT EVALUATED"))
                 continue
             stage_start = log.tell()
             if (
@@ -1399,7 +1399,7 @@ def _main(
                     labeled.append(("Publication snapshot", stage_start, log.tell()))
                     diagnostic_ranges.append((stage_start, log.tell()))
                     results.append(("Publication snapshot", "FAIL", 0.0, 1))
-                    results.append((name, "SKIP", 0.0, None))
+                    results.append((name, "NOT EVALUATED", 0.0, None))
                     continue
             executable_command = (
                 [ruff_executable(), *command[1:]] if command[0] == "ruff" else command
