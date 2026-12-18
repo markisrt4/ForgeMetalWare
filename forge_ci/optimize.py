@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from forge_ci.optimize_ast import scan_header
+from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
 
 
@@ -20,18 +21,27 @@ def main() -> int:
     parser.add_argument("--module", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--compiler", default="clang++")
+    parser.add_argument("--compile-db", type=Path)
+    parser.add_argument("--source", type=Path)
     parser.add_argument("--flag", action="append", default=[])
     parser.add_argument("headers", nargs="+", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", args.module):
         parser.error("Module must be a PascalCase identifier")
+    if bool(args.compile_db) != bool(args.source):
+        parser.error("--compile-db and --source must be supplied together")
     output = args.output_dir / f"{args.module}Fwd.h"
     records: set[Declaration] = set()
     try:
+        cwd = None
+        flags = args.flag
+        if args.compile_db:
+            cwd, inherited = compilation_context(args.compile_db, args.source)
+            flags = inherited + flags
         for header in args.headers:
             if header.resolve() == output.resolve():
                 raise ValueError("Generated header cannot be an input")
-            records.update(scan_header(header, args.flag, compiler=args.compiler))
+            records.update(scan_header(header, flags, compiler=args.compiler, cwd=cwd))
         if not records:
             raise ValueError("No supported declarations found; refusing empty output")
         content = render(records)
