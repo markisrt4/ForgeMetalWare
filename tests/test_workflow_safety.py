@@ -311,3 +311,28 @@ def test_mixed_dispatch_preserves_python_jobs():
     native = WORKFLOW.with_name("native-validation.yml").read_text()
     assert "native_container hosted" in native
     assert "native_container python" not in native
+
+
+def test_release_dispatch_has_read_only_verification():
+    """The CI actor must verify a manual release run without entering correction."""
+    workflow = WORKFLOW.with_name("self-quality.yml").read_text()
+    verify, correct = workflow.split("\n  correct:\n")
+    assert (
+        "github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')"
+        in verify
+    )
+    assert "contents: read" in verify and "contents: write" not in verify
+    assert "persist-credentials: false" in verify
+    assert "refs/heads/release/" not in correct
+    assert (
+        "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/')"
+        in correct
+    )
+
+
+def test_native_image_provides_host_readiness_python():
+    """Both OCI runtimes need a working python command during native preflight."""
+    image = WORKFLOW.parents[2] / "development/containers/native/Containerfile"
+    text = image.read_text()
+    assert "python-is-python3" in text
+    assert "RUN python --version" in text

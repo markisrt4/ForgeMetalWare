@@ -26,7 +26,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
-    if: github.event_name == 'pull_request' || vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR
+    # A manual release review is read-only, including for the configured CI actor.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) ||
+      vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,6 +40,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/self-quality.yml
       - name: Install quality tools
         run: |
           python -m pip install -e . ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build

@@ -1,9 +1,9 @@
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates git python3 python3-venv gcc g++ clang-18 clang-format-18 \
+    ca-certificates git python3 python-is-python3 python3-venv gcc g++ clang-18 clang-format-18 \
     clang-tidy-18 libclang-rt-18-dev cmake make ninja-build pkg-config doxygen graphviz \
     && rm -rf /var/lib/apt/lists/*
-RUN ln -s /usr/bin/clang-18 /usr/local/bin/clang \
+RUN python --version && ln -s /usr/bin/clang-18 /usr/local/bin/clang \
     && ln -s /usr/bin/clang++-18 /usr/local/bin/clang++ \
     && ln -s /usr/bin/clang-format-18 /usr/local/bin/clang-format \
     && ln -s /usr/bin/clang-tidy-18 /usr/local/bin/clang-tidy
