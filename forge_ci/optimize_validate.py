@@ -1,8 +1,8 @@
 """Compile candidate include changes without editing consumer sources."""
 
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from forge_ci.optimize_compile_db import compilation_context
@@ -32,15 +32,22 @@ def validate_proposal(
         replacement = directory / target.name
         replacement.write_bytes(proposal.proposed.encode("utf-8"))
         overlay = directory / "overlay.json"
-        overlay.write_text(json.dumps({
-            "version": 0,
-            "use-external-names": False,
-            "roots": [{
-                "type": "file",
-                "name": str(target),
-                "external-contents": str(replacement),
-            }],
-        }), encoding="utf-8")
+        overlay.write_text(
+            json.dumps(
+                {
+                    "version": 0,
+                    "use-external-names": False,
+                    "roots": [
+                        {
+                            "type": "file",
+                            "name": str(target),
+                            "external-contents": str(replacement),
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
         for source in sources:
             cwd, flags = compilation_context(database, source)
             command = [compiler, *flags, "-fsyntax-only", str(source.resolve())]

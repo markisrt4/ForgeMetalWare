@@ -1,9 +1,9 @@
 """Prepare explicit include replacements for review, without modifying sources."""
 
-from dataclasses import dataclass
 import difflib
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -16,17 +16,17 @@ class IncludeProposal:
 
     def preview(self) -> str:
         """Return a unified diff for review."""
-        return "".join(difflib.unified_diff(
-            self.original.splitlines(keepends=True),
-            self.proposed.splitlines(keepends=True),
-            fromfile=str(self.path),
-            tofile=str(self.path),
-        ))
+        return "".join(
+            difflib.unified_diff(
+                self.original.splitlines(keepends=True),
+                self.proposed.splitlines(keepends=True),
+                fromfile=str(self.path),
+                tofile=str(self.path),
+            )
+        )
 
 
-def propose_include(
-    path: Path, full_header: str, forward_header: str
-) -> IncludeProposal:
+def propose_include(path: Path, full_header: str, forward_header: str) -> IncludeProposal:
     """Propose one literal include replacement; do not infer type safety."""
     for name in (full_header, forward_header):
         if not re.fullmatch(r"[A-Za-z0-9_./+-]+", name):
@@ -36,9 +36,7 @@ def propose_include(
     with path.open(encoding="utf-8", newline="") as stream:
         original = stream.read()
     pattern = re.compile(
-        r'(?m)^([ \t]*#[ \t]*include[ \t]*)"'
-        + re.escape(full_header)
-        + r'"([ \t]*\r?)$'
+        r'(?m)^([ \t]*#[ \t]*include[ \t]*)"' + re.escape(full_header) + r'"([ \t]*\r?)$'
     )
     proposed, count = pattern.subn(
         lambda match: f'{match[1]}"{forward_header}"{match[2]}', original

@@ -54,8 +54,12 @@ def extract_records(tree: dict[str, Any], header: Path) -> set[Declaration]:
 
 
 def scan_header(
-    header: Path, flags: list[str], *, compiler: str = "clang++",
-    timeout: int = 120, cwd: Path | None = None
+    header: Path,
+    flags: list[str],
+    *,
+    compiler: str = "clang++",
+    timeout: int = 120,
+    cwd: Path | None = None,
 ) -> set[Declaration]:
     """Parse a standalone header with explicit consumer compilation flags."""
     header = header.resolve()

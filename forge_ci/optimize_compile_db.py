@@ -1,8 +1,8 @@
 """Read compilation context for native header analysis."""
 
 import json
-from pathlib import Path
 import shlex
+from pathlib import Path
 
 
 def compilation_context(database: Path, source: Path) -> tuple[Path, list[str]]:
@@ -23,8 +23,19 @@ def compilation_context(database: Path, source: Path) -> tuple[Path, list[str]]:
     if not arguments:
         raise ValueError("Empty compilation command")
     flags: list[str] = []
-    paired = {"-I", "-isystem", "-iquote", "-D", "-U", "-include",
-              "-imacros", "-isysroot", "--sysroot", "-target", "-x"}
+    paired = {
+        "-I",
+        "-isystem",
+        "-iquote",
+        "-D",
+        "-U",
+        "-include",
+        "-imacros",
+        "-isysroot",
+        "--sysroot",
+        "-target",
+        "-x",
+    }
     discard = {"-o", "-MF", "-MT", "-MQ", "-MJ"}
     index = 1
     while index < len(arguments):
@@ -37,12 +48,28 @@ def compilation_context(database: Path, source: Path) -> tuple[Path, list[str]]:
             index += 1
             if arg in paired and arg != "-x":
                 flags.extend([arg, value])
-        elif arg in {"-c", "-MD", "-MMD", "-MP", "-MG", "-M", "-MM"}:
+        elif (
+            arg in {"-c", "-MD", "-MMD", "-MP", "-MG", "-M", "-MM"}
+            or not arg.startswith("-")
+            and (directory / arg).resolve() == source.resolve()
+        ):
             continue
-        elif not arg.startswith("-") and (directory / arg).resolve() == source.resolve():
-            continue
-        elif arg.startswith(("-I", "-D", "-U", "-std=", "--target=", "--sysroot=",
-                             "-stdlib=", "-m", "-f", "-W", "-O", "-g")):
+        elif arg.startswith(
+            (
+                "-I",
+                "-D",
+                "-U",
+                "-std=",
+                "--target=",
+                "--sysroot=",
+                "-stdlib=",
+                "-m",
+                "-f",
+                "-W",
+                "-O",
+                "-g",
+            )
+        ):
             if arg.startswith(("-fplugin", "-fpass-plugin", "-fprofile", "-ftime-trace")):
                 raise ValueError(f"Unsupported compilation option: {arg}")
             flags.append(arg)

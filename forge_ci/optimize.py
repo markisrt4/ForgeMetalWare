@@ -2,11 +2,11 @@
 
 import argparse
 import json
-import shlex
-from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
@@ -39,7 +39,8 @@ def main() -> int:
             parser.error("--benchmark requires --build-command")
         try:
             result = benchmark(
-                shlex.split(args.build_command), cwd=args.cwd,
+                shlex.split(args.build_command),
+                cwd=args.cwd,
                 prepare=shlex.split(args.prepare_command) if args.prepare_command else None,
                 repeats=args.repeats,
             )

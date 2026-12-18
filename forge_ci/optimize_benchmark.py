@@ -1,10 +1,10 @@
 """Repeatable native build timing without shell execution."""
 
-from dataclasses import dataclass
-from pathlib import Path
 import statistics
 import subprocess
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
