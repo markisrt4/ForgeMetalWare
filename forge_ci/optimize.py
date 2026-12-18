@@ -6,7 +6,10 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from forge_core.live_report import LiveReport, StageEvent
 
 from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
@@ -26,6 +29,7 @@ def main() -> int:
     parser.add_argument("--prepare-command")
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--plain", action="store_true")
     parser.add_argument("--module")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--compiler", default="clang++")
@@ -57,6 +61,10 @@ def main() -> int:
         parser.error("--compile-db and --source must be supplied together")
     output = args.output_dir / f"{args.module}Fwd.h"
     records: set[Declaration] = set()
+    stage = "Forward declaration generation"
+    report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize")
+    started = time.monotonic()
+    report.stage(StageEvent(stage, "RUN"))
     try:
         cwd = None
         flags = args.flag
@@ -71,9 +79,13 @@ def main() -> int:
             raise ValueError("No supported declarations found; refusing empty output")
         content = render(records)
         changed = update_header(output, content, apply=args.apply)
+        report.stage(StageEvent(stage, "PASS", time.monotonic() - started))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
         print(f"forge-optimize: {error}", file=sys.stderr)
         return 2
+    finally:
+        report.close()
     if not args.apply and not args.check:
         print(content, end="")
     print(f"{output}: {'changed' if changed else 'current'}", file=sys.stderr)
