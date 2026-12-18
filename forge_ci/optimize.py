@@ -40,6 +40,12 @@ def main() -> int:
     if args.benchmark:
         if not args.build_command:
             parser.error("--benchmark requires --build-command")
+        stage = "Compilation benchmark"
+        report = LiveReport(
+            plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize"
+        )
+        started = time.monotonic()
+        report.stage(StageEvent(stage, "RUN"))
         try:
             result = benchmark(
                 shlex.split(args.build_command),
@@ -47,9 +53,13 @@ def main() -> int:
                 prepare=shlex.split(args.prepare_command) if args.prepare_command else None,
                 repeats=args.repeats,
             )
+            report.stage(StageEvent(stage, "PASS", time.monotonic() - started))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
+            report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
             print(f"forge-optimize: {error}", file=sys.stderr)
             return 2
+        finally:
+            report.close()
         print(json.dumps({"samples": result.samples, "median_seconds": result.median_seconds}))
         return 0
     if not args.module or not args.output_dir or not args.headers:
