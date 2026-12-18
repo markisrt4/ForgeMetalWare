@@ -1,5 +1,6 @@
 """Opt-in development selection with full fallback for unknown dependencies."""
 
+import ast
 import os
 import subprocess
 from pathlib import Path
@@ -33,4 +34,47 @@ def changed_tests(root: Path) -> tuple[list[str], str]:
         ):
             return [], "source, shared inputs, deletion or unknown dependencies"
         selected.append(path.as_posix())
-    return selected, "only test modules changed relative to HEAD"
+    try:
+        names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py")
+        modules = {Path(item).stem for item in selected}
+        for raw in names:
+            relative = Path(os.fsdecode(raw))
+            if not (
+                {"tests", "integration_test", "unit_test"}.intersection(relative.parts)
+                or relative.name == "conftest.py"
+            ):
+                continue
+            source = root / relative
+            if source.resolve() != source or not source.is_file():
+                return [], "test dependency unavailable"
+            tree = ast.parse(source.read_bytes())
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    names_used = [alias.name for alias in node.names]
+                    if isinstance(node, ast.ImportFrom) and node.module:
+                        names_used.append(node.module)
+                    if any(modules.intersection(name.split(".")) for name in names_used):
+                        return [], "changed test imported by another module"
+                if isinstance(node, ast.Name) and node.id in {
+                    "pytest_plugins",
+                    "__import__",
+                    "import_module",
+                }:
+                    return [], "dynamic test loading or plugins"
+                if isinstance(node, ast.Attribute) and node.attr in {
+                    "import_module",
+                    "spec_from_file_location",
+                }:
+                    return [], "dynamic imports"
+                if relative.as_posix() in selected and (
+                    (isinstance(node, ast.Name) and node.id in {"fixture", "pytestmark"})
+                    or (isinstance(node, ast.Attribute) and node.attr == "fixture")
+                    or (
+                        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and node.name.startswith("pytest_")
+                    )
+                ):
+                    return [], "changed fixtures, hooks or groups"
+    except (OSError, ValueError, SyntaxError, RecursionError, subprocess.CalledProcessError):
+        return [], "test dependency information incomplete"
+    return selected, "only leaf test modules changed relative to HEAD"

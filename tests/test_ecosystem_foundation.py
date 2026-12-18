@@ -128,3 +128,23 @@ def test_inventory_aliases(tmp_path, monkeypatch):
     result = metrics.measure(tmp_path, {}, {})
     assert result["aliases"] == {"alias.json": "config.json"}
     assert result["omitted"] == ["missing.json"]
+
+
+def test_changed_test_dependency_fallback(tmp_path, monkeypatch):
+    from forge_ci_engine.selection import changed_tests
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_a.py").write_text("def test_a(): pass")
+    importer = tests / "test_b.py"
+    importer.write_text("from .test_a import test_a")
+
+    def listing(args, **kwargs):
+        return b"tests/test_a.py\0tests/test_b.py" if "--cached" in args else b"tests/test_a.py"
+
+    monkeypatch.setattr("subprocess.check_output", listing)
+    assert not changed_tests(tmp_path)[0]
+    importer.write_text("def test_b(): pass")
+    assert changed_tests(tmp_path)[0] == ["tests/test_a.py"]
+    importer.write_text("pytest_plugins=['test_a']")
+    assert not changed_tests(tmp_path)[0]
