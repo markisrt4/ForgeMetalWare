@@ -74,3 +74,23 @@ def test_encrypted_header_guidance(tmp_path):
     (tmp_path / "id_ed25519").write_bytes(header(b"aes256-ctr"))
     (tmp_path / "id_rsa").symlink_to(tmp_path / "id_ed25519")
     assert default_keys(tmp_path) == (1, 1)
+
+
+def test_literal_alias_agent_comparison_and_dynamic_config(tmp_path):
+    import hashlib
+    from base64 import b64encode
+
+    from forge_core.ssh_config import identity_status
+
+    url = "git@private-host:repo"
+    config = tmp_path / "config"
+    config.write_text("Host private-*\n  HostName confidential\n  IdentityFile ~/.ssh/personal\n")
+    (tmp_path / "personal.pub").write_bytes(b"ssh-ed25519 " + b64encode(b"example"))
+    loaded = {b"SHA256:" + b64encode(hashlib.sha256(b"example").digest()).rstrip(b"=")}
+    result = identity_status(tmp_path, url, loaded)
+    assert "alias=True" in result and "missing=1" in result and "comparison=match" in result
+    assert all(word not in result for word in ("private", "personal", "confidential", "SHA256"))
+    assert "mismatch" in identity_status(tmp_path, url, set())
+    config.write_text(f'Match exec "touch {tmp_path}/executed"\n')
+    assert identity_status(tmp_path, url, loaded) == "indeterminate"
+    assert not (tmp_path / "executed").exists()

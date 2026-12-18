@@ -10,6 +10,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from forge_core.ssh_config import identity_status
+
 
 def is_ssh(url: str) -> bool:
     """Distinguish scp-style Git destinations from paths and URI transports."""
@@ -71,22 +73,29 @@ def agent_hint(agent: str, encrypted: int) -> str:
     return ""
 
 
-def local_status() -> str:
-    """Passive diagnosis never interprets user SSH configuration or starts agents."""
+def local_status(root: Path | None = None, remote: str = "origin") -> str:
+    """Read only literal local settings without starting agents or evaluating commands."""
     sock = os.getenv("SSH_AUTH_SOCK")
     agent = "unset"
+    loaded: set[bytes] | None = None
     if sock:
         try:
             if not Path(sock).is_socket():
                 agent = "stale"
             else:
                 result = subprocess.run(
-                    ["ssh-add", "-l"],
+                    ["ssh-add", "-l", "-E", "sha256"],
                     check=False,
                     capture_output=True,
                     timeout=3,
                     stdin=subprocess.DEVNULL,
                 )
+                if result.returncode == 0:
+                    loaded = {
+                        row.split()[1]
+                        for row in result.stdout.splitlines()
+                        if len(row.split()) >= 2
+                    }
                 agent = ({0: f"{len(result.stdout.splitlines())} identities", 1: "empty"}).get(
                     result.returncode, "unreachable"
                 )
@@ -94,9 +103,29 @@ def local_status() -> str:
             agent = "indeterminate"
     folder = Path.home() / ".ssh"
     identities, encrypted = default_keys(folder)
+    summary = []
+    if root is not None:
+        try:
+            for flags in ([], ["--push"]):
+                urls = subprocess.check_output(
+                    ["git", "remote", "get-url", "--all", *flags, "--", remote],
+                    cwd=root,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2,
+                )
+                for raw in urls.splitlines():
+                    url = os.fsdecode(raw)
+                    if is_ssh(url):
+                        summary.append(identity_status(folder, url, loaded))
+        except (OSError, subprocess.SubprocessError):
+            summary.append("transport indeterminate")
+    details = " | ".join(sorted(set(summary))) or "no SSH destination inspected"
+    keychain = "possible" if sock and ".keychain" in sock else "indeterminate"
+    overrides = bool(os.getenv("GIT_SSH") or os.getenv("GIT_SSH_COMMAND"))
     return (
         f"SSH client={bool(shutil.which('ssh'))}, agent={agent}, default identity files={identities}, encrypted headers={encrypted}, "
         f"config={(folder / 'config').is_file()}, keychain={bool(shutil.which('keychain'))}, "
+        f"Keychain initialization={keychain}, SSH environment override={overrides}, {details}, "
         f"possible forwarding={bool(sock and os.getenv('SSH_CONNECTION'))}. Authentication unverified."
         + agent_hint(agent, encrypted)
     )

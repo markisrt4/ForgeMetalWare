@@ -314,7 +314,7 @@ def _main(
     if args.action == "doctor":
         from forge_core.ssh import local_status, preflight
 
-        print(local_status())
+        print(local_status(root, args.remote))
         if args.check_ssh:
             try:
                 count = preflight(root, args.remote)
