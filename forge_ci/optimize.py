@@ -1,0 +1,49 @@
+"""Command-line interface for conservative C++ forward header generation."""
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from forge_ci.optimize_ast import scan_header
+from forge_ci.optimize_declarations import Declaration, render, update_header
+
+
+def main() -> int:
+    """Preview, generate or check a module forward header."""
+    parser = argparse.ArgumentParser(prog="forge-optimize")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--preview", action="store_true")
+    modes.add_argument("--apply", action="store_true")
+    modes.add_argument("--check", action="store_true")
+    parser.add_argument("--module", required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--compiler", default="clang++")
+    parser.add_argument("--flag", action="append", default=[])
+    parser.add_argument("headers", nargs="+", type=Path)
+    args = parser.parse_args()
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", args.module):
+        parser.error("Module must be a PascalCase identifier")
+    output = args.output_dir / f"{args.module}Fwd.h"
+    records: set[Declaration] = set()
+    try:
+        for header in args.headers:
+            if header.resolve() == output.resolve():
+                raise ValueError("Generated header cannot be an input")
+            records.update(scan_header(header, args.flag, compiler=args.compiler))
+        if not records:
+            raise ValueError("No supported declarations found; refusing empty output")
+        content = render(records)
+        changed = update_header(output, content, apply=args.apply)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"forge-optimize: {error}", file=sys.stderr)
+        return 2
+    if not args.apply and not args.check:
+        print(content, end="")
+    print(f"{output}: {'changed' if changed else 'current'}", file=sys.stderr)
+    return int(args.check and changed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
