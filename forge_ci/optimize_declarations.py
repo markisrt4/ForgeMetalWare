@@ -1,8 +1,9 @@
 """Render deterministic module-level C++ forward declarations."""
+
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 
 @dataclass(frozen=True, order=True)
@@ -21,8 +22,9 @@ def render(declarations: Iterable[Declaration]) -> str:
     for item in sorted(set(declarations)):
         if item.kind not in {"class", "struct", "union"}:
             raise ValueError("Unsupported record kind")
-        if not all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part)
-                   for part in (*item.namespace, item.name)):
+        if not all(
+            re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part) for part in (*item.namespace, item.name)
+        ):
             raise ValueError("Unsupported C++ identifier")
         key = (item.namespace, item.name)
         if key in records and records[key] != item.kind:
