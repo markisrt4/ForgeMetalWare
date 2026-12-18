@@ -1,8 +1,8 @@
 """Extract conservative forward declaration candidates from Clang JSON AST."""
 
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from typing import Any
 
 from forge_ci.optimize_declarations import Declaration
@@ -59,8 +59,16 @@ def scan_header(
     """Parse a standalone header with explicit consumer compilation flags."""
     header = header.resolve()
     result = subprocess.run(
-        [compiler, *flags, "-x", "c++-header", "-fsyntax-only",
-         "-Xclang", "-ast-dump=json", str(header)],
+        [
+            compiler,
+            *flags,
+            "-x",
+            "c++-header",
+            "-fsyntax-only",
+            "-Xclang",
+            "-ast-dump=json",
+            str(header),
+        ],
         check=True,
         capture_output=True,
         text=True,
