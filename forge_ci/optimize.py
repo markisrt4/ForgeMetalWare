@@ -14,7 +14,7 @@ from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
 from forge_ci.optimize_discovery import discover_candidates
-from forge_ci.optimize_validate import validate_proposal
+from forge_ci.optimize_validate import validate_proposals
 from forge_core.live_report import LiveReport, StageEvent
 
 
@@ -50,11 +50,11 @@ def main() -> int:
             parser.error("Supply --compile-db and --validate-source together")
         try:
             proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
+            if args.compile_db and proposals:
+                validate_proposals(
+                    proposals, args.compile_db, args.validate_source, compiler=args.compiler
+                )
             for proposal in proposals:
-                if args.compile_db:
-                    validate_proposal(
-                        proposal, args.compile_db, args.validate_source, compiler=args.compiler
-                    )
                 print(proposal.preview(), end="")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"forge-optimize: {error}", file=sys.stderr)
