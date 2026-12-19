@@ -15,6 +15,7 @@ from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
 from forge_ci.optimize_discovery import discover_candidates
+from forge_ci.optimize_metrics import analyze_traces, compare
 from forge_ci.optimize_validate import validate_proposals
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.resources import detect
@@ -29,6 +30,8 @@ def main() -> int:
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--benchmark", action="store_true")
     modes.add_argument("--includes", action="store_true")
+    modes.add_argument("--compare", nargs=2, type=Path)
+    modes.add_argument("--traces", nargs="+", type=Path)
     parser.add_argument("--apply-includes", action="store_true")
     parser.add_argument("--full-header")
     parser.add_argument("--forward-header")
@@ -48,6 +51,14 @@ def main() -> int:
     args = parser.parse_args()
     if args.apply_includes and not args.includes:
         parser.error("--apply-includes requires --includes")
+    if args.compare or args.traces:
+        try:
+            metrics = compare(*args.compare) if args.compare else analyze_traces(args.traces)
+            print(json.dumps(metrics, indent=2))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"forge-optimize: {error}", file=sys.stderr)
+            return 2
+        return 0
     if args.includes:
         if not args.full_header or not args.forward_header or not args.headers:
             parser.error("--includes requires --full-header, --forward-header and headers")
@@ -76,6 +87,7 @@ def main() -> int:
                 )
             report.stage(StageEvent(stage, "PASS" if args.compile_db and proposals else "SKIP", time.monotonic() - started))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
             print(f"forge-optimize: {error}", file=sys.stderr)
             return 2
         finally:
