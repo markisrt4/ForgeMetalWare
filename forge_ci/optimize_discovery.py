@@ -1,7 +1,7 @@
 """Discover reviewable include candidates within explicitly selected headers."""
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 from forge_ci.optimize_includes import IncludeProposal, propose_include
 
@@ -16,9 +16,7 @@ def discover_candidates(
     if not forward_header.endswith("Fwd.h") or full_header == forward_header:
         raise ValueError("Expected a distinct forward declaration header")
     pattern = re.compile(
-        r'(?m)^[ \t]*#[ \t]*include[ \t]*"'
-        + re.escape(full_header)
-        + r'"[ \t]*\r?$'
+        r'(?m)^[ \t]*#[ \t]*include[ \t]*"' + re.escape(full_header) + r'"[ \t]*\r?$'
     )
     proposals: list[IncludeProposal] = []
     for path in sorted({header.resolve() for header in headers}):
