@@ -75,27 +75,33 @@ def main() -> int:
     if args.benchmark:
         if not args.build_command:
             parser.error("--benchmark requires --build-command")
-        stage = "Compilation benchmark"
+        stages = [f"Build {index + 1}" for index in range(args.repeats)]
         report = LiveReport(
-            plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize"
+            plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize"
         )
-        started = time.monotonic()
-        report.stage(StageEvent(stage, "RUN"))
+        active = 0
+
+        def progress(index: int, outcome: str, elapsed: float) -> None:
+            nonlocal active
+            active = index
+            report.stage(StageEvent(stages[index], outcome, elapsed))
         try:
             result = benchmark(
                 shlex.split(args.build_command),
                 cwd=args.cwd,
                 prepare=shlex.split(args.prepare_command) if args.prepare_command else None,
                 repeats=args.repeats,
+                progress=progress,
             )
-            report.stage(StageEvent(stage, "PASS", time.monotonic() - started))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
+            if stages:
+                report.stage(StageEvent(stages[active], "FAIL"))
             print(f"forge-optimize: {error}", file=sys.stderr)
             return 2
         finally:
             report.close()
-        print(json.dumps({"samples": result.samples, "median_seconds": result.median_seconds}))
+        print(json.dumps({"samples": result.samples, "median_seconds": result.median_seconds,
+                          "peak_child_rss_kib": result.peak_child_rss_kib}))
         return 0
     if not args.module or not args.output_dir or not args.headers:
         parser.error("Header generation requires --module, --output-dir and headers")
