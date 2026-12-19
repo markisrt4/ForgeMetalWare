@@ -9,8 +9,8 @@ from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_includes import IncludeProposal
 
 
-def validate_proposal(
-    proposal: IncludeProposal,
+def validate_proposals(
+    proposals: list[IncludeProposal],
     database: Path,
     sources: list[Path],
     *,
@@ -23,29 +23,30 @@ def validate_proposal(
     """
     if not sources:
         raise ValueError("At least one translation unit is required")
-    target = proposal.path.resolve()
-    with target.open(encoding="utf-8", newline="") as stream:
-        if stream.read() != proposal.original:
-            raise ValueError("Source changed since proposal creation")
+    if not proposals:
+        raise ValueError("At least one proposal is required")
+    targets: set[Path] = set()
     with TemporaryDirectory(prefix="forge-optimize-") as temporary:
         directory = Path(temporary)
-        replacement = directory / target.name
-        replacement.write_bytes(proposal.proposed.encode("utf-8"))
+        roots: list[dict[str, str]] = []
+        for index, proposal in enumerate(proposals):
+            target = proposal.path.resolve()
+            if target in targets:
+                raise ValueError("Duplicate proposal target")
+            targets.add(target)
+            with target.open(encoding="utf-8", newline="") as stream:
+                if stream.read() != proposal.original:
+                    raise ValueError("Source changed since proposal creation")
+            replacement = directory / f"{index}-{target.name}"
+            replacement.write_bytes(proposal.proposed.encode("utf-8"))
+            roots.append({
+                "type": "file",
+                "name": str(target),
+                "external-contents": str(replacement),
+            })
         overlay = directory / "overlay.json"
         overlay.write_text(
-            json.dumps(
-                {
-                    "version": 0,
-                    "use-external-names": False,
-                    "roots": [
-                        {
-                            "type": "file",
-                            "name": str(target),
-                            "external-contents": str(replacement),
-                        }
-                    ],
-                }
-            ),
+            json.dumps({"version": 0, "use-external-names": False, "roots": roots}),
             encoding="utf-8",
         )
         for source in sources:
@@ -58,3 +59,15 @@ def validate_proposal(
                 check=True,
                 timeout=timeout,
             )
+
+
+def validate_proposal(
+    proposal: IncludeProposal,
+    database: Path,
+    sources: list[Path],
+    *,
+    compiler: str = "clang++",
+    timeout: int = 120,
+) -> None:
+    """Validate a single candidate through the combined overlay engine."""
+    validate_proposals([proposal], database, sources, compiler=compiler, timeout=timeout)
