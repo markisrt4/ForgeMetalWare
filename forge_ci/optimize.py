@@ -17,6 +17,7 @@ from forge_ci.optimize_declarations import Declaration, render, update_header
 from forge_ci.optimize_discovery import discover_candidates
 from forge_ci.optimize_validate import validate_proposals
 from forge_core.live_report import LiveReport, StageEvent
+from forge_core.resources import detect
 
 
 def main() -> int:
@@ -54,8 +55,17 @@ def main() -> int:
             parser.error("Supply --compile-db and --validate-source together")
         if args.apply_includes and not args.compile_db:
             parser.error("--apply-includes requires compiler validation")
+        stages = ["Include discovery", "Compiler validation and application"]
+        report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize")
+        stage = stages[0]
+        started = time.monotonic()
+        report.stage(StageEvent(stage, "RUN"))
         try:
             proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
+            report.stage(StageEvent(stage, "PASS", time.monotonic() - started))
+            stage = stages[1]
+            started = time.monotonic()
+            report.stage(StageEvent(stage, "RUN"))
             if args.apply_includes and proposals:
                 apply_proposals(
                     proposals, args.compile_db, args.validate_source, compiler=args.compiler
@@ -64,11 +74,14 @@ def main() -> int:
                 validate_proposals(
                     proposals, args.compile_db, args.validate_source, compiler=args.compiler
                 )
-            for proposal in proposals:
-                print(proposal.preview(), end="")
+            report.stage(StageEvent(stage, "PASS" if args.compile_db and proposals else "SKIP", time.monotonic() - started))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"forge-optimize: {error}", file=sys.stderr)
             return 2
+        finally:
+            report.close()
+        for proposal in proposals:
+            print(proposal.preview(), end="")
         status = "applied" if args.apply_includes else "no source changes"
         print(f"{len(proposals)} candidate(s); {status}", file=sys.stderr)
         return 0
@@ -84,6 +97,9 @@ def main() -> int:
         def progress(index: int, outcome: str, elapsed: float) -> None:
             nonlocal active
             active = index
+            if outcome == "RUN" and report.live is not None:
+                capacity = detect()
+                report.capture_activity(f"CPU load {capacity.load:.2f} | Available RAM {capacity.available_mib} MiB | Thermal {capacity.peak_millicelsius} mC\n".encode())
             report.stage(StageEvent(stages[index], outcome, elapsed))
         try:
             result = benchmark(
