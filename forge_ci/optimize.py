@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from forge_ci.optimize_apply import apply_proposals
 from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
@@ -27,6 +28,7 @@ def main() -> int:
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--benchmark", action="store_true")
     modes.add_argument("--includes", action="store_true")
+    parser.add_argument("--apply-includes", action="store_true")
     parser.add_argument("--full-header")
     parser.add_argument("--forward-header")
     parser.add_argument("--validate-source", action="append", type=Path, default=[])
@@ -43,23 +45,32 @@ def main() -> int:
     parser.add_argument("--flag", action="append", default=[])
     parser.add_argument("headers", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.apply_includes and not args.includes:
+        parser.error("--apply-includes requires --includes")
     if args.includes:
         if not args.full_header or not args.forward_header or not args.headers:
             parser.error("--includes requires --full-header, --forward-header and headers")
         if bool(args.compile_db) != bool(args.validate_source):
             parser.error("Supply --compile-db and --validate-source together")
+        if args.apply_includes and not args.compile_db:
+            parser.error("--apply-includes requires compiler validation")
         try:
             proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
-            if args.compile_db and proposals:
+            if args.apply_includes and proposals:
+                apply_proposals(
+                    proposals, args.compile_db, args.validate_source, compiler=args.compiler
+                )
+            elif args.compile_db and proposals:
                 validate_proposals(
                     proposals, args.compile_db, args.validate_source, compiler=args.compiler
                 )
             for proposal in proposals:
                 print(proposal.preview(), end="")
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f"forge-optimize: {error}", file=sys.stderr)
             return 2
-        print(f"{len(proposals)} candidate(s); no source changes", file=sys.stderr)
+        status = "applied" if args.apply_includes else "no source changes"
+        print(f"{len(proposals)} candidate(s); {status}", file=sys.stderr)
         return 0
     if args.benchmark:
         if not args.build_command:
