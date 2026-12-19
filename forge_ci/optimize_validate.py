@@ -39,11 +39,13 @@ def validate_proposals(
                     raise ValueError("Source changed since proposal creation")
             replacement = directory / f"{index}-{target.name}"
             replacement.write_bytes(proposal.proposed.encode("utf-8"))
-            roots.append({
-                "type": "file",
-                "name": str(target),
-                "external-contents": str(replacement),
-            })
+            roots.append(
+                {
+                    "type": "file",
+                    "name": str(target),
+                    "external-contents": str(replacement),
+                }
+            )
         overlay = directory / "overlay.json"
         overlay.write_text(
             json.dumps({"version": 0, "use-external-names": False, "roots": roots}),

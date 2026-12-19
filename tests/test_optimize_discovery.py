@@ -14,9 +14,7 @@ def test_discovery(tmp_path: Path) -> None:
     second = tmp_path / "B.hpp"
     for path in (first, second):
         path.write_text(original, encoding="utf-8")
-    proposals = discover_candidates(
-        [second, first, first], "Geometry.h", "GeometryFwd.h"
-    )
+    proposals = discover_candidates([second, first, first], "Geometry.h", "GeometryFwd.h")
     assert [proposal.path for proposal in proposals] == [first, second]
     assert all('+#include "GeometryFwd.h"' in item.preview() for item in proposals)
     assert first.read_text(encoding="utf-8") == original
