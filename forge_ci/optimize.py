@@ -67,7 +67,7 @@ def main() -> int:
         if args.apply_includes and not args.compile_db:
             parser.error("--apply-includes requires compiler validation")
         stages = ["Include discovery", "Compiler validation and application"]
-        report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize")
+        report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize", show_pytest=False)
         stage = stages[0]
         started = time.monotonic()
         report.stage(StageEvent(stage, "RUN"))
@@ -102,7 +102,7 @@ def main() -> int:
             parser.error("--benchmark requires --build-command")
         stages = [f"Build {index + 1}" for index in range(args.repeats)]
         report = LiveReport(
-            plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize"
+            plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize", show_pytest=False
         )
         active = 0
 
@@ -141,7 +141,7 @@ def main() -> int:
     records: set[Declaration] = set()
     stage = "Forward declaration generation"
     report = LiveReport(
-        plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize"
+        plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize", show_pytest=False
     )
     started = time.monotonic()
     report.stage(StageEvent(stage, "RUN"))
