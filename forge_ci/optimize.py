@@ -13,6 +13,8 @@ from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
+from forge_ci.optimize_discovery import discover_candidates
+from forge_ci.optimize_validate import validate_proposal
 from forge_core.live_report import LiveReport, StageEvent
 
 
@@ -24,6 +26,10 @@ def main() -> int:
     modes.add_argument("--apply", action="store_true")
     modes.add_argument("--check", action="store_true")
     modes.add_argument("--benchmark", action="store_true")
+    modes.add_argument("--includes", action="store_true")
+    parser.add_argument("--full-header")
+    parser.add_argument("--forward-header")
+    parser.add_argument("--validate-source", action="append", type=Path, default=[])
     parser.add_argument("--build-command")
     parser.add_argument("--prepare-command")
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
@@ -37,6 +43,24 @@ def main() -> int:
     parser.add_argument("--flag", action="append", default=[])
     parser.add_argument("headers", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.includes:
+        if not args.full_header or not args.forward_header or not args.headers:
+            parser.error("--includes requires --full-header, --forward-header and headers")
+        if bool(args.compile_db) != bool(args.validate_source):
+            parser.error("Supply --compile-db and --validate-source together")
+        try:
+            proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
+            for proposal in proposals:
+                if args.compile_db:
+                    validate_proposal(
+                        proposal, args.compile_db, args.validate_source, compiler=args.compiler
+                    )
+                print(proposal.preview(), end="")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"forge-optimize: {error}", file=sys.stderr)
+            return 2
+        print(f"{len(proposals)} candidate(s); no source changes", file=sys.stderr)
+        return 0
     if args.benchmark:
         if not args.build_command:
             parser.error("--benchmark requires --build-command")
