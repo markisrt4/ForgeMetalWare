@@ -1,7 +1,7 @@
 """Regression coverage for validated source application."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -31,6 +31,7 @@ def test_validation_failure(
     proposals: list[IncludeProposal], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Leave sources untouched when compilation fails."""
+
     def fail(*args: object, **kwargs: object) -> None:
         raise subprocess.CalledProcessError(1, "clang++")
 
@@ -56,9 +57,7 @@ def test_rollback(proposals: list[IncludeProposal], monkeypatch: pytest.MonkeyPa
     assert all(p.path.read_bytes() == b"original\n" for p in proposals)
 
 
-def test_stale_source(
-    proposals: list[IncludeProposal], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stale_source(proposals: list[IncludeProposal], monkeypatch: pytest.MonkeyPatch) -> None:
     """Reject changes made after proposal creation."""
     monkeypatch.setattr(optimize_apply, "validate_proposals", lambda *a, **kw: None)
     proposals[1].path.write_bytes(b"new edit\n")
