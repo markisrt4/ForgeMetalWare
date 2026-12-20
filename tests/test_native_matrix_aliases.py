@@ -37,7 +37,7 @@ def test_non_termux_never_deduplicates() -> None:
 
 def test_driver_plan_normalizes_only_intermediate_object() -> None:
     first = (
-        'Target: aarch64-unknown-linux-android24\n'
+        "Target: aarch64-unknown-linux-android24\n"
         ' "clang-21" "-cc1" "-o" "/tmp/--ec7891.o" "-x" "c++" "-"\n'
         ' "ld.lld" "/tmp/--ec7891.o" "-lc++_shared"\n'
     )
