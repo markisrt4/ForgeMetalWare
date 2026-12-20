@@ -5,6 +5,8 @@ import hashlib
 import os
 import shutil
 import sys
+import tomllib
+from importlib import metadata
 from pathlib import Path
 
 from forge_ci.clipboard import clipboard_command
@@ -31,6 +33,45 @@ def host_readiness() -> int:
     return int(bool(missing))
 
 
+def verify_checkout_version(root: Path) -> int:
+    """Reject stale Forge CI installations when validating its own checkout."""
+    project_file = root / "pyproject.toml"
+    if not project_file.is_file():
+        return 0
+
+    try:
+        project = tomllib.loads(project_file.read_text(encoding="utf-8")).get("project", {})
+    except (OSError, ValueError) as exc:
+        print(f"Cannot read project metadata: {exc}")
+        return 1
+
+    if project.get("name") != "forge-ci":
+        return 0
+
+    expected = project.get("version")
+    if not isinstance(expected, str) or not expected:
+        print("Forge CI checkout has no declared version.")
+        return 1
+
+    try:
+        installed = metadata.version("forge-ci")
+    except metadata.PackageNotFoundError:
+        installed = "not installed"
+
+    print(f"Forge CI checkout version: {expected}")
+    print(f"Forge CI installed version: {installed}")
+
+    if installed == expected:
+        return 0
+
+    print("Forge CI installation does not match the checkout.")
+    print(f"Python: {sys.executable}")
+    print(f"Module: {Path(__file__).resolve()}")
+    print("Repair the selected environment from the checkout:")
+    print(f'  "{sys.executable}" -m pip install --no-deps -e .')
+    return 1
+
+
 def main() -> int:
     """Report drift or explicitly record a successfully provisioned environment."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -38,6 +79,9 @@ def main() -> int:
     args = parser.parse_args()
     root = Path.cwd()
     status = host_readiness()
+    if status:
+        return status
+    status = verify_checkout_version(root)
     if status:
         return status
     digest = fingerprint(root)
