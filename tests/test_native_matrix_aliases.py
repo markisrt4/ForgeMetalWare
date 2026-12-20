@@ -33,3 +33,21 @@ def test_distinct_compilers_are_preserved(tmp_path: Path) -> None:
 def test_non_termux_never_deduplicates() -> None:
     with patch.object(native_matrix, "is_termux", return_value=False):
         assert not native_matrix._equivalent_termux_compilers()
+
+
+def test_driver_plan_normalizes_only_intermediate_object() -> None:
+    first = (
+        'Target: aarch64-unknown-linux-android24\n'
+        ' "clang-21" "-cc1" "-o" "/tmp/--ec7891.o" "-x" "c++" "-"\n'
+        ' "ld.lld" "/tmp/--ec7891.o" "-lc++_shared"\n'
+    )
+    second = first.replace("ec7891", "6f812c")
+    normalize = native_matrix._normalize_driver_plan
+    assert normalize(first) == normalize(second)
+    assert normalize(first) != normalize(second.replace("-lc++_shared", "-lc++"))
+    assert normalize(first) != normalize(second.replace("android24", "android28"))
+
+
+def test_unrecognized_object_is_not_normalized() -> None:
+    plan = ' "clang" "-o" "/tmp/custom.o"\n "ld" "/tmp/custom.o"\n'
+    assert native_matrix._normalize_driver_plan(plan) == plan
