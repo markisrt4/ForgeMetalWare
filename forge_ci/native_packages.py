@@ -19,7 +19,9 @@ def native_version(dist_info: Path, name: str) -> str:
     """Read the native distribution directly instead of using venv lookup order."""
     version = metadata.PathDistribution(dist_info).version
     if not isinstance(version, str) or not version:
-        raise ValueError(f"Invalid native {name} metadata at {dist_info}. Repair the Termux package.")
+        raise ValueError(
+            f"Invalid native {name} metadata at {dist_info}. Repair the Termux package."
+        )
     try:
         Version(version)
     except InvalidVersion as exc:

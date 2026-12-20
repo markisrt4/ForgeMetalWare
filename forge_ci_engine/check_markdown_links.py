@@ -37,9 +37,7 @@ SLUG_PUNCTUATION_PATTERN = re.compile(r"[^\w\-\s]", re.UNICODE)
 WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
-def _markdown_files(
-    root: Path | None = None, *, paths: list[Path] | None = None
-) -> list[Path]:
+def _markdown_files(root: Path | None = None, *, paths: list[Path] | None = None) -> list[Path]:
     """Return Markdown files that belong to the source tree."""
     root = PROJECT_ROOT if root is None else root
     files: list[Path] = []

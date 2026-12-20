@@ -36,17 +36,17 @@ def test_bootstrap_rebuilds_and_rolls_back_on_provision_failure(
     (tools / "SHA256SUMS").write_text(f"{digest}  {wheel}\n")
     _script(
         tools / "curl",
-        '''
+        """
 while [ "$1" != --output ]; do
     asset=${1##*/}
     shift
 done
 cp "$FORGE_TEST_TOOLS/$asset" "$2"
-''',
+""",
     )
     _script(
         tools / "base-python",
-        '''
+        """
 if [ "$2" = -c ]; then
     printf '%s\n' "$0"
 else
@@ -55,7 +55,7 @@ else
     printf '#!/bin/sh\nexit 0\n' > .venv-quality/bin/python
     chmod +x .venv-quality/bin/python
 fi
-''',
+""",
     )
     _script(tools / "provision", f"exit {provision_status}\n")
     env = {

@@ -64,7 +64,9 @@ def consumer_files(
     if manifest and not re.fullmatch("[0-9a-f]{64}", manifest):
         raise ValueError("Invalid release manifest digest")
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "${BASH_SOURCE[0]}")/.."\n'
-    installer = shell + r"""pin=$(python -I - <<'PYTHON'
+    installer = (
+        shell
+        + r"""pin=$(python -I - <<'PYTHON'
 import re, tomllib
 with open("ci/forge.lock", "rb") as stream:
     pin = tomllib.load(stream)
@@ -91,6 +93,7 @@ done
 )
 bash "$work/bootstrap_quality.sh" "$version" "$PWD"
 """
+    )
     workflow = """name: Forge CI quality
 on:
   workflow_dispatch:
@@ -132,14 +135,14 @@ jobs:
         "ci/forge.lock": (
             f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
         ),
-        "ci/forge": shell + (
+        "ci/forge": shell
+        + (
             'unset PYTHONHOME PYTHONPATH\nexport PATH="$PWD/.venv-quality/bin:$PATH"\n'
             'exec .venv-quality/bin/forge-ci "$@"\n'
         ),
         "ci/dev_check.sh": shell + 'exec ci/forge validate "$@"\n',
-        "ci/setup_quality_env.sh": shell + (
-            'bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n'
-        ),
+        "ci/setup_quality_env.sh": shell
+        + ('bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n'),
         "ci/open_pr.sh": shell + 'exec ci/forge open-pr "$@"\n',
         "forge-ci-exceptions.toml": "# Reviewed module exceptions\n",
         "forge-ci.toml": config,

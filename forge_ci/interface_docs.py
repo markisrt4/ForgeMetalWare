@@ -42,9 +42,7 @@ def _returns_value(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
 
-def documentation_errors(
-    root: Path, *, paths: list[Path] | None = None
-) -> tuple[list[str], int]:
+def documentation_errors(root: Path, *, paths: list[Path] | None = None) -> tuple[list[str], int]:
     """Return missing Doxygen contracts in public interface declarations."""
     failures: list[str] = []
     checked_methods = 0

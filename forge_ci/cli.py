@@ -24,6 +24,7 @@ from forge_ci.aggregate import (
     stage_outcome,
     validation_summary,
 )
+from forge_ci.cli_arguments import quality_parser
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
@@ -34,7 +35,6 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
-from forge_ci.cli_arguments import quality_parser
 from forge_ci.github_tools import main as github_main
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
@@ -300,7 +300,14 @@ def _main(
     if args.include_existing and not args.push:
         parser.error("--include-existing requires fix or validate with --push")
     if args.push and args.action == "validate":
-        if hosted or not args.include_existing or forwarded or args.extra or args.static_only or args.suite:
+        if (
+            hosted
+            or not args.include_existing
+            or forwarded
+            or args.extra
+            or args.static_only
+            or args.suite
+        ):
             parser.error("Local validate --push requires --include-existing and all stages")
         original_args = sys.argv
         try:
@@ -547,9 +554,14 @@ def _main(
                                     roots,
                                     variants,
                                     "static" if args.static_only or args.skip_tests else "validate",
-                                    smart=not (complete or hosted or args.force or args.no_cache_results or args.clean),
+                                    smart=not (
+                                        complete
+                                        or hosted
+                                        or args.force
+                                        or args.no_cache_results
+                                        or args.clean
+                                    ),
                                     clean=args.clean or complete or hosted,
-
                                 ),
                             ),
                         ]
@@ -562,10 +574,13 @@ def _main(
                             )
                         )
                     for index, hook in enumerate(checks, 1):
+
                         def run_hook(command: list[str] = hook) -> int:
                             from forge_ci.native_diagnostics import run_logged
 
-                            return run_logged(subprocess.run, command, cwd=root, check=False).returncode
+                            return run_logged(
+                                subprocess.run, command, cwd=root, check=False
+                            ).returncode
 
                         native_stages.append((f"Consumer check {index}", run_hook))
                     return validate_native(
@@ -1519,6 +1534,7 @@ def _main(
                     ):
                         outcome = "WARN"
                     if expired.is_set():
+                        name = f"{name} timed out after {deadline}s"
                         outcome = "FAIL"
                     if outcome == "FAIL" and cache_stage == "pytest":
                         timeout_seconds = deadline if expired.is_set() else None
@@ -1646,7 +1662,7 @@ def publish_native_corrections(
                 return status
         else:
             publication.capture()
-        sys.argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "full"]
+        sys.argv = ["forge-ci", "--repo", str(root), "--profile", "full", "validate"]
         status = main(_config=native_config)
         if status:
             return status

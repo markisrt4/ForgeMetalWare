@@ -14,8 +14,15 @@ from forge_ci.registry import valid_repository
 
 def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     """Only create absent managed files, preserving all existing customizations."""
-    for name in ("ci", "scripts", ".github", ".github/workflows", "ci/forge.lock",
-                 "forge-ci.toml", "forge-ci-exceptions.toml"):
+    for name in (
+        "ci",
+        "scripts",
+        ".github",
+        ".github/workflows",
+        "ci/forge.lock",
+        "forge-ci.toml",
+        "forge-ci-exceptions.toml",
+    ):
         if (root / name).is_symlink():
             raise ValueError(f"Unsafe path {name}")
     config = root / "forge-ci.toml"
@@ -37,8 +44,13 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         hooks(settings.get("consumer", {}), "setup")
     language = settings.get("language", "python")
     files = consumer_files(
-        "src", "interfaces", repository or "markisrt4/ForgeMetalWare", version or "0.0.0",
-        language=language, native_root="src", manifest=manifest or "",
+        "src",
+        "interfaces",
+        repository or "markisrt4/ForgeMetalWare",
+        version or "0.0.0",
+        language=language,
+        native_root="src",
+        manifest=manifest or "",
     )
     files.pop("Doxyfile", None)
     changes = {}
@@ -64,9 +76,11 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
             continue
         if args.action == "diff":
             before = path.read_text() if path.exists() else ""
-            changes[name] = "".join(difflib.unified_diff(
-                before.splitlines(True), expected.splitlines(True), name, name + ".proposed"
-            ))
+            changes[name] = "".join(
+                difflib.unified_diff(
+                    before.splitlines(True), expected.splitlines(True), name, name + ".proposed"
+                )
+            )
         elif path.exists():
             changes[name] = "divergent, preserved"
         elif args.action == "sync" and not args.dry_run and pinned and config.exists():
@@ -101,8 +115,11 @@ def main(root: Path, arguments: list[str]) -> int:
     roots = [root]
     if args.ecosystem:
         registry = tomllib.loads((root / "repositories.toml").read_text())
-        roots = [root.parent / name for name in registry["repositories"]
-                 if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)]
+        roots = [
+            root.parent / name
+            for name in registry["repositories"]
+            if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)
+        ]
     report: dict[str, dict[str, str]] = {}
     for checkout in roots:
         try:

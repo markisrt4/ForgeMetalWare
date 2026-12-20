@@ -66,9 +66,7 @@ def failure_details(path: Path, *, timed_out_after: int | None = None) -> list[s
 
     details = []
     if timed_out_after is not None:
-        details.append(
-            f"Pytest exceeded {timed_out_after} seconds. Forge CI stopped the suite."
-        )
+        details.append(f"Pytest exceeded {timed_out_after} seconds. Forge CI stopped the suite.")
         if active:
             details.append(f"Last test still in progress: {next(reversed(active))}")
         elif last_finished:

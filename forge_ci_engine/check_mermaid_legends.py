@@ -20,9 +20,7 @@ EXCLUDED_PARTS = {
 MERMAID_FENCE = "```mermaid"
 
 
-def iter_markdown(
-    root: Path, *, paths: list[Path] | None = None
-) -> Iterator[Path]:
+def iter_markdown(root: Path, *, paths: list[Path] | None = None) -> Iterator[Path]:
     for path in root.rglob("*.md") if paths is None else paths:
         if any(
             part in EXCLUDED_PARTS or part.startswith(".venv-")

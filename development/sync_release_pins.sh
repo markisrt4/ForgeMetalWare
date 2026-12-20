@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-layout, version, manifest = sys.argv[1:]
+layout, version = sys.argv[1:3]
 registry = {
     "engine": [
         (".github/actions/provision-quality/action.yml", r"(?<=version=)\d+\.\d+\.\d+"),
@@ -59,7 +59,9 @@ for name, pattern in entries:
         pin = tomllib.loads(source)
         if not re.fullmatch("[0-9a-f]{64}", pin["manifest"]):
             raise SystemExit("Invalid consumer digest")
-        digest = hashlib.sha256(Path(manifest).read_bytes()).hexdigest()
+        if len(sys.argv) != 4:
+            raise SystemExit("A verified manifest is required for consumer locks")
+        digest = hashlib.sha256(Path(sys.argv[3]).read_bytes()).hexdigest()
         if pin["version"] == version and digest != pin["manifest"]:
             raise SystemExit("Refusing changed assets at the same version")
         pattern = r'(?m)(?<=^version = ")\d+\.\d+\.\d+(?="$)'

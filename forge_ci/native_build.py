@@ -115,12 +115,22 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     for lang in ("C", "CXX"):
         configure.append(f"-DCMAKE_{lang}_COMPILER_LAUNCHER={launcher}")
     environment["CCACHE_COMPILERCHECK"] = "content"
-    inputs = ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
-              "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "SDKROOT", "PATH")
+    inputs = (
+        "CC",
+        "CXX",
+        "CFLAGS",
+        "CXXFLAGS",
+        "LDFLAGS",
+        "CMAKE_GENERATOR",
+        "CMAKE_TOOLCHAIN_FILE",
+        "CMAKE_PREFIX_PATH",
+        "SDKROOT",
+        "PATH",
+    )
     tools = {}
     for name in ("cc", "c++", "gcc", "g++", "clang", "clang++", "cmake", "ccache"):
         tool = platform_tool(name)
-        if tool:
+        if tool and Path(tool).is_file():
             info = Path(tool).stat()
             tools[tool] = (info.st_size, info.st_mtime_ns, info.st_ino)
     for variable, fallback in (("CC", "cc"), ("CXX", "c++")):

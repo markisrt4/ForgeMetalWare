@@ -36,10 +36,24 @@ def tidy_key(database: Path, source: Path, tidy: str, hashes: dict[Path, bytes])
         for line in cmake.read_text().splitlines():
             if line.startswith(("CMAKE_C_COMPILER:", "CMAKE_CXX_COMPILER:")):
                 files.append(Path(line.partition("=")[2]))
-        relevant = ("PATH", "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "SDKROOT",
-                    "CFLAGS", "CXXFLAGS", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "CLANG_CONFIG_FILE")
-        context = [sysconfig.get_platform(), sysconfig.get_config_var("SOABI"),
-                   {name: os.environ.get(name) for name in relevant}]
+        relevant = (
+            "PATH",
+            "CPATH",
+            "C_INCLUDE_PATH",
+            "CPLUS_INCLUDE_PATH",
+            "SDKROOT",
+            "CFLAGS",
+            "CXXFLAGS",
+            "LD_LIBRARY_PATH",
+            "LANG",
+            "LC_ALL",
+            "CLANG_CONFIG_FILE",
+        )
+        context = [
+            sysconfig.get_platform(),
+            sysconfig.get_config_var("SOABI"),
+            {name: os.environ.get(name) for name in relevant},
+        ]
         key = hashlib.sha256(json.dumps(context).encode())
         for path in files:
             key.update(os.fsencode(path) + b"\0")

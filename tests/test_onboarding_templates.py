@@ -11,14 +11,20 @@ from forge_ci.onboarding_templates import consumer_files
 
 def test_consumer_files() -> None:
     """Generate matching static policy and a pinned checksum installer."""
-    files = consumer_files("src/example", "interfaces", "example/dist", "0.10.2")
+    files = consumer_files(
+        "src/example", "interfaces", "example/dist", "0.10.2", manifest="a" * 64
+    )
     config = tomllib.loads(files["forge-ci.toml"])
     assert config["quality"]["module_root"] == "src/example"
     assert config["documentation"]["interface_contracts"] is True
     installer = files["scripts/install_forge_ci.sh"]
-    assert "version=0.10.2" in installer
+    lock = tomllib.loads(files["ci/forge.lock"])
+    assert lock == {"version": "0.10.2", "repository": "example/dist", "manifest": "a" * 64}
+    assert "ci/forge.lock" in installer
+    assert "FORGE_CI_MANIFEST_SHA256" in installer
     assert "sha256sum -c -" in installer
-    assert "example/dist" in installer
+    assert "example/dist" not in installer
+    assert "0.10.2" not in installer
 
 
 def test_invalid_distribution() -> None:
@@ -29,14 +35,15 @@ def test_invalid_distribution() -> None:
 
 def test_manual_workflow() -> None:
     """Generate manual read-only validation using the shared quality gate."""
-    workflow = consumer_files("src/example", "interfaces", "example/dist", "0.10.2")[
-        ".github/workflows/forge-quality.yml"
-    ]
+    files = consumer_files("src/example", "interfaces", "example/dist", "0.10.2")
+    workflow = files[".github/workflows/forge-quality.yml"]
     assert "workflow_dispatch:" in workflow
     assert "push:" not in workflow
     assert "contents: read" in workflow
-    assert "forge-ci quality" in workflow
-    assert "bash scripts/install_forge_ci.sh" in workflow
+    assert "bash ci/dev_check.sh --profile full" in workflow
+    assert 'exec ci/forge validate "$@"' in files["ci/dev_check.sh"]
+    assert "bash ci/setup_quality_env.sh" in workflow
+    assert "bash scripts/install_forge_ci.sh" in files["ci/setup_quality_env.sh"]
 
 
 @pytest.mark.parametrize("language", ["c", "cpp", "mixed"])
@@ -66,8 +73,9 @@ def test_discovered_extras(extras: list[str]) -> None:
     """Request only declared extras during provisioning."""
     files = consumer_files("library", "docstrings", "example/dist", "0.10.2", quality_extras=extras)
     workflow = files[".github/workflows/forge-quality.yml"]
-    expected = "forge-ci setup" + "".join(f" --extra {name}" for name in extras)
-    assert f"          {expected}\n" in workflow
+    assert tomllib.loads(files["forge-ci.toml"])["consumer"]["extras"] == extras
+    assert "bash ci/setup_quality_env.sh" in workflow
+    assert "exec ci/forge consumer-setup" in files["ci/setup_quality_env.sh"]
 
 
 def test_generated_workflow_validates_first_pull_request() -> None:
@@ -77,7 +85,8 @@ def test_generated_workflow_validates_first_pull_request() -> None:
     files = consumer_files("package", "docstrings", "example/forge-ci", "0.10.3", quality_extras=[])
     workflow = files[".github/workflows/forge-quality.yml"]
     assert "  pull_request:" in workflow
-    assert "forge-ci setup\n" in workflow
+    assert "bash ci/setup_quality_env.sh" in workflow
+    assert tomllib.loads(files["forge-ci.toml"])["consumer"]["extras"] == []
     assert "forge-ci setup --extra" not in workflow
 
 

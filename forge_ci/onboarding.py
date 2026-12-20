@@ -208,7 +208,6 @@ def main(arguments: list[str], *, root: Path) -> int:
                     result["branch"],
                     args.module_root,
                     args.docs,
-                    manifest=args.manifest_sha256 or "",
                     language=result["language"],
                     quality_extras=result["quality_extras"],
                     validation_only=args.branch is not None,
