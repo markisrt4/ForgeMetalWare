@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from itertools import product
 from pathlib import Path
@@ -50,6 +51,17 @@ def expand(root: Path, settings: dict[str, Any], matrix: dict[str, Any]) -> list
     return variants
 
 
+def _normalize_driver_plan(plan: str) -> str:
+    """Normalize only the random stdin intermediate object used by Clang."""
+    matches = re.findall(r'"-o" "([^"\n]*/--[0-9a-f]{6}\.o)"', plan)
+    if len(matches) != 1:
+        return plan
+    token = f'"{matches[0]}"'
+    if plan.count(token) != 2:
+        return plan
+    return plan.replace(token, '"<forge-stdin-object>"')
+
+
 def _equivalent_termux_compilers() -> bool:
     """Recognize native Clang aliases only when both driver plans agree."""
     if not is_termux() or any(
@@ -79,7 +91,9 @@ def _equivalent_termux_compilers() -> bool:
             return False
         if any(plan.returncode or not plan.stderr for plan in plans):
             return False
-        if (plans[0].stdout, plans[0].stderr) != (plans[1].stdout, plans[1].stderr):
+        if plans[0].stdout != plans[1].stdout or _normalize_driver_plan(
+            plans[0].stderr
+        ) != _normalize_driver_plan(plans[1].stderr):
             return False
     return True
 
