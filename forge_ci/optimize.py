@@ -14,9 +14,8 @@ from forge_ci.optimize_ast import scan_header
 from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
-from forge_ci.optimize_dependencies import analyze_dependencies
 from forge_ci.optimize_discovery import discover_candidates
-from forge_ci.optimize_metrics import analyze_traces, compare
+from forge_ci.optimize_metrics import compare
 from forge_ci.optimize_validate import validate_proposals
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.resources import detect
@@ -32,8 +31,6 @@ def main() -> int:
     modes.add_argument("--benchmark", action="store_true")
     modes.add_argument("--includes", action="store_true")
     modes.add_argument("--compare", nargs=2, type=Path)
-    modes.add_argument("--traces", nargs="+", type=Path)
-    modes.add_argument("--dependencies", nargs="+", type=Path)
     parser.add_argument("--apply-includes", action="store_true")
     parser.add_argument("--full-header")
     parser.add_argument("--forward-header")
@@ -53,20 +50,9 @@ def main() -> int:
     args = parser.parse_args()
     if args.apply_includes and not args.includes:
         parser.error("--apply-includes requires --includes")
-    if args.dependencies:
-        if not args.compile_db:
-            parser.error("--dependencies requires --compile-db")
+    if args.compare:
         try:
-            print(json.dumps(analyze_dependencies(
-                args.compile_db, args.dependencies, args.compiler
-            ), indent=2))
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"forge-optimize: {error}", file=sys.stderr)
-            return 2
-        return 0
-    if args.compare or args.traces:
-        try:
-            metrics = compare(*args.compare) if args.compare else analyze_traces(args.traces)
+            metrics = compare(*args.compare)
             print(json.dumps(metrics, indent=2))
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"forge-optimize: {error}", file=sys.stderr)
