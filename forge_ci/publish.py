@@ -134,6 +134,7 @@ class Publication:
         self.original = original
         self.remote = remote
         self.target = target
+        self.tree = git(root, "rev-parse", "HEAD^{tree}").strip()
         self.corrected: tuple[bytes, bytes] | None = None
 
     def capture(self) -> None:
@@ -160,7 +161,7 @@ class Publication:
             if original[1] == self.upstream:
                 print("No corrections to publish.")
                 return 0
-            return self.push()
+            return self.push(original[1])
         paths = [os.fsdecode(entry[3:]) for entry in corrected[0].split(b"\0") if entry]
         git(root, "--literal-pathspecs", "add", "--", *paths)
         if git(root, "diff", "--cached", "--binary", "HEAD", "--") != corrected[1]:
@@ -172,14 +173,40 @@ class Publication:
             if self.include_existing
             else "style: apply deterministic quality corrections"
         )
+        self.tree = git(root, "write-tree").strip()
+        if identity(root) != original:
+            raise ValueError("Branch moved before commit")
         git(root, "commit", "-m", message)
+        revision = git(root, "rev-parse", "HEAD").strip()
         if status(root) or git(root, "rev-parse", "HEAD^").strip() != original[1]:
             raise ValueError("Unexpected changes after commit; refusing push")
         if git(root, "diff", "--binary", "HEAD^", "HEAD", "--") != corrected[1]:
             raise ValueError("Commit differs from validated corrections")
-        return self.push()
+        if git(root, "rev-list", "--parents", "-1", "HEAD").split() != [revision, original[1]]:
+            raise ValueError("Unexpected commit ancestry")
+        return self.push(revision)
 
-    def push(self) -> int:
+    def push(self, revision: bytes) -> int:
         """Publish using normal fast-forward-only Git push semantics."""
-        git(self.root, "push", "--", self.remote, f"HEAD:{self.target}")
+        root = self.root
+        branch, _, upstream = self.original
+        sha = revision.decode("ascii")
+        if (
+            identity(root) != (branch, revision, upstream)
+            or git(root, "rev-parse", f"{sha}^{{tree}}").strip() != self.tree
+            or status(root)
+        ):
+            raise ValueError("Validated tree or branch changed before push")
+        evidence = {
+            "revision": sha,
+            "tree": self.tree.decode("ascii"),
+            "validated_base": self.original[1].decode("ascii"),
+            "diff_sha256": hashlib.sha256(self.corrected[1] if self.corrected else b"").hexdigest(),
+            "validation": "PASS",
+        }
+        path = correction_manifest(root).with_name(f"forge-validation-{sha}.json")
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+            json.dump(evidence, stream)
+        os.replace(stream.name, path)
+        git(root, "push", "--", self.remote, f"{sha}:{self.target}")
         return 0

@@ -232,6 +232,8 @@ def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
     assert public.readlink() == home / ".local/share/forge-ci/commands/forge-clipboard"
     assert other.readlink() == unrelated
     assert clipboard.exists()
+
+
 def test_forge_ci_launcher_prefers_requested_repository(tmp_path, quality_scripts):
     home = tmp_path / "home"
     fallback = quality_scripts(tmp_path / "last-registered")

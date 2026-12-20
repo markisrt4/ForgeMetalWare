@@ -370,7 +370,24 @@ def _main(
         android = is_termux()
         return fix_types(root, forwarded, push=args.push, android=android)
     if args.include_existing and not args.push:
-        parser.error("--include-existing requires fix --push")
+        parser.error("--include-existing requires fix or validate with --push")
+    if args.push and args.action == "validate":
+        if hosted or not args.include_existing or forwarded or args.extra or args.static_only or args.suite:
+            parser.error("Local validate --push requires --include-existing and all stages")
+        original_args = sys.argv
+        try:
+            transaction = Publication(root, include_existing=True)
+            transaction.capture()
+            profile_name = "release" if args.profile == "release" else "full"
+            sys.argv = ["forge-ci", "--repo", str(root), "validate", "--profile", profile_name]
+            if args.plain:
+                sys.argv.append("--plain")
+            result = main()
+            return result or transaction.finish()
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        finally:
+            sys.argv = original_args
     if args.push and (args.action != "fix" or forwarded or args.extra or args.static_only):
         parser.error("--push requires fix without extra or forwarded arguments")
 
