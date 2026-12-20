@@ -1,0 +1,47 @@
+name: Optimize consumer benchmark
+on:
+  push:
+    branches: [feature/native-compile-optimization]
+    paths: ['.github/workflows/optimize-consumer-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build ccache
+      - run: python -m pip install .
+      - uses: actions/checkout@v6
+        with:
+          repository: markisrt4/libEarthForge
+          ref: feature/orc-component-migration
+          path: consumer
+          persist-credentials: false
+      - name: Measure core builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C consumer rev-parse HEAD
+          export CCACHE_DIR="$RUNNER_TEMP/earthforge-ccache"
+          mkdir -p "$CCACHE_DIR"
+          cmake -S consumer -B "$RUNNER_TEMP/core" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DEARTHFORGE_USE_CCACHE=OFF -DCMAKE_CXX_COMPILER_LAUNCHER=
+          build="$RUNNER_TEMP/core"
+          for run in 1 2 3; do
+            /usr/bin/time -f "baseline clean build $run: %e seconds" cmake --build "$build" --clean-first --parallel 2
+          done
+          ctest --test-dir "$build" --output-on-failure
+          cmake -S consumer -B "$build" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          /usr/bin/time -f "cold cache clean build: %e seconds" cmake --build "$build" --clean-first --parallel 2
+          ccache --show-stats
+          for run in 1 2 3; do
+            /usr/bin/time -f "warm cache clean build $run: %e seconds" cmake --build "$build" --clean-first --parallel 2
+          done
+          ccache --show-stats
+          ctest --test-dir "$build" --output-on-failure
