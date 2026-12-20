@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from itertools import product
 from pathlib import Path
 from typing import Any
 
+from forge_ci.environment import is_termux, platform_tool
 from forge_ci.native_build import build, build_directory
 from forge_ci.native_quality import analyze, test_native
 
@@ -47,6 +50,40 @@ def expand(root: Path, settings: dict[str, Any], matrix: dict[str, Any]) -> list
     return variants
 
 
+def _equivalent_termux_compilers() -> bool:
+    """Recognize native Clang aliases only when both driver plans agree."""
+    if not is_termux() or any(
+        os.environ.get(name)
+        for name in ("CMAKE_TOOLCHAIN_FILE", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS")
+    ):
+        return False
+    for left, right, language in (("gcc", "clang", "c"), ("g++", "clang++", "c++")):
+        first, second = platform_tool(left), platform_tool(right)
+        if not first or not second:
+            return False
+        try:
+            if not Path(first).samefile(second):
+                return False
+            plans = [
+                subprocess.run(
+                    [driver, "-###", "-x", language, "-", "-o", os.devnull],
+                    input="",
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                for driver in (first, second)
+            ]
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if any(plan.returncode or not plan.stderr for plan in plans):
+            return False
+        if (plans[0].stdout, plans[0].stderr) != (plans[1].stdout, plans[1].stderr):
+            return False
+    return True
+
+
 def run(
     root: Path,
     roots: list[str],
@@ -58,7 +95,27 @@ def run(
 ) -> int:
     """Run each variant sequentially and report its result."""
     failed = False
+    aliases = (
+        any(v.get("compiler") == "gcc" for v in variants)
+        and any(v.get("compiler") == "clang" for v in variants)
+        and _equivalent_termux_compilers()
+    )
     for settings in variants:
+        if aliases and settings.get("compiler") == "gcc" and any(
+            other.get("compiler") == "clang"
+            and all(
+                settings.get(key) == other.get(key)
+                for key in settings.keys() | other.keys()
+                if key not in {"compiler", "directory"}
+            )
+            for other in variants
+        ):
+            print(
+                f"Native variant: {settings.get('directory')} SKIP "
+                "(equivalent Termux Clang driver)",
+                flush=True,
+            )
+            continue
         print(f"Native variant: {settings.get('directory', 'build/forge-ci')}", flush=True)
         status = 0
         if action in {"build", "types", "test", "validate", "static"}:
