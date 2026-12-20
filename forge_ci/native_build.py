@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -109,6 +110,8 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             configure.append(f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}")
     configure.append(f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}")
     launcher = platform_tool("ccache") or ""
+    if clean:
+        environment["CCACHE_DISABLE"] = "1"
     for lang in ("C", "CXX"):
         configure.append(f"-DCMAKE_{lang}_COMPILER_LAUNCHER={launcher}")
     environment["CCACHE_COMPILERCHECK"] = "content"
@@ -120,7 +123,19 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         if tool:
             info = Path(tool).stat()
             tools[tool] = (info.st_size, info.st_mtime_ns, info.st_ino)
+    for variable, fallback in (("CC", "cc"), ("CXX", "c++")):
+        binary = shutil.which(environment.get(variable, fallback), path=environment["PATH"])
+        if binary:
+            info = Path(binary).stat()
+            tools[binary] = (info.st_size, info.st_mtime_ns, info.st_ino)
     context = [configure, platform.machine(), tools, {k: environment.get(k) for k in inputs}]
+    toolchain = environment.get("CMAKE_TOOLCHAIN_FILE")
+    if toolchain:
+        for directory in (target, source):
+            candidate = directory / toolchain
+            if candidate.is_file():
+                context.append(hashlib.sha256(candidate.read_bytes()).hexdigest())
+                break
     signature = hashlib.sha256(json.dumps(context).encode()).hexdigest()
     stamp = target / ".forge-toolchain"
     if stamp.is_symlink():
@@ -128,6 +143,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     if clean or not stamp.is_file() or stamp.read_text() != signature:
         configure.insert(1, "--fresh")
         clean = True
+        stamp.unlink(missing_ok=True)
     try:
         result = run_logged(
             subprocess.run,
@@ -145,9 +161,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
                 f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
             )
         return result.returncode
-    if target.is_dir():
-        stamp.write_text(signature)
-    return run_logged(
+    result = run_logged(
         subprocess.run,
         [
             cmake,
@@ -162,4 +176,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         cwd=root,
         env=environment,
         check=False,
-    ).returncode
+    )
+    if not result.returncode and target.is_dir():
+        stamp.write_text(signature)
+    return result.returncode

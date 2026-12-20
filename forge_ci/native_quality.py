@@ -43,6 +43,7 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
     started = time.monotonic()
     hashes: dict[Path, bytes] = {}
     hits = 0
+    confirmed: dict[Path, bytes] = {}
     cache = target / ".forge-tidy"
     smart = smart and not cache.is_symlink()
     for path in files:
@@ -58,7 +59,7 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
         )
         if result.returncode:
             status = 1
-        elif key and key == tidy_key(database, path, executable, {}):
+        elif key and key == tidy_key(database, path, executable, confirmed):
             cache.mkdir(exist_ok=True)
             try:
                 (cache / key).touch(exist_ok=False)

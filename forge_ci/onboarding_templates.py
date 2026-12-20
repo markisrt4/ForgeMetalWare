@@ -132,7 +132,10 @@ jobs:
         "ci/forge.lock": (
             f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
         ),
-        "ci/forge": shell + 'exec .venv-quality/bin/forge-ci "$@"\n',
+        "ci/forge": shell + (
+            'unset PYTHONHOME PYTHONPATH\nexport PATH="$PWD/.venv-quality/bin:$PATH"\n'
+            'exec .venv-quality/bin/forge-ci "$@"\n'
+        ),
         "ci/dev_check.sh": shell + 'exec ci/forge validate "$@"\n',
         "ci/setup_quality_env.sh": shell + (
             'bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n'

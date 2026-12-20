@@ -176,6 +176,9 @@ class Publication:
         self.tree = git(root, "write-tree").strip()
         if identity(root) != original:
             raise ValueError("Branch moved before commit")
+        # Keep the validated tree reachable even if a hook rewrites the index and files.
+        rescue = f"refs/forge/validated/{self.tree.decode('ascii')}"
+        git(root, "update-ref", rescue, self.tree.decode("ascii"))
         git(root, "commit", "-m", message)
         revision = git(root, "rev-parse", "HEAD").strip()
         if status(root) or git(root, "rev-parse", "HEAD^").strip() != original[1]:
@@ -184,7 +187,9 @@ class Publication:
             raise ValueError("Commit differs from validated corrections")
         if git(root, "rev-list", "--parents", "-1", "HEAD").split() != [revision, original[1]]:
             raise ValueError("Unexpected commit ancestry")
-        return self.push(revision)
+        result = self.push(revision)
+        git(root, "update-ref", "-d", rescue, self.tree.decode("ascii"))
+        return result
 
     def push(self, revision: bytes) -> int:
         """Publish using normal fast-forward-only Git push semantics."""

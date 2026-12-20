@@ -94,6 +94,8 @@ jobs:
               sha256sum --strict -c SHA256SUMS
             )
           done
+          mkdir -p dist
+          cp "$work/private/SHA256SUMS" dist/SHA256SUMS
           printf 'Verified published %s at %s (distribution tag at %s).\n' \
             "$tag" "$revision" "$public_revision" >> "$GITHUB_STEP_SUMMARY"
       - name: Check release SSH transport

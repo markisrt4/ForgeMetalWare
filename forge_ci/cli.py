@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import shlex
@@ -35,6 +34,7 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
+from forge_ci.cli_arguments import quality_parser
 from forge_ci.github_tools import main as github_main
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
@@ -139,87 +139,7 @@ def _main(
         ["ci-logs"],
     ):
         return github_main(arguments)
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
-    parser.add_argument("--check-ssh", action="store_true")
-    parser.add_argument("--remote", default="origin")
-    parser.add_argument("--changed-tests", action="store_true")
-    parser.add_argument(
-        "--with-build",
-        action="store_true",
-        help="Include the configured Python package build in Quick validation",
-    )
-    parser.add_argument("--skip-tests", action="store_true")
-    parser.add_argument("--clean", action="store_true")
-    parser.add_argument("--force", action="store_true")
-    parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
-    workers = parser.add_mutually_exclusive_group()
-    workers.add_argument("--workers")
-    workers.add_argument("--serial", dest="workers", action="store_const", const="1")
-    parser.add_argument("--explain-plan", action="store_true")
-    parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument(
-        "--fail-fast", action="store_true", help="Stop after the first failed stage"
-    )
-    parser.add_argument("--extra", action="append", default=[])
-    parser.add_argument("--advanced", action="store_true")
-    parser.add_argument("--quiet", action="store_true", help="Suppress validation stdout")
-    parser.add_argument("--display", choices=("standard", "advanced"))
-    parser.add_argument("--plain", action="store_true")
-    parser.add_argument("--verbose", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--rule", action="append", default=[])
-    parser.add_argument("--static-only", action="store_true")
-    parser.add_argument(
-        "--live-tests",
-        action="store_true",
-        help="Show the current pytest test in place",
-    )
-    parser.add_argument(
-        "--no-cache-results",
-        action="store_true",
-        help="Run Python stages without cached results",
-    )
-    parser.add_argument("--check", action="store_true", help="Read-only quality validation")
-    parser.add_argument(
-        "--sync",
-        action="store_true",
-        help="Fast-forward a clean branch before validation",
-    )
-    parser.add_argument("--suite", choices=("unit", "integration", "all"))
-    parser.add_argument("--push", action="store_true", help="Validate and publish corrections")
-    parser.add_argument(
-        "--include-existing",
-        action="store_true",
-        help="Include existing unstaged tracked changes in validated publication",
-    )
-    parser.add_argument(
-        "action",
-        choices=(
-            "check",
-            "format",
-            "fix",
-            "types",
-            "types-report",
-            "types-fix",
-            "test",
-            "build",
-            "validate",
-            "static",
-            "quality",
-            "docs",
-            "docs-build",
-            "setup",
-            "init",
-            "size",
-            "architecture",
-            "cpp-naming",
-            "setup-tools",
-            "sync-tools",
-            "create-env",
-            "doctor",
-        ),
-    )
+    parser = quality_parser()
     arguments = sys.argv[1:]
     separator = arguments.index("--") if "--" in arguments else len(arguments)
     args = parser.parse_args(arguments[:separator])
@@ -388,6 +308,8 @@ def _main(
             transaction.capture()
             profile_name = "release" if args.profile == "release" else "full"
             sys.argv = ["forge-ci", "--repo", str(root), "validate", "--profile", profile_name]
+            if args.workers:
+                sys.argv.extend(["--workers", args.workers])
             if args.plain:
                 sys.argv.append("--plain")
             result = main()
@@ -840,6 +762,7 @@ def _main(
             "distribution",
             "max_workers",
             "worker_mib",
+            "local_timeout",
             "faulthandler_timeout",
             "timeout",
             "verbose",
@@ -865,7 +788,7 @@ def _main(
                 or retention != DEFAULT_LOG_RETENTION
             ):
                 parser.error("Policy requires standard testing and diagnostics")
-        for key in ("faulthandler_timeout", "timeout"):
+        for key in ("faulthandler_timeout", "timeout", "local_timeout"):
             value = testing.get(key, 0)
             if type(value) is not int or value < 0:
                 parser.error(f"{key} must be a nonnegative integer")
@@ -1343,7 +1266,7 @@ def _main(
             parser.error("Stage cache unavailable for this configuration")
         for candidate in plan:
             if candidate[:3] == [sys.executable, "-m", "pytest"]:
-                preview_key = cache.key(candidate, testing.get("timeout", 0))
+                preview_key = cache.key(candidate, testing.get("local_timeout", 0))
                 if preview_key is None:
                     parser.error("Cannot fingerprint working tree")
                 preview_state = (
@@ -1365,7 +1288,10 @@ def _main(
     labeled: list[tuple[str, int, int]] = []
     diagnostic_ranges: list[tuple[int, int]] = []
     clipboard = diagnostics.get("clipboard_on_failure", True)
+    from forge_ci.pytest_events import EVENTS_PATH, failure_details
+
     with ExitStack() as stack:
+        events = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "events.jsonl"
         log: IO[bytes]
         log_path: str | None = None
         if diagnostics.get("persist_logs", True):
@@ -1436,9 +1362,10 @@ def _main(
                 [ruff_executable(), *command[1:]] if command[0] == "ruff" else command
             )
             renderer.stage(StageEvent(name, "RUN"))
-            deadline = (
-                testing.get("timeout", 0) if command[:3] == [sys.executable, "-m", "pytest"] else 0
-            )
+            deadline = 0
+            if command[:3] == [sys.executable, "-m", "pytest"]:
+                mandatory = hosted or complete or publication is not None
+                deadline = testing.get("timeout" if mandatory else "local_timeout", 0)
             cache_stage = (
                 command[2] if len(command) >= 3 and command[:2] == [sys.executable, "-m"] else ""
             )
@@ -1483,6 +1410,11 @@ def _main(
                 and os.environ.get("TERM") != "dumb"
                 and cache_stage == "pytest"
             )
+            if cache_stage == "pytest":
+                executable_command = executable_command.copy()
+                events.unlink(missing_ok=True)
+                environment[EVENTS_PATH] = str(events)
+                executable_command[3:3] = ["-p", "forge_ci.pytest_events"]
             if live_tests:
                 executable_command = [
                     *executable_command[:3],
@@ -1588,6 +1520,11 @@ def _main(
                         outcome = "WARN"
                     if expired.is_set():
                         outcome = "FAIL"
+                    if outcome == "FAIL" and cache_stage == "pytest":
+                        timeout_seconds = deadline if expired.is_set() else None
+                        for detail in failure_details(events, timed_out_after=timeout_seconds):
+                            renderer.output((detail + "\n").encode())
+                            log.write((detail + "\n").encode())
                     if outcome == "PASS" and cache is not None and cache_key is not None:
                         before_parts = cache.parts
                         if cache.key(cache_command, deadline) != cache_key:

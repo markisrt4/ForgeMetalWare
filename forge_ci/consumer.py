@@ -25,9 +25,16 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     version = pin.get("version", args.version)
     repository = pin.get("repository", args.distribution)
     manifest = pin.get("manifest", args.manifest_sha256)
+    if not all(isinstance(item, str) for item in (version or "", repository or "", manifest or "")):
+        raise ValueError("Invalid consumer lock types")
     pinned = bool(version and repository and manifest)
     if pinned and (not valid_repository(repository) or not re.fullmatch("[0-9a-f]{64}", manifest)):
         raise ValueError("Invalid distribution or manifest pin")
+    if lock.exists() and set(pin) != {"version", "repository", "manifest"}:
+        raise ValueError("Incomplete or unsupported consumer lock")
+    if config.exists():
+        hooks(settings.get("consumer", {}), "validate")
+        hooks(settings.get("consumer", {}), "setup")
     language = settings.get("language", "python")
     files = consumer_files(
         "src", "interfaces", repository or "markisrt4/ForgeMetalWare", version or "0.0.0",
@@ -96,7 +103,7 @@ def main(root: Path, arguments: list[str]) -> int:
         registry = tomllib.loads((root / "repositories.toml").read_text())
         roots = [root.parent / name for name in registry["repositories"]
                  if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)]
-    report = {}
+    report: dict[str, dict[str, str]] = {}
     for checkout in roots:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
