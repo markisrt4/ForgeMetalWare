@@ -1,0 +1,21 @@
+name: Forge platform
+run-name: Forge platform / ${{ inputs.request_id || github.sha }}
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      platform_revision:
+        type: string
+        required: false
+      request_id:
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quality:
+    uses: OWNER/PLATFORM/.github/workflows/platform-validation.yml@REVIEWED_COMMIT
+    with:
+      distribution: OWNER/PLATFORM
+      revision: ${{ inputs.platform_revision || '' }}

@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.1"
+version = "0.12.2"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
-dependencies = ["packaging>=24", "rich>=13"]
+dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
 
 [project.optional-dependencies]
 terminal = ["rich>=13"]
@@ -15,6 +15,7 @@ parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
 
 [project.scripts]
+forge = "forge_ci.platform:main"
 forge-optimize = "forge_ci.optimize:main"
 forge-ci = "forge_ci.cli:main"
 forge-release = "forge_ci.release:main"
@@ -26,6 +27,7 @@ forge-clipboard = "forge_ci.clipboard:main"
 packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design", "forge_design.tokens"]
 
 [tool.setuptools.package-data]
+forge_core = ["profiles/*.toml"]
 forge_design = ["tokens/*.json"]
 forge_ci = ["preflight.cmake"]
 forge_ci_engine = ["install_quality_doxygen.sh"]

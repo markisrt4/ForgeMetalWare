@@ -126,7 +126,7 @@ def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
             or "//" in branch
             or branch.endswith(("/", "."))
             or any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/"))
-            or pins not in ("installer", "application")
+            or pins not in ("installer", "application", "contract")
         ):
             raise ValueError("Invalid release enrollment")
         targets.append((repository, branch, pins))

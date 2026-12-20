@@ -1,9 +1,10 @@
 # ForgeMetalWare
 
 Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
-The wheel remains forge-ci. See [migration and acceptance](docs/releases/0.12.1.md).
+The distribution remains `forge-ci`. See the [shared installation and release guide](docs/releases/0.12.2.md)
+for standalone setup, channel selection, migration and the release dashboard.
 
-Centralized quality automation for M.R. TechForge repositories
+M.R. TechForge is one optional ecosystem profile.
 See [Operate a centralized Forge CI repository](docs/centralized-ci.md) for local and hosted onboarding and optional VPS deployment.
 
 See [Verify Python dependency revisions](docs/dependency-revisions.md) for declaration, installer, and runtime integration.

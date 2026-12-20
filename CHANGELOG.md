@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.2 (unreleased)
+
+- Add the user-local `forge` manager, verified side-by-side installations and compatibility contracts.
+- Introduce explicit ecosystem profiles, shared workflow templates and contract-based release enrollment.
+- Extend Forge Release with a terminal dashboard, GitHub discovery, restartable monitoring and exact-revision approvals.
+- Keep the existing wheel name, commands, release preflight and legacy consumer pins.
+- See the [installation, migration and qualification guide](docs/releases/0.12.2.md).
+
 ## 0.12.1 (unreleased)
 
 - Prepare the ForgeMetalWare transition while retaining the forge-ci wheel.

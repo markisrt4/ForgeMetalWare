@@ -3,6 +3,7 @@
 import argparse
 import difflib
 import json
+import os
 import re
 import subprocess
 import tomllib
@@ -46,7 +47,7 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     files = consumer_files(
         "src",
         "interfaces",
-        repository or "markisrt4/ForgeMetalWare",
+        repository or "standalone/platform",
         version or "0.0.0",
         language=language,
         native_root="src",
@@ -103,6 +104,7 @@ def main(root: Path, arguments: list[str]) -> int:
     """Audit a checkout or registered local siblings and report drift."""
     parser = argparse.ArgumentParser(prog="forge-ci consumer")
     parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
+    parser.add_argument("--shared", action="store_true", help="Preview or sync the shared platform contract")
     parser.add_argument("--ecosystem", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -125,7 +127,22 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            report[checkout.name] = review(checkout, args)
+            if args.shared or (checkout / "forge.toml").exists():
+                from forge_core.ecosystem import contract, profile
+                from forge_core.platform import diagnostics, resolve, snapshot
+
+                changes = migrate(checkout, apply=args.action == "sync" and not args.dry_run,
+                                  diff=args.action == "diff")
+                if args.action != "sync":
+                    for item in diagnostics(checkout)["legacy"]:
+                        changes[item] = "legacy installation, review before removal"
+                try:
+                    resolve(snapshot(), contract(checkout, profile()))
+                except ValueError as exc:
+                    changes["platform"] = str(exc)
+                report[checkout.name] = changes
+            else:
+                report[checkout.name] = review(checkout, args)
         except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
             report[checkout.name] = {"error": str(exc)}
     if args.json:
@@ -148,7 +165,9 @@ def setup(root: Path) -> int:
     ):
         raise ValueError("Invalid consumer extras")
     if config["language"] in ("python", "mixed") and config.get("profile") != "application":
-        command = [str(root / ".venv-quality/bin/forge-ci"), "setup"]
+        python = os.environ.get("FORGE_PROJECT_PYTHON")
+        command = ([python, "-I", "-m", "forge_ci", "setup"] if python
+                   else [str(root / ".venv-quality/bin/forge-ci"), "setup"])
         for extra in extras:
             command.extend(["--extra", extra])
         subprocess.run(command, cwd=root, check=True)
@@ -168,3 +187,68 @@ def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
     ):
         raise ValueError(f"Invalid consumer {phase} hooks")
     return commands
+
+
+def shared_files(root: Path) -> dict[str, str]:
+    """Reuse legacy project configuration with platform-neutral launchers."""
+    config = root / "forge-ci.toml"
+    if config.is_file():
+        language = tomllib.loads(config.read_text()).get("language", "python")
+    else:
+        native = (root / "CMakeLists.txt").is_file()
+        python = (root / "pyproject.toml").is_file()
+        language = "mixed" if python and native else "cpp" if native else "python"
+        if native and not python and re.search(
+            r"(?i)\bLANGUAGES\s+C\s*\)", (root / "CMakeLists.txt").read_text()
+        ):
+            language = "c"
+    source = "src" if (root / "src").is_dir() else "."
+    template = consumer_files("src", "interfaces", "standalone/platform", "0.12.2",
+                              language=language, native_root=source, quality_extras=[])
+    shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")/.."\n'
+    files = {
+        "forge.toml": '[platform]\nminimum = "0.12.2"\nchannel = "stable"\n',
+        "forge-ci.toml": template["forge-ci.toml"].replace('module_root = "src"', f'module_root = "{source}"'),
+        "ci/forge": shell + 'exec forge-ci "$@"\n',
+        "ci/dev_check.sh": shell + 'exec forge-ci validate "$@"\n',
+        "ci/setup_quality_env.sh": shell + 'exec forge init --provision "$@"\n',
+        "ci/open_pr.sh": shell + 'exec forge-ci open-pr "$@"\n',
+    }
+    if "Doxyfile" in template:
+        files["Doxyfile"] = template["Doxyfile"]
+    return files
+
+
+def migrate(root: Path, *, apply: bool = False, diff: bool = False) -> dict[str, str]:
+    """Only add missing files. Divergent wrappers require deliberate migration."""
+    for name in ("ci", "forge-ci.toml", "forge.toml", "CMakeLists.txt"):
+        if (root / name).is_symlink():
+            raise ValueError(f"Unsafe migration path {name}")
+    result = {}
+    for name, text in shared_files(root).items():
+        path = root / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f"Unsafe migration path {name}")
+        if path.exists():
+            if not name.startswith("ci/"):
+                continue
+            if path.read_bytes() == text.encode():
+                if not os.access(path, os.X_OK):
+                    result[name] = "missing executable bit"
+                continue
+        if diff:
+            result[name] = "".join(difflib.unified_diff(
+                path.read_text().splitlines(True) if path.exists() else [],
+                text.splitlines(True), name, name + ".proposed"))
+        elif path.exists():
+            result[name] = "divergent, preserved"
+        elif apply:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x") as stream:
+                stream.write(text)
+            if name.startswith("ci/"):
+                path.chmod(0o755)
+            result[name] = "created"
+        else:
+            result[name] = "missing"
+    return result

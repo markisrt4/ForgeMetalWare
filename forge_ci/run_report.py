@@ -15,25 +15,9 @@ from urllib.parse import quote
 
 from forge_ci.clipboard import copy
 from forge_ci.registry import valid_repository
+from forge_core.redaction import sanitize
 
-ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-SECRET = re.compile(
-    r"(?i)(github_pat_[\w]+|gh[pousr]_[\w]+|"
-    r"(?:authorization|password|token|secret|api[_-]?key)\s*[:=]\s*[^\s]+)"
-)
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\S+\s+")
-
-
-def sanitize(value: str) -> str:
-    """Remove terminal controls and common credential patterns."""
-    value = ANSI.sub("", value)
-    for key, secret in os.environ.items():
-        if len(secret) >= 8 and re.search(r"(?i)token|password|secret|api_key", key):
-            value = value.replace(secret, "[REDACTED]")
-    value = re.sub(r"(?i)bearer\s+[^\s]+", "[REDACTED]", value)
-    value = re.sub(r"https?://[^/\s@]+@", "https://[REDACTED]@", value)
-    value = SECRET.sub("[REDACTED]", value)
-    return "".join(c for c in value if c in "\n\t" or c.isprintable())
 
 
 def gh(*args: str) -> str:

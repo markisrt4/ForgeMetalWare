@@ -1,0 +1,20 @@
+name = "Independent engineering"
+provider = "github"
+owner = "example"
+distribution = "example/platform"
+discovery = "organization"
+[platform]
+minimum = "0.12.2"
+maximum = "0.12.99"
+[policy]
+branch = "main"
+qualification = ["quality.yml"]
+approval = "exact"
+[channels]
+stable = "channels/stable"
+candidate = "channels/candidate"
+[repositories.library]
+branch = "main"
+[repositories.application]
+branch = "trunk"
+dependencies = ["library"]

@@ -1,0 +1,32 @@
+name: Platform package qualification
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require the exact caller revision
+        env:
+          EXPECTED: ${{ inputs.revision }}
+        run: test "$EXPECTED" = "$GITHUB_SHA" && test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install build ruff==0.17.6 mypy==2.4.1 pytest==9.2.0
+      - name: Validate and package
+        run: bash development/package_candidate.sh "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: forge-ci-wheel-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+

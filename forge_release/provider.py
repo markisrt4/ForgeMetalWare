@@ -1,0 +1,212 @@
+"""Hosted repository capabilities backed by bounded GitHub CLI requests."""
+
+import base64
+import hashlib
+import importlib
+import json
+import re
+import subprocess
+import time
+from typing import Any, Protocol
+from urllib.parse import quote, urlencode
+
+from forge_core.redaction import sanitize
+from forge_core.ecosystem import Record
+from forge_release.registry import valid_repository
+
+
+class Provider(Protocol):
+    """Hosted reads and explicit mutations used by the release console."""
+
+    def repositories(self, owner: str) -> list[Record]: ...
+    def identity(self) -> Record: ...
+    def revision(self, branch: str) -> str: ...
+    def workflows(self) -> list[Record]: ...
+    def definition(self, path: str, revision: str) -> Record: ...
+    def runs(self, branch: str, revision: str, workflow: str) -> list[Record]: ...
+    def run(self, number: int) -> Record: ...
+    def jobs(self, number: int) -> list[Record]: ...
+    def logs(self, number: int) -> str: ...
+    def artifacts(self, number: int) -> list[Record]: ...
+    def download(self, artifact: Record) -> bytes: ...
+    def releases(self) -> list[Record]: ...
+    def dispatch(self, workflow: str, branch: str, inputs: Record) -> int: ...
+    def control(self, number: int, action: str) -> None: ...
+    def integrate(self, branch: str, revision: str) -> None: ...
+    def publish(self, workflow: str, payload: Record) -> Record: ...
+
+
+def request(endpoint: str, data: Record | None = None, *, method: str = "POST") -> Any:
+    """Retry transient reads only. Never print raw response bodies."""
+    command = ["gh", "api", "--hostname", "github.com", endpoint]
+    if data is not None:
+        command.extend(["--method", method, "--input", "-"])
+    for attempt in range(3):
+        try:
+            result = subprocess.run(command, input=json.dumps(data).encode() if data is not None else None,
+                                    capture_output=True, timeout=30, check=False)
+        except FileNotFoundError as exc:
+            raise OSError("Install GitHub CLI and authenticate for hosted operations") from exc
+        except subprocess.TimeoutExpired:
+            message = "GitHub request timed out"
+        else:
+            if result.returncode == 0:
+                return json.loads(result.stdout or b"{}")
+            detail = result.stderr.decode(errors="replace").lower()
+            if "rate limit" in detail or "429" in detail:
+                raise OSError("GitHub rate limit reached. Resume after reset")
+            if any(s in detail for s in ("401", "403", "auth login", "bad credentials")):
+                raise OSError("GitHub authentication or token permissions required")
+            if "404" in detail:
+                raise OSError("GitHub resource missing or inaccessible")
+            message = "GitHub connectivity or API failure"
+        if data is not None or attempt == 2:
+            raise OSError(message)
+        time.sleep(2**attempt)
+    raise OSError("GitHub request exhausted")
+
+
+def pages(endpoint: str, key: str = "") -> list[Record]:
+    """Bound traversal and fail explicitly on truncated inventories."""
+    result = []
+    separator = "&" if "?" in endpoint else "?"
+    for index in range(1, 101):
+        response = request(f"{endpoint}{separator}per_page=100&page={index}")
+        batch = response[key] if key else response
+        if not isinstance(batch, list):
+            raise ValueError("Invalid provider response")
+        result.extend(batch)
+        if len(batch) < 100:
+            return result
+    raise ValueError("Partial inventory. Narrow the hosted query")
+
+
+def dispatch_inputs(schema: Record, supplied: Record) -> Record:
+    """Reject unknown fields, unchecked booleans and invalid choices."""
+    if supplied.keys() - schema.keys():
+        raise ValueError("Unknown workflow input")
+    values = {}
+    for key, rule in schema.items():
+        value = supplied.get(key, rule.get("default"))
+        if value is None:
+            if str(rule.get("required")).lower() == "true":
+                raise ValueError(f"Missing input {key}")
+            continue
+        kind = rule.get("type", "string")
+        if kind == "boolean":
+            if str(value).lower() not in {"true", "false"}:
+                raise ValueError(f"Invalid boolean {key}")
+            value = str(value).lower() == "true"
+        elif kind == "number":
+            value = json.loads(str(value))
+            if type(value) not in (int, float):
+                raise ValueError(f"Invalid numeric input {key}")
+        elif not isinstance(value, str) or (kind == "choice" and value not in rule["options"]):
+            raise ValueError(f"Invalid input {key}")
+        if key in {"publish", "promote", "release", "push"} and value not in (False, "false", ""):
+            raise ValueError("Use the gated release operation")
+        values[key] = value
+    return values
+
+
+class GitHub:
+    """Bind all operations to a validated repository."""
+
+    def __init__(self, repository: str) -> None:
+        if not valid_repository(repository) or repository.split("/")[1] in {".", ".."}:
+            raise ValueError("Expected owner/repository")
+        self.repository = repository
+        self.base = f"repos/{repository}"
+
+    def repositories(self, owner: str) -> list[Record]:
+        return pages(f"orgs/{quote(owner, safe='')}/repos")
+
+    def identity(self) -> Record:
+        record = dict(request(self.base))
+        if record["full_name"] != self.repository:
+            raise ValueError("Hosted repository identity changed")
+        return record
+
+    def revision(self, branch: str) -> str:
+        return str(request(f"{self.base}/commits/{quote(branch, safe='')}")["sha"])
+
+    def workflows(self) -> list[Record]:
+        return pages(self.base + "/actions/workflows", "workflows")
+
+    def definition(self, path: str, revision: str) -> Record:
+        if not re.fullmatch(r"\.github/workflows/[\w.-]+\.ya?ml", path):
+            raise ValueError("Invalid workflow path")
+        data = request(f"{self.base}/contents/{path}?{urlencode({'ref': revision})}")
+        yaml = importlib.import_module("yaml")
+        try:
+            document = yaml.load(base64.b64decode(data["content"]), Loader=yaml.BaseLoader)
+        except yaml.YAMLError as exc:
+            raise ValueError("Cannot parse workflow definition") from exc
+        if not isinstance(document, dict):
+            raise ValueError("Expected a workflow definition")
+        triggers = document.get("on", {})
+        if isinstance(triggers, str):
+            triggers = [triggers]
+        trigger = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else {}
+        return {"dispatchable": "workflow_dispatch" in triggers,
+                "inputs": (trigger or {}).get("inputs") or {}, "triggers": list(triggers),
+                "definition_sha": data["sha"]}
+
+    def runs(self, branch: str, revision: str, workflow: str) -> list[Record]:
+        scope = f"/workflows/{quote(workflow, safe='')}" if workflow else ""
+        query = urlencode({k: v for k, v in {"branch": branch, "head_sha": revision}.items() if v})
+        url = f"{self.base}/actions{scope}/runs"
+        return pages(url + ("?" + query if query else ""), "workflow_runs")
+
+    def run(self, number: int) -> Record:
+        return dict(request(f"{self.base}/actions/runs/{number}"))
+
+    def jobs(self, number: int) -> list[Record]:
+        return pages(f"{self.base}/actions/runs/{number}/jobs", "jobs")
+
+    def logs(self, number: int) -> str:
+        result = subprocess.run(["gh", "run", "view", str(number), "-R", self.repository, "--log"],
+                                capture_output=True, timeout=90, check=False)
+        if result.returncode:
+            raise OSError("Logs unavailable. Check run completion and actions read permission")
+        return sanitize(result.stdout[-100000:].decode(errors="replace"))
+
+    def artifacts(self, number: int) -> list[Record]:
+        return pages(f"{self.base}/actions/runs/{number}/artifacts", "artifacts")
+
+    def download(self, artifact: Record) -> bytes:
+        """Accept only a nonexpired artifact with a matching provider digest."""
+        if artifact["expired"] or not artifact.get("digest") or artifact["size_in_bytes"] > 100_000_000:
+            raise ValueError("Missing, expired or oversized evidence")
+        endpoint = f"{self.base}/actions/artifacts/{int(artifact['id'])}/zip"
+        result = subprocess.run(["gh", "api", "--hostname", "github.com", endpoint],
+                                capture_output=True, timeout=90, check=False)
+        if result.returncode:
+            raise OSError("Artifact download failed")
+        if "sha256:" + hashlib.sha256(result.stdout).hexdigest() != artifact["digest"]:
+            raise ValueError("Artifact integrity mismatch")
+        return result.stdout
+
+    def releases(self) -> list[Record]:
+        return pages(self.base + "/releases")
+
+    def dispatch(self, workflow: str, branch: str, inputs: Record) -> int:
+        response = request(f"{self.base}/actions/workflows/{quote(workflow, safe='')}/dispatches",
+                           {"ref": branch, "inputs": inputs, "return_run_details": True})
+        return int(response["workflow_run_id"])
+
+    def control(self, number: int, action: str) -> None:
+        suffix = {"cancel": "cancel", "rerun": "rerun-failed-jobs"}[action]
+        request(f"{self.base}/actions/runs/{number}/{suffix}", {})
+
+    def integrate(self, branch: str, revision: str) -> None:
+        result = request(f"{self.base}/git/refs/heads/{quote(branch, safe='')}",
+                         {"sha": revision, "force": False}, method="PATCH")
+        if result["object"]["sha"] != revision:
+            raise ValueError("Branch update not confirmed")
+
+    def publish(self, workflow: str, payload: Record) -> Record:
+        """Submit only the protected workflow payload produced by the release engine."""
+        if workflow != "package-release.yml" or payload["ref"] != "main":
+            raise ValueError("Unexpected publication workflow")
+        return dict(request(f"{self.base}/actions/workflows/{workflow}/dispatches", payload))
