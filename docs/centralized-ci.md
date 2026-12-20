@@ -272,7 +272,7 @@ jobs:
   fast:
     permissions:
       contents: read
-    uses: markisrt4/forge-ci/.github/workflows/fast-quality.yml@FORGE_CI_COMMIT
+    uses: markisrt4/ForgeMetalWare/.github/workflows/fast-quality.yml@FORGE_CI_COMMIT
 ```
 
 The reusable job checks out the consumer's revision and uses its

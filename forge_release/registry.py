@@ -83,7 +83,7 @@ def valid_repository(repository: str) -> bool:
 
 def order(names: list[str], edges: dict[str, list[str]]) -> list[str]:
     """Require a closed, acyclic release graph rooted at the engine."""
-    if set(edges) - set(names) or "forge-ci" in names:
+    if set(edges) - set(names) or {"forge-ci", "ForgeMetalWare"}.intersection(names):
         raise ValueError("Unknown release consumer")
     graph: TopologicalSorter[str] = TopologicalSorter()
     graph.add("forge-ci")

@@ -135,6 +135,7 @@ def main(arguments: list[str], *, root: Path) -> int:
     )
     onboard.add_argument("--distribution")
     onboard.add_argument("--version")
+    onboard.add_argument("--manifest-sha256")
     onboard.add_argument("--module-root")
     onboard.add_argument("--native-root")
     onboard.add_argument("--cmake-directory", default=".")
@@ -165,6 +166,7 @@ def main(arguments: list[str], *, root: Path) -> int:
                     args.docs,
                     args.distribution,
                     args.version,
+                    manifest=args.manifest_sha256 or "",
                     language=result["language"],
                     quality_extras=result["quality_extras"],
                     native_root=args.native_root,
@@ -179,7 +181,9 @@ def main(arguments: list[str], *, root: Path) -> int:
 
                     if not args.distribution or not args.version:
                         raise ValueError("--checkout requires distribution and version")
-                    verify_release(args.distribution, args.version)
+                    if not args.manifest_sha256:
+                        raise ValueError("--checkout requires an independent --manifest-sha256")
+                    verify_release(args.distribution, args.version, manifest=args.manifest_sha256)
                     result["release_verified"] = True
                 from forge_ci.github_tools import repository
                 from forge_ci.onboarding_enrollment import enroll
@@ -204,6 +208,7 @@ def main(arguments: list[str], *, root: Path) -> int:
                     result["branch"],
                     args.module_root,
                     args.docs,
+                    manifest=args.manifest_sha256 or "",
                     language=result["language"],
                     quality_extras=result["quality_extras"],
                     validation_only=args.branch is not None,

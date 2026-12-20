@@ -106,6 +106,13 @@ def _main(
         finally:
             sys.argv = original_args
     action_index = 2 if arguments[:1] == ["--repo"] else 0
+    if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
+        from forge_ci import consumer
+
+        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
+        if arguments[action_index] == "consumer-setup":
+            return consumer.setup(root)
+        return consumer.main(root, arguments[action_index + 1 :])
     if arguments[action_index : action_index + 1] == ["metrics"]:
         from forge_ci.metrics import main as metrics_main
 
@@ -445,6 +452,10 @@ def _main(
                 with config_path.open("rb") as stream:
                     config = tomllib.load(stream)
         config = dict(config)
+        from forge_ci.consumer import hooks
+
+        consumer_settings = config.pop("consumer", {})
+        checks = hooks(consumer_settings, "validate")
         display = config.pop("display", {})
         if (
             not isinstance(display, dict)
@@ -460,6 +471,7 @@ def _main(
             parser.error("--changed-tests requires a Python repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
+                config["consumer"] = consumer_settings
                 return publish_native_corrections(
                     root, config, include_existing=args.include_existing
                 )
@@ -487,6 +499,7 @@ def _main(
                 }
                 python_config = {key: value for key, value in config.items() if key != "native"}
                 python_config["language"] = "python"
+                python_config["consumer"] = consumer_settings
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
                     return main(_config=python_config)
@@ -626,6 +639,13 @@ def _main(
                                 lambda: documentation(root, roots, native_docs["config"]),
                             )
                         )
+                    for index, hook in enumerate(checks, 1):
+                        def run_hook(command: list[str] = hook) -> int:
+                            from forge_ci.native_diagnostics import run_logged
+
+                            return run_logged(subprocess.run, command, cwd=root, check=False).returncode
+
+                        native_stages.append((f"Consumer check {index}", run_hook))
                     return validate_native(
                         root,
                         native_stages,
@@ -1280,6 +1300,8 @@ def _main(
         plan.insert(0, [*revision_command, "check"])
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
+    if args.action in {"validate", "fix"} and not correction_only:
+        plan.extend(checks)
     publication = _publication
     if args.push:
         try:

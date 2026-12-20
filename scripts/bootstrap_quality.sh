@@ -17,7 +17,10 @@ if (( $# )); then
     shift
 fi
 test -f forge-ci.toml
-test -f pyproject.toml
+language=$(python -I -c 'import tomllib; print(tomllib.load(open("forge-ci.toml","rb")).get("language","python"))')
+if [[ "$language" != c && "$language" != cpp ]]; then
+    test -f pyproject.toml
+fi
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
 export PYTHONNOUSERSITE=1
 
@@ -49,12 +52,16 @@ trap cleanup EXIT
 [[ "$FORGE_CI_DIST_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
 base="https://github.com/$FORGE_CI_DIST_REPOSITORY/releases/download/v$version"
 for asset in "forge_ci-$version-py3-none-any.whl" SHA256SUMS; do
-    curl --fail --silent --show-error --location \
+    curl -q --proto "=https" --proto-redir "=https" --fail --silent --show-error --location \
         "$base/$asset" --output "$artifact_dir/$asset"
 done
 (
     cd "$artifact_dir"
-    grep -E "^[0-9a-f]{64}  forge_ci-${version//./[.]}-.*[.]whl$" SHA256SUMS | sha256sum -c -
+    if [[ -n "${FORGE_CI_MANIFEST_SHA256:-}" ]]; then
+        [[ "$FORGE_CI_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+        echo "$FORGE_CI_MANIFEST_SHA256  SHA256SUMS" | sha256sum -c -
+    fi
+    grep -E "^[0-9a-f]{64}  forge_ci-${version//./[.]}-py3-none-any[.]whl$" SHA256SUMS | sha256sum -c -
 )
 shopt -s nullglob
 wheels=("$artifact_dir"/forge_ci-"$version"-*.whl)
@@ -143,12 +150,14 @@ if ! .venv-quality/bin/python -c 'import os, sys; sys.exit(not (sys.platform == 
     .venv-quality/bin/python -m pip install --upgrade pip
 fi
 export PIP_DISABLE_PIP_VERSION_CHECK=1
-.venv-quality/bin/python -m pip install --no-deps --force-reinstall "${wheels[0]}"
+.venv-quality/bin/python -m pip install --force-reinstall "${wheels[0]}"
 .venv-quality/bin/python -I -c \
     'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
     "$version"
 export PATH="$PWD/.venv-quality/bin:$PATH"
-.venv-quality/bin/python -I -c 'from forge_ci.cli import main; raise SystemExit(main())' setup-tools
+if [[ "$language" != c && "$language" != cpp ]]; then
+    .venv-quality/bin/python -I -c 'from forge_ci.cli import main; raise SystemExit(main())' setup-tools
+fi
 
 if (( $# )); then
     "$@"

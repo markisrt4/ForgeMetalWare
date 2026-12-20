@@ -18,6 +18,12 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
     allowed = {
         "forge-ci.toml",
         "Doxyfile",
+        "ci/forge",
+        "ci/forge.lock",
+        "ci/dev_check.sh",
+        "ci/setup_quality_env.sh",
+        "ci/open_pr.sh",
+        "forge-ci-exceptions.toml",
         "scripts/install_forge_ci.sh",
         ".github/workflows/forge-quality.yml",
     }
@@ -44,7 +50,7 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
             with path.open("x", encoding="utf-8") as stream:
                 created.append(name)
                 stream.write(files[name])
-            if name.endswith(".sh"):
+            if name.endswith(".sh") or name == "ci/forge":
                 path.chmod(0o755)
                 subprocess.run(["bash", "-n", str(path)], check=True)
     except (OSError, subprocess.SubprocessError):

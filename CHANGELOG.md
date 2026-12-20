@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.12.0 (unreleased)
+## 0.12.1 (unreleased)
+
+- Prepare the ForgeMetalWare transition while retaining the forge-ci wheel.
+- Add validation before publication, incremental native builds and consumer locks.
+- See [migration and acceptance](docs/releases/0.12.1.md).
+
+## 0.12.0
 
 - Budget parallel-safe Python suites and native jobs using host limits.
 - Add local profiles, content snapshots, changed-test feedback and cache controls.

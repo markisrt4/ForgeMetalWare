@@ -25,6 +25,11 @@ concurrency:
   group: forge-self-maintenance-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  micro:
+    if: github.event_name == 'push' && github.event.deleted == false
+    uses: ./.github/workflows/fast-quality.yml
+    with:
+      python-version: '3.13'
   verify:
     # A manual release review is read-only, including for the configured CI actor.
     if: >-

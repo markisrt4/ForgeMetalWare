@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.0"
+version = "0.12.1"
 requires-python = ">=3.11"
-description = "Shared Forge development quality tools"
+description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13"]
 
 [project.optional-dependencies]
@@ -23,7 +23,7 @@ forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
 
 [tool.setuptools]
-packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design"]
+packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design", "forge_design.tokens"]
 
 [tool.setuptools.package-data]
 forge_design = ["tokens/*.json"]

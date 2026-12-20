@@ -14,7 +14,7 @@ default branch with the configured maintainer account.
 
 ```bash
 gh workflow run resume-release.yml \
-    --repo markisrt4/forge-ci \
+    --repo markisrt4/ForgeMetalWare \
     --ref main \
     -f version=0.10.4 \
     -f certification_run_id=48210911061 \

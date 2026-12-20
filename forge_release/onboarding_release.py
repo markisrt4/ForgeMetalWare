@@ -28,7 +28,7 @@ def verify_checksums(directory: Path, version: str) -> None:
             raise ValueError(f"Release checksum mismatch: {name}")
 
 
-def verify_release(distribution: str, version: str) -> None:
+def verify_release(distribution: str, version: str, *, manifest: str | None = None) -> None:
     """Download public release assets and verify integrity before provisioning."""
     if not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid release identity")
@@ -65,4 +65,8 @@ def verify_release(distribution: str, version: str) -> None:
                 check=True,
                 timeout=130,
             )
+        if manifest is not None:
+            digest = hashlib.sha256((directory / "SHA256SUMS").read_bytes()).hexdigest()
+            if digest != manifest:
+                raise ValueError("Release manifest differs from trusted digest")
         verify_checksums(directory, version)

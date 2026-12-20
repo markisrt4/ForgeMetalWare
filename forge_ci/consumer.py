@@ -1,0 +1,146 @@
+"""Review canonical consumer files without running checkout code."""
+
+import argparse
+import difflib
+import json
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+from forge_ci.onboarding_templates import consumer_files
+from forge_ci.registry import valid_repository
+
+
+def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
+    """Only create absent managed files, preserving all existing customizations."""
+    for name in ("ci", "scripts", ".github", ".github/workflows", "ci/forge.lock",
+                 "forge-ci.toml", "forge-ci-exceptions.toml"):
+        if (root / name).is_symlink():
+            raise ValueError(f"Unsafe path {name}")
+    config = root / "forge-ci.toml"
+    settings = tomllib.loads(config.read_text()) if config.exists() else {}
+    lock = root / "ci/forge.lock"
+    pin = tomllib.loads(lock.read_text()) if lock.exists() else {}
+    version = pin.get("version", args.version)
+    repository = pin.get("repository", args.distribution)
+    manifest = pin.get("manifest", args.manifest_sha256)
+    pinned = bool(version and repository and manifest)
+    if pinned and (not valid_repository(repository) or not re.fullmatch("[0-9a-f]{64}", manifest)):
+        raise ValueError("Invalid distribution or manifest pin")
+    language = settings.get("language", "python")
+    files = consumer_files(
+        "src", "interfaces", repository or "markisrt4/ForgeMetalWare", version or "0.0.0",
+        language=language, native_root="src", manifest=manifest or "",
+    )
+    files.pop("Doxyfile", None)
+    changes = {}
+    for name, expected in files.items():
+        path = root / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            changes[name] = "unsafe"
+            continue
+        if name == "ci/forge.lock" and not pinned:
+            changes[name] = "requires version, distribution and trusted manifest SHA256"
+            continue
+        if name in ("forge-ci.toml", "forge-ci-exceptions.toml", "ci/forge.lock") and path.exists():
+            tomllib.loads(path.read_text())
+            if name == "forge-ci.toml" and settings.get("schema_version") != 1:
+                changes[name] = "invalid schema"
+            continue
+        if name == "forge-ci.toml" and not path.exists():
+            changes[name] = "onboard first with explicit project settings"
+            continue
+        if path.exists() and path.read_bytes() == expected.encode():
+            if name.startswith(("ci/", "scripts/")) and not path.stat().st_mode & 0o111:
+                changes[name] = "missing executable bit"
+            continue
+        if args.action == "diff":
+            before = path.read_text() if path.exists() else ""
+            changes[name] = "".join(difflib.unified_diff(
+                before.splitlines(True), expected.splitlines(True), name, name + ".proposed"
+            ))
+        elif path.exists():
+            changes[name] = "divergent, preserved"
+        elif args.action == "sync" and not args.dry_run and pinned and config.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x") as stream:
+                stream.write(expected)
+            if name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock":
+                path.chmod(0o755)
+            changes[name] = "created"
+        else:
+            changes[name] = "missing"
+    if args.action == "verify" and pinned and lock.exists():
+        from forge_release.onboarding_release import verify_release
+
+        verify_release(repository, version, manifest=manifest)
+    return changes
+
+
+def main(root: Path, arguments: list[str]) -> int:
+    """Audit a checkout or registered local siblings and report drift."""
+    parser = argparse.ArgumentParser(prog="forge-ci consumer")
+    parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
+    parser.add_argument("--ecosystem", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--version")
+    parser.add_argument("--distribution")
+    parser.add_argument("--manifest-sha256")
+    args = parser.parse_args(arguments)
+    if args.ecosystem and args.action != "audit":
+        parser.error("--ecosystem only supports audit")
+    roots = [root]
+    if args.ecosystem:
+        registry = tomllib.loads((root / "repositories.toml").read_text())
+        roots = [root.parent / name for name in registry["repositories"]
+                 if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)]
+    report = {}
+    for checkout in roots:
+        try:
+            if checkout.is_symlink() or not checkout.is_dir():
+                raise ValueError("Local checkout unavailable")
+            report[checkout.name] = review(checkout, args)
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
+            report[checkout.name] = {"error": str(exc)}
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for repo, changes in report.items():
+            print(repo, "OK" if not changes else "")
+            for path, detail in changes.items():
+                print(f"  {path}  {detail}")
+    return int(any(value != "created" for row in report.values() for value in row.values()))
+
+
+def setup(root: Path) -> int:
+    """Provision configured extras and project-specific prerequisites."""
+    config = tomllib.loads((root / "forge-ci.toml").read_text())
+    consumer = config.get("consumer", {})
+    extras = consumer.get("extras", [])
+    if not isinstance(extras, list) or any(
+        not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
+    ):
+        raise ValueError("Invalid consumer extras")
+    if config["language"] in ("python", "mixed") and config.get("profile") != "application":
+        command = [str(root / ".venv-quality/bin/forge-ci"), "setup"]
+        for extra in extras:
+            command.extend(["--extra", extra])
+        subprocess.run(command, cwd=root, check=True)
+    for command in hooks(consumer, "setup"):
+        subprocess.run(command, cwd=root, check=True)
+    return 0
+
+
+def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
+    """Accept explicit argument vectors only, without shell interpolation."""
+    if not isinstance(settings, dict) or settings.keys() - {"extras", "setup", "validate"}:
+        raise ValueError("Invalid consumer settings")
+    commands = settings.get(phase, [])
+    if not isinstance(commands, list) or any(
+        not isinstance(argv, list) or not argv or any(not isinstance(arg, str) for arg in argv)
+        for argv in commands
+    ):
+        raise ValueError(f"Invalid consumer {phase} hooks")
+    return commands

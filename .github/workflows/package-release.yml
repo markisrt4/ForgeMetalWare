@@ -111,7 +111,7 @@ jobs:
           tag="v$version"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" "${wheels[0]}" bootstrap_quality.sh SHA256SUMS \
-              --target "$REVISION" --title "Forge CI $version" \
+              --target "$REVISION" --title "ForgeMetalWare $version" \
               --notes "Validated wheel built from $REVISION."
           fi
           actual=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
@@ -146,7 +146,7 @@ jobs:
           tag="v$version"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" "${wheels[0]}" bootstrap_quality.sh SHA256SUMS \
-              --title "Forge CI $version" --notes "Validated private source revision $REVISION."
+              --title "ForgeMetalWare $version" --notes "Validated private source revision $REVISION."
           fi
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT

@@ -74,8 +74,8 @@ def release(args: argparse.Namespace) -> int:
     """Separate local planning, read-only verification, dispatch and recovery."""
     root = Path.cwd()
     repo = args.repository
-    if not valid_repository(repo) or not repo.endswith("/forge-ci"):
-        raise ValueError("Expected owner/forge-ci")
+    if not valid_repository(repo) or not repo.endswith(("/ForgeMetalWare", "/forge-ci")):
+        raise ValueError("Expected owner/ForgeMetalWare or owner/forge-ci")
     targets = release_targets(root / "repositories.toml", repo.split("/")[0])
     if not targets:
         raise ValueError("Empty release enrollment")
@@ -97,7 +97,7 @@ def release(args: argparse.Namespace) -> int:
     plan: dict[str, object] = {
         "repository": repo,
         "tag": tag,
-        "order": names,
+        "order": [repo.split("/")[1], *names[1:]],
         "targets": targets,
     }
     if args.action == "plan":

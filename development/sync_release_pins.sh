@@ -22,12 +22,12 @@ while IFS=$'\t' read -r repo branch layout; do
     (
         cd "$work/$repo"
         original=$(git rev-parse HEAD)
-        python3 -I - "$layout" "$version" <<'PY'
+        python3 -I - "$layout" "$version" "$root/dist/SHA256SUMS" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-layout, version = sys.argv[1:]
+layout, version, manifest = sys.argv[1:]
 registry = {
     "engine": [
         (".github/actions/provision-quality/action.yml", r"(?<=version=)\d+\.\d+\.\d+"),
@@ -48,13 +48,29 @@ for name, pattern in entries:
     if path.resolve() != Path.cwd() / path or not path.is_file():
         raise SystemExit(f"Invalid pin path: {path}")
     source = path.read_text()
+    if name == "scripts/install_forge_ci.sh" and "ci/forge.lock" in source:
+        import hashlib
+        import tomllib
+
+        path = Path("ci/forge.lock")
+        if path.resolve() != Path.cwd() / path or not path.is_file():
+            raise SystemExit("Unsafe consumer lock")
+        source = path.read_text()
+        pin = tomllib.loads(source)
+        if not re.fullmatch("[0-9a-f]{64}", pin["manifest"]):
+            raise SystemExit("Invalid consumer digest")
+        digest = hashlib.sha256(Path(manifest).read_bytes()).hexdigest()
+        if pin["version"] == version and digest != pin["manifest"]:
+            raise SystemExit("Refusing changed assets at the same version")
+        pattern = r'(?m)(?<=^version = ")\d+\.\d+\.\d+(?="$)'
+        source = source.replace(pin["manifest"], digest)
     matches = re.findall(pattern, source)
     if len(matches) != 1:
         raise SystemExit(f"Unexpected pin count: {path}")
     if tuple(map(int, matches[0].split("."))) > tuple(map(int, version.split("."))):
         raise SystemExit(f"Refusing downgrade: {path}")
     updated = re.sub(pattern, version, source)
-    if updated != source:
+    if updated != path.read_text():
         path.write_text(updated)
 PY
         if git diff --quiet; then

@@ -35,7 +35,20 @@ def verify_pins(
             entry = read(f"{prefix}/contents/{path}?ref={sha}")
             if entry["type"] != "file" or entry["encoding"] != "base64":
                 raise ValueError("Unsupported pin file")
-            matches = re.findall(pattern, base64.b64decode(entry["content"]).decode())
+            source = base64.b64decode(entry["content"]).decode()
+            if path == INSTALLER[0] and "ci/forge.lock" in source:
+                import tomllib
+
+                lock = read(f"{prefix}/contents/ci/forge.lock?ref={sha}")
+                if lock["type"] != "file" or lock["encoding"] != "base64":
+                    raise ValueError("Unsupported consumer lock")
+                pin = tomllib.loads(base64.b64decode(lock["content"]).decode())
+                if not re.fullmatch("[a-f0-9]{64}", pin["manifest"]):
+                    raise ValueError("Invalid consumer manifest digest")
+                source = "version=" + pin["version"]
+                if not re.fullmatch(r"version=\d+\.\d+\.\d+", source):
+                    raise ValueError("Invalid consumer version")
+            matches = re.findall(pattern, source)
             if len(matches) != 1:
                 raise ValueError(f"Invalid release pin count in {name}")
             pins.add(matches[0])
