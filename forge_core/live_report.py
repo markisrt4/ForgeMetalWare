@@ -60,12 +60,14 @@ class LiveReport:
         plain: bool = False,
         stages: list[str] | None = None,
         title: str = "Validation",
+        show_pytest: bool = True,
     ) -> None:
         self.live: Any = None
         self.input_fd: int | None = None
         self.input_settings: Any = None
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.title = title
+        self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=6)
@@ -297,7 +299,7 @@ class LiveReport:
                     finished_style=progress_style,
                 ),
                 grid,
-                *pytest_progress,
+                *(pytest_progress if self.show_pytest else []),
                 panel(activity, title="Recent activity", height=activity_height),
                 stats,
                 rich_text(
@@ -315,7 +317,7 @@ class LiveReport:
             ),
             title="ForgeMetalWare",
             border_style="cyan",
-            height=activity_height + len(events[start : start + visible_count]) + 9,
+            height=activity_height + len(events[start : start + visible_count]) + (9 if self.show_pytest else 7),
         )
 
     def refresh(self) -> None:

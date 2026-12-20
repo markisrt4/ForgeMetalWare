@@ -15,6 +15,7 @@ parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
 
 [project.scripts]
+forge-optimize = "forge_ci.optimize:main"
 forge-ci = "forge_ci.cli:main"
 forge-release = "forge_ci.release:main"
 forge-audit = "forge_audit.cli:main"
