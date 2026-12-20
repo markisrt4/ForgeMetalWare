@@ -46,9 +46,7 @@ def propose_include(path: Path, full_header: str, forward_header: str) -> Includ
     return IncludeProposal(path, original, proposed)
 
 
-def propose_implementation_include(
-    path: Path, full_header: str
-) -> IncludeProposal | None:
+def propose_implementation_include(path: Path, full_header: str) -> IncludeProposal | None:
     """Insert a full include at the start of an explicitly selected source."""
     if path.suffix not in {".cpp", ".cc", ".cxx"}:
         raise ValueError("Expected a C++ implementation file")

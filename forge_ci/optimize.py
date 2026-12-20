@@ -70,7 +70,12 @@ def main() -> int:
         if args.apply_includes and not args.compile_db:
             parser.error("--apply-includes requires compiler validation")
         stages = ["Include discovery", "Compiler validation and application"]
-        report = LiveReport(plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize", show_pytest=False)
+        report = LiveReport(
+            plain=args.plain or not sys.stdout.isatty(),
+            stages=stages,
+            title="Forge Optimize",
+            show_pytest=False,
+        )
         stage = stages[0]
         started = time.monotonic()
         report.stage(StageEvent(stage, "RUN"))
@@ -78,7 +83,9 @@ def main() -> int:
             proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
             if proposals:
                 for source in sorted({p.resolve() for p in args.implementation}):
-                    if args.compile_db and source not in {p.resolve() for p in args.validate_source}:
+                    if args.compile_db and source not in {
+                        p.resolve() for p in args.validate_source
+                    }:
                         raise ValueError("Each implementation must be a validation source")
                     addition = propose_implementation_include(source, args.full_header)
                     if addition is not None:
@@ -95,7 +102,13 @@ def main() -> int:
                 validate_proposals(
                     proposals, args.compile_db, args.validate_source, compiler=args.compiler
                 )
-            report.stage(StageEvent(stage, "PASS" if args.compile_db and proposals else "SKIP", time.monotonic() - started))
+            report.stage(
+                StageEvent(
+                    stage,
+                    "PASS" if args.compile_db and proposals else "SKIP",
+                    time.monotonic() - started,
+                )
+            )
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
             print(f"forge-optimize: {error}", file=sys.stderr)
@@ -112,7 +125,10 @@ def main() -> int:
             parser.error("--benchmark requires --build-command")
         stages = [f"Build {index + 1}" for index in range(args.repeats)]
         report = LiveReport(
-            plain=args.plain or not sys.stdout.isatty(), stages=stages, title="Forge Optimize", show_pytest=False
+            plain=args.plain or not sys.stdout.isatty(),
+            stages=stages,
+            title="Forge Optimize",
+            show_pytest=False,
         )
         active = 0
 
@@ -121,8 +137,11 @@ def main() -> int:
             active = index
             if outcome == "RUN" and report.live is not None:
                 capacity = detect()
-                report.capture_activity(f"CPU load {capacity.load:.2f} | Available RAM {capacity.available_mib} MiB | Thermal {capacity.peak_millicelsius} mC\n".encode())
+                report.capture_activity(
+                    f"CPU load {capacity.load:.2f} | Available RAM {capacity.available_mib} MiB | Thermal {capacity.peak_millicelsius} mC\n".encode()
+                )
             report.stage(StageEvent(stages[index], outcome, elapsed))
+
         try:
             result = benchmark(
                 shlex.split(args.build_command),
@@ -138,8 +157,15 @@ def main() -> int:
             return 2
         finally:
             report.close()
-        print(json.dumps({"samples": result.samples, "median_seconds": result.median_seconds,
-                          "peak_child_rss_kib": result.peak_child_rss_kib}))
+        print(
+            json.dumps(
+                {
+                    "samples": result.samples,
+                    "median_seconds": result.median_seconds,
+                    "peak_child_rss_kib": result.peak_child_rss_kib,
+                }
+            )
+        )
         return 0
     if not args.module or not args.output_dir or not args.headers:
         parser.error("Header generation requires --module, --output-dir and headers")
@@ -151,7 +177,10 @@ def main() -> int:
     records: set[Declaration] = set()
     stage = "Forward declaration generation"
     report = LiveReport(
-        plain=args.plain or not sys.stdout.isatty(), stages=[stage], title="Forge Optimize", show_pytest=False
+        plain=args.plain or not sys.stdout.isatty(),
+        stages=[stage],
+        title="Forge Optimize",
+        show_pytest=False,
     )
     started = time.monotonic()
     report.stage(StageEvent(stage, "RUN"))

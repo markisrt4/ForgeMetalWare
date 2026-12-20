@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from forge_ci.optimize_includes import propose_include, propose_implementation_include
+from forge_ci.optimize_includes import propose_implementation_include, propose_include
 from forge_ci.optimize_validate import validate_proposals
 
 
@@ -23,11 +23,18 @@ def test_relocation(tmp_path: Path) -> None:
     consumer = tmp_path / "Consumer.cpp"
     consumer.write_text('#include "Viewer.h"\nint use(Geometry* g) { return read(g); }\n')
     database = tmp_path / "compile_commands.json"
-    database.write_text(json.dumps([
-        {"directory": str(tmp_path), "file": str(unit),
-         "arguments": [compiler, "-std=c++20", "-c", str(unit)]}
-        for unit in (source, consumer)
-    ]))
+    database.write_text(
+        json.dumps(
+            [
+                {
+                    "directory": str(tmp_path),
+                    "file": str(unit),
+                    "arguments": [compiler, "-std=c++20", "-c", str(unit)],
+                }
+                for unit in (source, consumer)
+            ]
+        )
+    )
     replacement = propose_include(header, "Geometry.h", "GeometryFwd.h")
     addition = propose_implementation_include(source, "Geometry.h")
     assert addition is not None
