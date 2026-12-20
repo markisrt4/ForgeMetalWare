@@ -1,7 +1,7 @@
 # ForgeMetalWare
 
 Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
-The wheel remains forge-ci. See [migration and acceptance](docs/releases/0.12.1.md).
+The wheel remains forge-ci. See [migration and acceptance](docs/releases/0.13.0.md).
 
 Centralized quality automation for M.R. TechForge repositories
 See [Operate a centralized Forge CI repository](docs/centralized-ci.md) for local and hosted onboarding and optional VPS deployment.

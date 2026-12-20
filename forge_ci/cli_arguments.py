@@ -3,11 +3,18 @@
 import argparse
 from pathlib import Path
 
+from forge_ci.capabilities import PROFILES, QUALITY_ACTIONS, SPECIAL
+
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
-    parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
-    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
+    parser = argparse.ArgumentParser(
+        description="ForgeMetalWare repository quality gates",
+        epilog="Additional commands include "
+        + ", ".join(SPECIAL)
+        + ". Use capabilities --json for availability and size or architecture --analysis for reports.",
+    )
+    parser.add_argument("--profile", choices=PROFILES, default="smart")
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--changed-tests", action="store_true")
@@ -58,33 +65,10 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-existing",
         action="store_true",
-        help="Include existing unstaged tracked changes in validated publication",
+        help="Include existing staged, unstaged and untracked changes in validated publication",
     )
     parser.add_argument(
         "action",
-        choices=(
-            "check",
-            "format",
-            "fix",
-            "types",
-            "types-report",
-            "types-fix",
-            "test",
-            "build",
-            "validate",
-            "static",
-            "quality",
-            "docs",
-            "docs-build",
-            "setup",
-            "init",
-            "size",
-            "architecture",
-            "cpp-naming",
-            "setup-tools",
-            "sync-tools",
-            "create-env",
-            "doctor",
-        ),
+        choices=QUALITY_ACTIONS,
     )
     return parser

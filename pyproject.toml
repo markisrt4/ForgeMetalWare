@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.1"
+version = "0.13.0"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13"]
 
 [project.optional-dependencies]
+analysis = ["tree-sitter>=0.25,<0.27", "tree-sitter-c>=0.23", "tree-sitter-cpp>=0.23"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]

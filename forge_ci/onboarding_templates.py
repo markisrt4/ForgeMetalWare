@@ -84,6 +84,10 @@ base="https://github.com/$FORGE_CI_DIST_REPOSITORY/releases/download/v$version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 for file in bootstrap_quality.sh SHA256SUMS; do
+    if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+        cp -- "$FORGE_CI_OFFLINE/$file" "$work/$file"
+        continue
+    fi
     curl -q -fsSL --proto '=https' --proto-redir '=https' "$base/$file" -o "$work/$file"
 done
 (

@@ -1,6 +1,7 @@
 """Check C++ interface naming and source layout without modifying files."""
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from forge_ci.native_adapter import sources
@@ -36,6 +37,77 @@ def class_body(source: str, start: int) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class Declaration:
+    """Source evidence for a C++ record."""
+
+    name: str
+    line: int
+    classification: str
+    reason: str
+
+
+def declarations(source: str) -> list[Declaration]:
+    """Classify direct members, excluding nested definitions and method bodies."""
+    clean = strip_literals(source)
+    scopes: list[str] = []
+    result = []
+    records = {m.end() - 1: m for m in CLASS.finditer(clean)}
+    namespaces = {
+        m.end() - 1: m.group(1) for m in re.finditer(r"\bnamespace\s+([\w:]+)\s*\{", clean)
+    }
+    for token in re.finditer(r"[{}]", clean):
+        if token.group() == "}":
+            if scopes:
+                scopes.pop()
+            continue
+        pos = token.start()
+        match = records.get(pos)
+        if not match or re.search(r"\benum\s*$", clean[: match.start()].rstrip()[-12:]):
+            scopes.append(namespaces.get(pos, ""))
+            continue
+        name = match.group(1)
+        scopes.append(name)
+        body = class_body(clean, match.end())
+        shared = "{" in body or "protected:" in body
+        while "{" in body:
+            reduced = re.sub(r"\{[^{}]*\}", ";", body)
+            if reduced == body:
+                break
+            body = reduced
+        inherited = bool(re.search(r"(?<!:):(?!:)", match.group()))
+        if re.search(r"\bvirtual\b[^;]*\)\s*[^;]*=\s*0\s*;", body) or (
+            inherited and PURE.search(body)
+        ):
+            kind, why = "abstract", "shared abstract base" if shared else "pure virtual member"
+        elif re.search(r"\b(override|final|virtual)\b", body) or (
+            inherited and "final" in match.group()
+        ):
+            kind, why = "concrete", "implemented virtual operation or final derived class"
+        elif inherited:
+            kind, why = "unknown", "inherited abstract members unresolved"
+        elif re.search(
+            r"\b(?!decltype\b|alignas\b|noexcept\b|constexpr\b)(?!"
+            + re.escape(name)
+            + r"\b)\w+\s*\(",
+            body,
+        ):
+            if re.search(r"\)\s*const\b|\boperator\b|\bconstexpr\b", body):
+                kind, why = "unknown", "possible value type with operations"
+            else:
+                kind, why = "concrete", "non-abstract record with operations"
+        elif body.strip():
+            kind, why = "value", "data or value declaration"
+        else:
+            kind, why = "unknown", "empty or incomplete declaration"
+        result.append(
+            Declaration(
+                "::".join(filter(None, scopes)), clean.count("\n", 0, match.start()) + 1, kind, why
+            )
+        )
+    return result
+
+
 def violations(path: Path, source: str) -> list[tuple[str, str]]:
     """Identify extension and conventional interface declaration violations."""
     clean = strip_literals(source)
@@ -50,14 +122,11 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
         findings.append(("CPP003" if expected == ".hpp" else "CPP004", f"Use {expected}"))
     interfaces = []
     concrete = []
-    for match in CLASS.finditer(clean):
-        name = match.group(1)
-        body = class_body(clean, match.end())
-        if not body:
-            continue
-        # Distinguish abstract bases with shared implementation from interfaces.
-        pure = bool(PURE.search(body)) and (name.endswith("If") or "{" not in body)
-        if pure:
+    for record in declarations(source):
+        name = record.name.split("::")[-1]
+        if record.classification == "abstract":
+            if not name.endswith("If") and record.reason == "shared abstract base":
+                continue
             interfaces.append(name)
             if not INTERFACE_NAME.fullmatch(name):
                 findings.append(
@@ -66,17 +135,17 @@ def violations(path: Path, source: str) -> list[tuple[str, str]]:
                         f"{name}: interface name must be PascalCase with If suffix",
                     )
                 )
-        elif name.endswith("If"):
+        elif name.endswith("If") and record.classification not in {"unknown"}:
             findings.append(("CPP005", f"{name}: concrete class must not end in If"))
-            concrete.append(name)
-        else:
-            concrete.append(name)
+        if record.classification == "concrete":
+            concrete.append(record)
     if interfaces and not INTERFACE_FILE.fullmatch(path.stem):
         findings.append(("CPP002", "Interface filename must be snake_case ending in _if"))
-    if interfaces and concrete:
-        findings.append(("CPP006", "Separate interface and concrete class definitions"))
-    elif path.stem.endswith("_if") and concrete:
-        findings.append(("CPP006", "Concrete class definition in interface file"))
+    if interfaces or path.stem.endswith("_if"):
+        for item in concrete:
+            findings.append(
+                ("CPP006", f"{path}:{item.line} {item.name} ({item.classification}): {item.reason}")
+            )
     return findings
 
 

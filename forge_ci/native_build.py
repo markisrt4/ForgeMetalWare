@@ -9,6 +9,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -146,14 +147,50 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             if candidate.is_file():
                 context.append(hashlib.sha256(candidate.read_bytes()).hexdigest())
                 break
+    for name in (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "conan.lock",
+        "vcpkg.json",
+        "vcpkg-configuration.json",
+        "dependencies.lock",
+    ):
+        if (source / name).is_file():
+            context.append([name, hashlib.sha256((source / name).read_bytes()).hexdigest()])
+    sdk = environment.get("SDKROOT")
+    if sdk and Path(sdk).is_dir():
+        context.append(Path(sdk).stat().st_mtime_ns)
+        for name in ("SDKSettings.json", "SDKSettings.plist"):
+            if (Path(sdk) / name).is_file():
+                context.append(hashlib.sha256((Path(sdk) / name).read_bytes()).hexdigest())
     signature = hashlib.sha256(json.dumps(context).encode()).hexdigest()
     stamp = target / ".forge-toolchain"
     if stamp.is_symlink():
         raise ValueError("Unsafe CMake toolchain stamp")
-    if clean or not stamp.is_file() or stamp.read_text() != signature:
+    reason = (
+        "explicit clean"
+        if clean
+        else "no stamp"
+        if not stamp.is_file()
+        else "inputs changed"
+        if stamp.read_text() != signature
+        else ""
+    )
+    workers = detect().workers(jobs, 1024)
+    print(
+        f"CMake workers={workers} cache={('miss ' + reason) if reason else 'hit'} ccache={bool(launcher and not clean)}",
+        file=sys.stderr,
+    )
+    started = time.monotonic()
+    if reason:
         configure.insert(1, "--fresh")
         clean = True
         stamp.unlink(missing_ok=True)
+    query = target / ".cmake/api/v1/query/codemodel-v2"
+    if query.resolve() != query:
+        raise ValueError("Unsafe CMake query path")
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.touch(exist_ok=True)
     try:
         result = run_logged(
             subprocess.run,
@@ -171,6 +208,8 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
                 f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
             )
         return result.returncode
+    print(f"CMake configure {time.monotonic() - started:.2f}s", file=sys.stderr)
+    started = time.monotonic()
     result = run_logged(
         subprocess.run,
         [
@@ -181,12 +220,13 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             configuration,
             *(["--clean-first"] if clean else []),
             "--parallel",
-            str(detect().workers(jobs, 1024)),
+            str(workers),
         ],
         cwd=root,
         env=environment,
         check=False,
     )
+    print(f"CMake build {time.monotonic() - started:.2f}s", file=sys.stderr)
     if not result.returncode and target.is_dir():
         stamp.write_text(signature)
     return result.returncode

@@ -106,6 +106,7 @@ def run(
     *,
     smart: bool = False,
     clean: bool = False,
+    changed: bool = False,
 ) -> int:
     """Run each variant sequentially and report its result."""
     failed = False
@@ -145,7 +146,11 @@ def run(
                 else analyze(root, roots, settings)
             )
         if not status and action in {"test", "validate"}:
-            status = test_native(root, settings)
+            status = (
+                test_native(root, settings, changed=True)
+                if changed and action == "test"
+                else test_native(root, settings)
+            )
         print(f"Native variant result: {'FAIL' if status else 'PASS'}", flush=True)
         failed = failed or bool(status)
     return int(failed)

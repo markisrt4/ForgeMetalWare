@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0 (unreleased)
+
+- Integrate the 0.12.1 recovery, consumer lock, publication and native build work.
+- Add capability discovery, mixed source metrics, native graphs and advisory responsibility reports.
+- Distinguish contract records and shared abstract bases in CPP006 diagnostics.
+- Capture CMake target metadata, expose cache decisions and scope local CTest runs.
+- Verify offline dependencies, upgrade consumer locks atomically and report security scanner results.
+- See [migration, limitations and local qualification](docs/releases/0.13.0.md).
+
 ## 0.12.1 (unreleased)
 
 - Prepare the ForgeMetalWare transition while retaining the forge-ci wheel.

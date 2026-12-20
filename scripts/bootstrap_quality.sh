@@ -52,6 +52,11 @@ trap cleanup EXIT
 [[ "$FORGE_CI_DIST_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
 base="https://github.com/$FORGE_CI_DIST_REPOSITORY/releases/download/v$version"
 for asset in "forge_ci-$version-py3-none-any.whl" SHA256SUMS; do
+    if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+        : "${FORGE_CI_MANIFEST_SHA256:?Offline installation requires a trusted manifest}"
+        cp -- "$FORGE_CI_OFFLINE/$asset" "$artifact_dir/$asset"
+        continue
+    fi
     curl -q --proto "=https" --proto-redir "=https" --fail --silent --show-error --location \
         "$base/$asset" --output "$artifact_dir/$asset"
 done
@@ -63,6 +68,29 @@ done
     fi
     grep -E "^[0-9a-f]{64}  forge_ci-${version//./[.]}-py3-none-any[.]whl$" SHA256SUMS | sha256sum -c -
 )
+if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+    export PIP_NO_INDEX=1 PIP_NO_CACHE_DIR=1 PIP_CONFIG_FILE=/dev/null
+    export PIP_FIND_LINKS="$artifact_dir/dependencies"
+    mkdir "$PIP_FIND_LINKS"
+    python -I - "$FORGE_CI_OFFLINE" "$PIP_FIND_LINKS" <<'VERIFY'
+import hashlib, os, pathlib, re, shutil, sys
+source, dest = map(pathlib.Path, sys.argv[1:])
+manifest = (source / "WHEELS.sha256").read_bytes()
+if hashlib.sha256(manifest).hexdigest() != os.environ.get("FORGE_CI_WHEELS_SHA256"):
+    raise SystemExit("Untrusted offline dependency manifest")
+for line in manifest.decode("ascii").splitlines():
+    match = re.fullmatch(r"([a-f0-9]{64})  ([a-zA-Z0-9_+.!-]+[.]whl)", line)
+    if not match:
+        raise SystemExit("Invalid dependency manifest")
+    digest, name = match.groups()
+    wheel = dest / name
+    with (source / name).open("rb") as original, wheel.open("xb") as copy:
+        shutil.copyfileobj(original, copy)
+    with wheel.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise SystemExit("Offline dependency checksum mismatch")
+VERIFY
+fi
 shopt -s nullglob
 wheels=("$artifact_dir"/forge_ci-"$version"-*.whl)
 test "${#wheels[@]}" -eq 1

@@ -35,7 +35,6 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
-from forge_ci.github_tools import main as github_main
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
 from forge_ci.policy import (
@@ -105,40 +104,25 @@ def _main(
                 )
         finally:
             sys.argv = original_args
+    from forge_ci import capabilities
+
     action_index = 2 if arguments[:1] == ["--repo"] else 0
-    if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
-        from forge_ci import consumer
-
+    action = arguments[action_index] if len(arguments) > action_index else ""
+    if action in capabilities.SPECIAL or action in capabilities.REPORTS:
         root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        if arguments[action_index] == "consumer-setup":
-            return consumer.setup(root)
-        return consumer.main(root, arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] == ["metrics"]:
-        from forge_ci.metrics import main as metrics_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return metrics_main(root, arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] in (["repositories"], ["onboard"]):
-        from forge_ci.onboarding import main as onboarding_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return onboarding_main(arguments[action_index:], root=root)
-    if arguments[action_index : action_index + 1] == ["dependencies"]:
-        from forge_ci.revisions import main as revisions_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return revisions_main(arguments[action_index + 1 :], root=root)
-    if arguments[action_index : action_index + 1] == ["report"]:
-        from forge_ci.run_report import main as report_main
-
-        return report_main(arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] in (
-        ["open-pr"],
-        ["pr"],
-        ["watch-ci"],
-        ["ci-logs"],
-    ):
-        return github_main(arguments)
+        options = arguments[action_index + 1 :]
+        if "--repo" in options and action in capabilities.REPORTS and not action_index:
+            index = options.index("--repo")
+            if len(options) > index + 1:
+                root = Path(options[index + 1]).resolve()
+                options = options[:index] + options[index + 2 :]
+        try:
+            status = capabilities.dispatch(root, action, options)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            print(f"Unable to read {action} inputs ({type(exc).__name__})", file=sys.stderr)
+            return 2
+        if status is not None:
+            return status
     parser = quality_parser()
     arguments = sys.argv[1:]
     separator = arguments.index("--") if "--" in arguments else len(arguments)
@@ -181,7 +165,7 @@ def _main(
         parser.error("Quick requires validate or quality")
     if args.with_build and (args.profile != "quick" or args.static_only):
         parser.error("--with-build requires Quick validation without --static-only")
-    complete = args.profile in {"full", "release"}
+    complete = args.profile in capabilities.COMPLETE
     if args.profile != "smart" and args.action not in {"validate", "fix"}:
         parser.error("Profiles require validate or quality")
     if complete and (
@@ -396,8 +380,6 @@ def _main(
             os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
-        if args.changed_tests and config.get("language") != "python":
-            parser.error("--changed-tests requires a Python repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 config["consumer"] = consumer_settings
@@ -473,19 +455,7 @@ def _main(
             roots = native["source_roots"]
             if not isinstance(roots, list) or any(not isinstance(item, str) for item in roots):
                 parser.error("Native source_roots must be a list of paths")
-            if args.action not in {
-                "check",
-                "format",
-                "fix",
-                "doctor",
-                "docs",
-                "docs-build",
-                "build",
-                "types",
-                "test",
-                "validate",
-                "cpp-naming",
-            }:
+            if args.action not in capabilities.NATIVE:
                 parser.error("Native action is not implemented yet")
             if forwarded or args.extra or args.suite:
                 parser.error("Native formatting does not accept additional options")
@@ -561,7 +531,11 @@ def _main(
                                         or args.no_cache_results
                                         or args.clean
                                     ),
-                                    clean=args.clean or complete or hosted,
+                                    clean=args.clean
+                                    or complete
+                                    or hosted
+                                    or args.force
+                                    or args.no_cache_results,
                                 ),
                             ),
                         ]
@@ -590,7 +564,14 @@ def _main(
                         plain=args.plain or args.verbose,
                     )
                 if args.action in {"build", "types", "test"}:
-                    return run(root, roots, variants, args.action, clean=args.clean)
+                    return run(
+                        root,
+                        roots,
+                        variants,
+                        args.action,
+                        clean=args.clean or args.force or args.no_cache_results,
+                        **({"changed": True} if args.changed_tests else {}),
+                    )
                 return format_sources(root, roots, fix=args.action != "check")
             except (
                 TypeError,
@@ -654,9 +635,7 @@ def _main(
             not isinstance(stages, list)
             or not stages
             or any(
-                not isinstance(stage, str)
-                or stage not in {"check", "types", "test", "docs", "size", "build"}
-                for stage in stages
+                not isinstance(stage, str) or stage not in capabilities.STAGES for stage in stages
             )
             or len(set(stages)) != len(stages)
         ):

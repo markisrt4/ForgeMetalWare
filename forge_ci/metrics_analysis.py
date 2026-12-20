@@ -18,6 +18,7 @@ class Scope(ast.NodeVisitor):
 
     def __init__(self) -> None:
         self.complexity = 1
+        self.cognitive = 0
         self.depth = self.nesting = 0
 
     def generic_visit(self, node: ast.AST) -> None:
@@ -42,6 +43,7 @@ class Scope(ast.NodeVisitor):
             self.complexity += len(node.ifs)
         self.complexity += int(branch)
         self.depth += int(branch)
+        self.cognitive += self.depth if branch else int(isinstance(node, ast.BoolOp))
         self.nesting = max(self.nesting, self.depth)
         super().generic_visit(node)
         self.depth -= int(branch)

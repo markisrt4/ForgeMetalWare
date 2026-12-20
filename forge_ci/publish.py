@@ -11,18 +11,23 @@ from pathlib import Path
 from forge_core.ssh import preflight
 
 
+def redact(detail: str) -> str:
+    """Remove remote URLs and credential-bearing lines before display."""
+    detail = re.sub(r"(?i)(?:https?|ssh|git)://\S+", "[remote]", detail)
+    return re.sub(
+        r"(?im)^.*(?:authorization|password|token|bearer|credential|cookie|secret|gh[pousr]_|github_pat_).*$",
+        "[redacted]",
+        detail,
+    )
+
+
 def git(root: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
     """Run Git without shell interpretation."""
     try:
         return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE, env=env)
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or b"").decode(errors="replace")
-        detail = re.sub(r"(?i)(?:https?|ssh|git)://\S+", "[remote]", detail)
-        detail = re.sub(
-            r"(?im)^.*(?:authorization|password|token|bearer|credential|cookie|secret|gh[pousr]_|github_pat_).*$",
-            "[redacted]",
-            detail,
-        )
+        detail = redact(detail)
         operation = args[0] if args[0] != "--literal-pathspecs" else "add"
         raise ValueError(
             f"git {operation} exited {exc.returncode}: {detail.strip()[:4096]}"
