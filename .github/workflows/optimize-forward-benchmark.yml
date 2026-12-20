@@ -1,0 +1,62 @@
+name: Optimize forward benchmark
+on:
+  push:
+    branches: [feature/native-compile-optimization]
+    paths: ['.github/workflows/optimize-forward-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build
+      - run: python -m pip install .
+      - uses: actions/checkout@v6
+        with:
+          repository: markisrt4/libEarthForge
+          ref: 4604fe04e111ab0db1b7bc901e4d81fb67474526
+          path: consumer
+          persist-credentials: false
+      - name: Compare native builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd consumer
+          build="$RUNNER_TEMP/core"
+          model=include/earthforge/geography/feature_model.hpp
+          renderer=include/earthforge/interfaces/renderer_if.hpp
+          source=src/interfaces/renderer_if.cpp
+          cmake -S . -B "$build" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DEARTHFORGE_USE_CCACHE=OFF -DCMAKE_CXX_COMPILER_LAUNCHER= -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          measure() {
+            for run in 1 2 3; do
+              /usr/bin/time -f "$1 clean $run: %e seconds" cmake --build "$build" --clean-first --parallel 2
+              touch "$model"
+              /usr/bin/time -f "$1 model touch $run: %e seconds" cmake --build "$build" --parallel 2
+            done
+            ctest --test-dir "$build" --output-on-failure
+          }
+          measure baseline
+          forge-optimize --apply --plain --module Geography --output-dir include/earthforge/geography --flag=-std=c++20 --flag=-Iinclude "$model"
+          # Preserve direct standard-library dependencies formerly supplied transitively.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("include/earthforge/interfaces/renderer_if.hpp")
+          s = p.read_text()
+          p.write_text(s.replace("#include <cstdint>", "#include <cstdint>\n#include <array>\n#include <memory>\n#include <optional>\n#include <vector>"))
+          PY
+          forge-optimize --includes --plain --full-header earthforge/geography/feature_model.hpp --forward-header earthforge/geography/GeographyFwd.h --implementation "$source" --compile-db "$build/compile_commands.json" --validate-source "$source" --apply-includes "$renderer"
+          git diff
+          # Full build and runtime tests are mandatory; transitive consumers may reject the change.
+          measure forward
+          git restore -- "$renderer" "$source"
+          rm include/earthforge/geography/GeographyFwd.h
+          printf '\ntarget_precompile_headers(earthforge PRIVATE <vector> <string> <memory> <map> <optional>)\ntarget_precompile_headers(earthforge_geography PRIVATE <vector> <string> <memory> <map> <optional>)\n' >> CMakeLists.txt
+          cmake -S . -B "$build"
+          measure pch
