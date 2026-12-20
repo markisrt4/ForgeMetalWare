@@ -42,6 +42,8 @@ jobs:
             done
             ctest --test-dir "$build" --output-on-failure
           }
+          # Make the test's existing direct dependency explicit in every configuration.
+          sed -i '1i#include "earthforge/geography/feature_model.hpp"' tests/backend_conformance/renderer_contract_test.cpp
           measure baseline
           forge-optimize --apply --plain --module Geography --output-dir include/earthforge/geography --flag=-std=c++20 --flag=-Iinclude "$model"
           # Preserve direct standard-library dependencies formerly supplied transitively.
@@ -51,7 +53,7 @@ jobs:
           s = p.read_text()
           p.write_text(s.replace("#include <cstdint>", "#include <cstdint>\n#include <array>\n#include <memory>\n#include <optional>\n#include <vector>"))
           PY
-          forge-optimize --includes --plain --full-header earthforge/geography/feature_model.hpp --forward-header earthforge/geography/GeographyFwd.h --implementation "$source" --compile-db "$build/compile_commands.json" --validate-source "$source" --apply-includes "$renderer"
+          forge-optimize --includes --plain --full-header earthforge/geography/feature_model.hpp --forward-header earthforge/geography/GeographyFwd.h --implementation "$source" --compile-db "$build/compile_commands.json" --validate-source "$source" --validate-source tests/backend_conformance/renderer_contract_test.cpp --apply-includes "$renderer"
           git diff
           # Full build and runtime tests are mandatory; transitive consumers may reject the change.
           measure forward
