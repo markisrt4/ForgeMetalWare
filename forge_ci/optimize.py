@@ -15,6 +15,7 @@ from forge_ci.optimize_benchmark import benchmark
 from forge_ci.optimize_compile_db import compilation_context
 from forge_ci.optimize_declarations import Declaration, render, update_header
 from forge_ci.optimize_discovery import discover_candidates
+from forge_ci.optimize_includes import propose_implementation_include
 from forge_ci.optimize_metrics import compare
 from forge_ci.optimize_validate import validate_proposals
 from forge_core.live_report import LiveReport, StageEvent
@@ -32,6 +33,7 @@ def main() -> int:
     modes.add_argument("--includes", action="store_true")
     modes.add_argument("--compare", nargs=2, type=Path)
     parser.add_argument("--apply-includes", action="store_true")
+    parser.add_argument("--implementation", action="append", type=Path, default=[])
     parser.add_argument("--full-header")
     parser.add_argument("--forward-header")
     parser.add_argument("--validate-source", action="append", type=Path, default=[])
@@ -48,6 +50,8 @@ def main() -> int:
     parser.add_argument("--flag", action="append", default=[])
     parser.add_argument("headers", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.implementation and not args.includes:
+        parser.error("--implementation requires --includes")
     if args.apply_includes and not args.includes:
         parser.error("--apply-includes requires --includes")
     if args.compare:
@@ -72,6 +76,13 @@ def main() -> int:
         report.stage(StageEvent(stage, "RUN"))
         try:
             proposals = discover_candidates(args.headers, args.full_header, args.forward_header)
+            if proposals:
+                for source in sorted({p.resolve() for p in args.implementation}):
+                    if args.compile_db and source not in {p.resolve() for p in args.validate_source}:
+                        raise ValueError("Each implementation must be a validation source")
+                    addition = propose_implementation_include(source, args.full_header)
+                    if addition is not None:
+                        proposals.append(addition)
             report.stage(StageEvent(stage, "PASS", time.monotonic() - started))
             stage = stages[1]
             started = time.monotonic()
