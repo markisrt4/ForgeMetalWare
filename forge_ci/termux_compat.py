@@ -89,3 +89,18 @@ def check_dependencies(pip: list[str]) -> None:
     if result.stderr:
         print(result.stderr, end="", file=sys.stderr)
     result.check_returncode()
+
+
+def main() -> int:
+    """Verify dependencies using the active Python environment."""
+    import sys
+
+    try:
+        check_dependencies([sys.executable, "-I", "-m", "pip"])
+    except subprocess.CalledProcessError as exc:
+        return exc.returncode
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

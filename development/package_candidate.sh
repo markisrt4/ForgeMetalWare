@@ -12,7 +12,7 @@ test -z "$(git status --porcelain --untracked-files=no)"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
 ruff check forge_ci forge_release forge_design forge_core forge_audit tests scripts forge_ci_engine development infrastructure webhook
 ruff format --check forge_ci forge_release forge_design forge_core forge_audit tests scripts forge_ci_engine development infrastructure webhook
-python -m mypy --strict forge_ci forge_release forge_design forge_core forge_audit forge_ci_engine/parallel.py forge_ci_engine/inputs.py forge_ci_engine/history.py forge_ci_engine/selection.py forge_ci_engine/check_docstrings.py forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+python -m forge_ci.python_adapter --strict forge_ci forge_release forge_design forge_core forge_audit forge_ci_engine/parallel.py forge_ci_engine/inputs.py forge_ci_engine/history.py forge_ci_engine/selection.py forge_ci_engine/check_docstrings.py forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
 for script in scripts/*.sh forge_ci_engine/*.sh development/*.sh infrastructure/*.sh; do
     bash -n "$script"
 done
@@ -34,7 +34,7 @@ python -m venv "$work/installed"
     "$work/installed/bin/python" -I -c 'from importlib.resources import files; assert files("forge_ci_engine").joinpath("install_quality_doxygen.sh").is_file()'
 )
 python -m pip install "${wheels[0]}"
-python -m pip check
+python -m forge_ci.termux_compat
 python -m pytest tests
 test "$(git rev-parse HEAD)" = "$revision"
 test -z "$(git status --porcelain --untracked-files=no)"
