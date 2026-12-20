@@ -232,3 +232,20 @@ def test_migrate_legacy_host_venv(monkeypatch, tmp_path, quality_scripts):
     assert public.readlink() == home / ".local/share/forge-ci/commands/forge-clipboard"
     assert other.readlink() == unrelated
     assert clipboard.exists()
+def test_forge_ci_launcher_prefers_requested_repository(tmp_path, quality_scripts):
+    home = tmp_path / "home"
+    fallback = quality_scripts(tmp_path / "last-registered")
+    project = tmp_path / "checkout"
+    target = quality_scripts(project)
+    (project / "forge-ci.toml").touch()
+    assert register_commands.register_commands(home, fallback)
+
+    result = subprocess.run(
+        [str(home / ".local/bin/forge-ci"), "--repo", str(project), "validate"],
+        cwd=tmp_path,
+        env={"PATH": FRESH_PATH},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"{target / 'forge-ci'} --repo"

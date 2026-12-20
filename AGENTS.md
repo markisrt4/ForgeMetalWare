@@ -1,18 +1,17 @@
 # Development and validation
 
 Work on the existing approved branch. Fetch and fast-forward before testing.
-For Python development, apply safe corrections before formal validation:
 
-```sh
-forge-ci quality --push
-```
+Use a plain `git push` when publication is authorized. The automatic push
+check is read-only and checks only the files changed in the push. Do not
+run full suites, repository-wide quality gates, or dispatch or rerun full CI
+unless the maintainer explicitly requests that execution. In particular,
+`forge-ci quality`, `forge-ci validate`, and `forge-ci quality --push` can
+run full validation and are not routine publication commands.
 
-Use this publication command when authorized to push to the existing branch.
-It validates before publishing. Use `forge-ci quality` when publication is not authorized.
-Use `forge-ci quality --check` for read-only validation. Never use unsafe Ruff fixes. Use the existing
-quality environment and run hardware-independent tests on supported runners.
-Do not dispatch central CI merely because a feature branch was pushed. Report the pushed revision and outstanding validation; the maintainer runs
-quality gates and initiates formal CI. Explicit agent dispatch requires trusted repository opt-in.
+Run any explicitly requested checks in the target repository's quality
+environment. Never use unsafe Ruff fixes. Report the pushed revision and
+outstanding validation.
 
 Diagnostic clipboard recovery commands must be printed on a standalone line,
 without a label or prefix, ready to copy and execute directly.

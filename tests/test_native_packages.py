@@ -7,7 +7,9 @@ from forge_ci.native_packages import link_packages
 
 def make_package(native, name="numpy", module="numpy"):
     (native / module).mkdir()
-    (native / f"{name}-1.0.dist-info").mkdir()
+    distribution = native / f"{name}-1.0.dist-info"
+    distribution.mkdir()
+    (distribution / "METADATA").write_text(f"Name: {name}\nVersion: 1.0\n")
 
 
 def test_links_native_packages_idempotently(tmp_path):
@@ -61,3 +63,15 @@ def test_unexpected_symlink_is_not_replaced(tmp_path):
     with pytest.raises(ValueError, match="Unexpected symlink"):
         link_packages(native, site, ["numpy"])
     assert (site / "numpy").resolve() == unexpected
+
+
+def test_invalid_native_version_prevents_linking(tmp_path):
+    native, site = tmp_path / "native", tmp_path / "site"
+    native.mkdir()
+    site.mkdir()
+    make_package(native)
+    (native / "numpy-1.0.dist-info" / "METADATA").write_text("Name: numpy\n")
+
+    with pytest.raises(ValueError, match="Invalid native numpy metadata"):
+        link_packages(native, site, ["numpy"])
+    assert not list(site.iterdir())

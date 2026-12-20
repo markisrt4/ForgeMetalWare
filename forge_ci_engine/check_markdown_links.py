@@ -37,11 +37,13 @@ SLUG_PUNCTUATION_PATTERN = re.compile(r"[^\w\-\s]", re.UNICODE)
 WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
-def _markdown_files(root: Path | None = None) -> list[Path]:
+def _markdown_files(
+    root: Path | None = None, *, paths: list[Path] | None = None
+) -> list[Path]:
     """Return Markdown files that belong to the source tree."""
     root = PROJECT_ROOT if root is None else root
     files: list[Path] = []
-    for path in root.rglob("*.md"):
+    for path in root.rglob("*.md") if paths is None else paths:
         relative = path.relative_to(root)
         if any(part in EXCLUDED_PARTS or part.startswith(".venv-") for part in relative.parts):
             continue
@@ -131,7 +133,9 @@ def _markdown_anchors(path: Path) -> set[str]:
     return anchors
 
 
-def inspect_links(root: Path) -> tuple[list[str], int, int, int]:
+def inspect_links(
+    root: Path, *, paths: list[Path] | None = None
+) -> tuple[list[str], int, int, int]:
     """Inspect local links using the same rules as the command-line gate."""
     root = root.resolve()
     failures: list[str] = []
@@ -140,7 +144,7 @@ def inspect_links(root: Path) -> tuple[list[str], int, int, int]:
     checked_anchors = 0
     anchor_cache: dict[Path, set[str]] = {}
 
-    for path in _markdown_files(root):
+    for path in _markdown_files(root, paths=paths):
         checked_files += 1
         markdown = path.read_text(encoding="utf-8")
         for destination in _destinations(markdown):

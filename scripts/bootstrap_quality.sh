@@ -2,19 +2,49 @@
 # SPDX-License-Identifier: MIT
 set -euo pipefail
 
-if [[ $# -ne 2 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY" >&2
+if [[ $# -lt 2 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [-- PROVISION_COMMAND [ARGS...]]" >&2
     exit 2
 fi
 version="$1"
 cd "$2"
+shift 2
+if (( $# )); then
+    if [[ "$1" != -- ]] || (( $# < 2 )); then
+        echo "Pass the optional project provisioning command after --" >&2
+        exit 2
+    fi
+    shift
+fi
 test -f forge-ci.toml
 test -f pyproject.toml
-unset PYTHONPATH PYTHONHOME
+unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
 export PYTHONNOUSERSITE=1
 
 artifact_dir="$(mktemp -d)"
-trap 'rm -rf "$artifact_dir"' EXIT
+lock=.venv-quality.setup.lock
+locked=0
+rebuilding=0
+cleanup() {
+    local status=$?
+    trap - EXIT
+    if (( locked )); then
+        if (( status != 0 && rebuilding )); then
+            rm -rf -- .venv-quality
+            if [[ -d "$lock/previous" ]]; then
+                mv -- "$lock/previous" .venv-quality || {
+                    printf 'Previous environment retained at %s/previous\n' "$lock" >&2
+                    rm -rf -- "$artifact_dir"
+                    exit 1
+                }
+            fi
+        fi
+        rm -rf -- "$lock"
+    fi
+    rm -rf -- "$artifact_dir"
+    exit "$status"
+}
+trap cleanup EXIT
 : "${FORGE_CI_DIST_REPOSITORY:?Set the distribution owner/repository}"
 [[ "$FORGE_CI_DIST_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
 base="https://github.com/$FORGE_CI_DIST_REPOSITORY/releases/download/v$version"
@@ -30,15 +60,84 @@ shopt -s nullglob
 wheels=("$artifact_dir"/forge_ci-"$version"-*.whl)
 test "${#wheels[@]}" -eq 1
 
+if ! mkdir -- "$lock"; then
+    echo "Quality environment setup is already active or $lock needs review." >&2
+    exit 1
+fi
+locked=1
+
+base_python="${QUALITY_PYTHON:-python}"
+if [[ -z "${QUALITY_PYTHON:-}" && "${PREFIX:-}" == */com.termux/files/usr ]]; then
+    base_python="$PREFIX/bin/python"
+fi
+base_python="$("$base_python" -I -c 'import sys; print(sys._base_executable)')"
+quality_python=.venv-quality/bin/python
+printf 'Repository: %s\nQuality interpreter: %s/%s\nBase Python: %s\n' \
+    "$PWD" "$PWD" "$quality_python" "$base_python"
 if [[ -L .venv-quality ]]; then
     echo "Quality environment must not be a symlink" >&2
     exit 1
 fi
-if [[ ! -e .venv-quality ]]; then
-    python -m venv .venv-quality
+if [[ -e .venv-quality ]]; then
+    if [[ ! -f .venv-quality/pyvenv.cfg ]]; then
+        echo "Existing .venv-quality is missing pyvenv.cfg. Move it aside to rebuild." >&2
+        exit 1
+    fi
+    if ! "$quality_python" -I - "$base_python" <<'PYTHON'
+import json
+import subprocess
+import sys
+import sysconfig
+from importlib import metadata
+from pathlib import Path
+
+base = Path(sys.argv[1]).resolve()
+expected = Path.cwd() / ".venv-quality"
+abi = subprocess.check_output(
+    [str(base), "-I", "-c",
+     "import json,sys,sysconfig; print(json.dumps([sys.version_info[:2], sysconfig.get_config_var('SOABI')]))"],
+    text=True,
+)
+if (Path(sys.prefix).resolve() != expected
+        or Path(sys._base_executable).resolve() != base
+        or json.loads(abi) != [list(sys.version_info[:2]), sysconfig.get_config_var("SOABI")]):
+    raise SystemExit("Quality interpreter no longer matches the selected base Python")
+
+if sys.platform == "android":
+    native_versions = json.loads(subprocess.check_output(
+        [str(base), "-I", "-c", """
+import json
+from importlib import metadata
+versions = {}
+for name in ("numpy", "scipy", "pillow", "pyzmq"):
+    try:
+        versions[name] = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        pass
+print(json.dumps(versions))
+"""],
+        text=True,
+    ))
+    for name, native in native_versions.items():
+        try:
+            installed = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+        if native and installed != native:
+            raise SystemExit(
+                f"Quality environment has {name} {installed!r}, native Python has {native!r}"
+            )
+PYTHON
+    then
+        echo "Rebuilding this repository's quality environment." >&2
+        mv -- .venv-quality "$lock/previous"
+        rebuilding=1
+    fi
 fi
-test -f .venv-quality/pyvenv.cfg
-test -x .venv-quality/bin/python
+if [[ ! -d .venv-quality ]]; then
+    rebuilding=1
+    "$base_python" -I -m venv .venv-quality
+fi
 # Termux owns pip through its system package manager.
 if ! .venv-quality/bin/python -c 'import os, sys; sys.exit(not (sys.platform == "android" or "TERMUX_VERSION" in os.environ))'; then
     .venv-quality/bin/python -m pip install --upgrade pip
@@ -50,6 +149,10 @@ export PIP_DISABLE_PIP_VERSION_CHECK=1
     "$version"
 export PATH="$PWD/.venv-quality/bin:$PATH"
 .venv-quality/bin/python -I -c 'from forge_ci.cli import main; raise SystemExit(main())' setup-tools
+
+if (( $# )); then
+    "$@"
+fi
 
 # A historical wheel may predate the user-local registration module.
 if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" != 0 ]] &&

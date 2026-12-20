@@ -42,12 +42,14 @@ def _returns_value(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
 
-def documentation_errors(root: Path) -> tuple[list[str], int]:
+def documentation_errors(
+    root: Path, *, paths: list[Path] | None = None
+) -> tuple[list[str], int]:
     """Return missing Doxygen contracts in public interface declarations."""
     failures: list[str] = []
     checked_methods = 0
 
-    for path in sorted(root.rglob("*_if.py")):
+    for path in sorted(root.rglob("*_if.py") if paths is None else paths):
         if any(
             part in EXCLUDED_PARTS or part.startswith(".venv-")
             for part in path.relative_to(root).parts

@@ -78,6 +78,33 @@ def stale_environment_link(destination: Path, home: Path | None = None) -> bool:
     )
 
 
+def _launcher(shell: str, scripts: Path, name: str) -> str:
+    prefix = f"#!{shell}\n{LAUNCHER_MARKER}\n"
+    if name == "forge-ci":
+        prefix += """repo=.
+case "${1:-}" in
+    --repo) repo=${2:-.} ;;
+    --repo=*) repo=${1#--repo=} ;;
+esac
+if [ -f "$repo/forge-ci.toml" ]; then
+    repo=$(cd -- "$repo" && pwd -P) || exit
+    target="$repo/.venv-quality/bin/forge-ci"
+    if [ -L "$repo/.venv-quality" ] || [ ! -x "$target" ]; then
+        printf '%s\\n' "Set up the quality environment in $repo before running Forge CI." >&2
+        exit 1
+    fi
+    unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
+    export PATH="$repo/.venv-quality/bin${PATH:+:$PATH}"
+    exec "$target" "$@"
+fi
+"""
+    return (
+        prefix
+        + f'export PATH={shlex.quote(str(scripts))}"${{PATH:+:$PATH}}"\n'
+        + f'exec {shlex.quote(str(scripts / name))} "$@"\n'
+    )
+
+
 def register_commands(home: Path, scripts: Path) -> bool:
     """Register Forge CI's entry points and report whether every name is usable."""
     local_bin = home / ".local/bin"
@@ -107,11 +134,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
             destination = local_bin / name
             pointer = managed / name
             target = scripts / name
-            launcher = (
-                f"#!{shell}\n{LAUNCHER_MARKER}\n"
-                f'export PATH={shlex.quote(str(scripts))}"${{PATH:+:$PATH}}"\n'
-                f'exec {shlex.quote(str(target))} "$@"\n'
-            )
+            launcher = _launcher(shell, scripts, name)
             existing = None
             if pointer.exists() or pointer.is_symlink():
                 if pointer.is_file() and not pointer.is_symlink():

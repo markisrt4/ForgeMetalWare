@@ -93,11 +93,14 @@ def _returns_value(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def documentation_errors(
-    root: Path = SOURCE_ROOT, *, proposed: dict[Path, str] | None = None
+    root: Path = SOURCE_ROOT,
+    *,
+    proposed: dict[Path, str] | None = None,
+    paths: list[Path] | None = None,
 ) -> list[str]:
     """Return source locations for incomplete Doxygen documentation."""
     errors: list[str] = []
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(root.rglob("*.py") if paths is None else paths):
         for line, name, node in _public_symbols(path, (proposed or {}).get(path)):
             docstring = ast.get_docstring(node, clean=False)
             location = f"{path}:{line}: {name}"

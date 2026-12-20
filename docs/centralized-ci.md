@@ -237,3 +237,92 @@ After merging, dispatch an authorized read-only full validation with status
 reporting enabled. Confirm that the report job succeeds and
 `Forge CI / validation` appears on the exact consumer commit. If token minting
 fails, check the installation's repository access and approved permissions.
+
+### Repository-local quality environments
+
+Run the repository's bootstrap or setup entry point from the checkout.
+The registered `forge-ci` command selects the checkout's `.venv-quality`
+when it finds `forge-ci.toml`, including when a leading `--repo` selects
+another checkout. Validation uses the selected environment read-only.
+
+The release bootstrap reuses a compatible environment. If the existing
+interpreter does not match the selected base Python or its native Termux
+metadata is invalid, bootstrap moves that environment aside and rebuilds at
+the original path. Bootstrap restores the prior environment if setup fails.
+`QUALITY_PYTHON` selects the base interpreter explicitly.
+
+Application installers can pass a dependency provisioning command to
+`bootstrap_quality.sh` after the version, repository path, and `--`.
+Bootstrap runs it with the repository environment first on `PATH`, before
+committing the environment replacement. This keeps the project requirements
+inside the recovery operation. Invalid metadata in a native Termux package
+is reported before Forge CI writes a pip constraint. Repair that package
+through the Termux package manager, then rerun repository setup.
+
+### Fast pull request checks
+
+Call `.github/workflows/fast-quality.yml` from your repository's push
+workflow. Pin the reusable workflow to a reviewed Forge CI commit.
+Use a per-push concurrency key so a later push cannot cancel checks for
+the earlier one. Repositories that accept forks can also call it for
+external pull requests.
+
+```yaml
+jobs:
+  fast:
+    permissions:
+      contents: read
+    uses: markisrt4/forge-ci/.github/workflows/fast-quality.yml@FORGE_CI_COMMIT
+```
+
+The reusable job checks out the consumer's revision and uses its
+`scripts/install_forge_ci.sh` to install the configured Forge CI version.
+It runs Ruff and the documentation checks configured in `forge-ci.toml`
+only on files changed in the push. It compares the previous and new branch
+tips, or uses the default branch merge base for a new branch. Pull request
+runs compare against the PR merge base. Manual runs check the latest commit. Markdown links can still point to unchanged files and anchors.
+Set `docs-inventory: true` under `with` if the consumer provides
+`ci/docs_inventory.py --check`. The generated index check runs when
+Markdown is added, edited, moved, or deleted, or when the generator changes.
+Repositories
+without Python lint or documentation contracts can disable `ruff` or `docs`.
+
+The job runs on a GitHub-hosted runner with a read-only token and no inherited
+secrets. Keep tests, builds, and API reference generation in the full
+validation workflow.
+
+### Pytest failure summaries
+
+When pytest fails, the terminal summary lists the reported failing test
+IDs and their phases. Forge CI also includes this information in the
+clipboard report. The retained diagnostic log contains the tracebacks.
+
+If Forge CI stops a suite at its time limit, the summary shows the limit
+and the last test still in progress, the last completed test, or that
+pytest had not reported starting a test. An in-progress test ID is a
+starting point for a focused rerun. A suite timeout can occur even when
+every completed test passed.
+
+The suite limit in `[testing].timeout` applies when `CI` or
+`GITHUB_ACTIONS` is true. Local pytest runs have no suite deadline by
+default. Set `[testing].local_timeout` to a positive number of seconds to
+opt into a local deadline. In both environments, `faulthandler_timeout`
+can print a stack trace for a slow test while allowing it to continue.
+
+#### Optional draft PR Ruff corrections
+
+Consumers can call `.github/workflows/ruff-autocorrect.yml` by pinned commit
+from a `pull_request_target` workflow on their base branch. Use the
+`opened`, `reopened`, `synchronize`, and `converted_to_draft` events. The
+job accepts same-repository drafts and needs contents write, actions write,
+and pull requests read. It checks out the draft as data and runs a pinned
+Ruff without invoking the consumer's installer, hooks, or tests.
+
+The job uses safe Ruff fixes and formatting on changed Python files, then
+checks those files again. A correction commit is a direct descendant of
+the checked head. It is published only while that draft still points to
+the expected commit. The workflow credential's push does not itself
+trigger GitHub Actions, so the job explicitly requests the consumer's
+read-only micro workflow. The consumer must accept the `micro-only`
+and `comparison-base` dispatch inputs. If the PR changes that workflow,
+a maintainer can request the micro check after reviewing the workflow diff.

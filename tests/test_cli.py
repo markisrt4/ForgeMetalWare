@@ -143,7 +143,7 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version = 1\nlanguage = "python"\n'
-        "[testing]\ntimeout = 5\nverbose = true\n"
+        "[testing]\ntimeout = 120\nlocal_timeout = 5\nverbose = true\n"
         "[diagnostics]\npersist_logs = true\nclipboard_on_failure = false\n",
         encoding="utf-8",
     )
@@ -153,6 +153,7 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
     )
     environment = os.environ.copy()
     environment["XDG_STATE_HOME"] = str(tmp_path / "state")
+    environment.update(CI="false", GITHUB_ACTIONS="false")
     command = ["forge-ci", "--repo", str(tmp_path), "test"]
     result = subprocess.run(command, env=environment, check=False, capture_output=True, timeout=20)
     assert result.returncode == 1
@@ -160,8 +161,34 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
     assert len(logs) == 1
     content = logs[0].read_text(encoding="utf-8")
     assert "Pytest exceeded 5 seconds" in content
+    assert b"pytest timed out after 5s" in result.stdout
+    assert b"Last test still in progress: test_probe.py::test_blocked" in result.stdout
     assert "-vv" in content
     assert "Stage completed: signal 9" in content
+
+
+def test_hosted_timeout_does_not_stop_local_pytest(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / "forge-ci.toml").write_text(
+        'schema_version = 1\nlanguage = "python"\n[testing]\ntimeout = 1\n'
+        "[diagnostics]\npersist_logs = false\nclipboard_on_failure = false\n"
+    )
+    (tmp_path / "test_probe.py").write_text(
+        "import time\ndef test_slow_pass():\n    time.sleep(1.2)\n"
+    )
+    environment = {**os.environ, "CI": "false", "GITHUB_ACTIONS": "false"}
+
+    result = subprocess.run(
+        ["forge-ci", "--repo", str(tmp_path), "test"],
+        env=environment,
+        check=False,
+        capture_output=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert b"test_slow_pass" not in result.stdout
+    assert b"timed out" not in result.stdout
 
 
 def test_configured_size_stage(tmp_path: Path) -> None:
