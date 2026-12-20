@@ -143,6 +143,7 @@ def _main(
         help="Include the configured Python package build in Quick validation",
     )
     parser.add_argument("--skip-tests", action="store_true")
+    parser.add_argument("--clean", action="store_true")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
     workers = parser.add_mutually_exclusive_group()
@@ -611,6 +612,9 @@ def _main(
                                     roots,
                                     variants,
                                     "static" if args.static_only or args.skip_tests else "validate",
+                                    smart=not (complete or hosted or args.force or args.no_cache_results or args.clean),
+                                    clean=args.clean or complete or hosted,
+
                                 ),
                             ),
                         ]
@@ -629,7 +633,7 @@ def _main(
                         plain=args.plain or args.verbose,
                     )
                 if args.action in {"build", "types", "test"}:
-                    return run(root, roots, variants, args.action)
+                    return run(root, roots, variants, args.action, clean=args.clean)
                 return format_sources(root, roots, fix=args.action != "check")
             except (
                 TypeError,
@@ -1683,7 +1687,7 @@ def publish_native_corrections(
                 return status
         else:
             publication.capture()
-        sys.argv = ["forge-ci", "--repo", str(root), "validate"]
+        sys.argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "full"]
         status = main(_config=native_config)
         if status:
             return status

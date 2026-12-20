@@ -33,6 +33,19 @@ _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=Non
 _active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", default=None)
 
 
+def progress(message: str) -> None:
+    """Include native performance observations in live and retained diagnostics."""
+    data = (message + "\n").encode()
+    renderer = _active_renderer.get()
+    if renderer:
+        renderer.output(data)
+    else:
+        print(message, flush=True)
+    log = _active_log.get()
+    if log:
+        log.write(data)
+
+
 def run_logged(
     runner: Callable[..., subprocess.CompletedProcess[Any]],
     command: list[str],

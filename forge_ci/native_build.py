@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +31,7 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
     directory = settings.get("directory", "build/forge-ci")
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 2)
+    jobs = settings.get("jobs", 8)
     warnings = settings.get("warnings_as_errors", True)
     if not isinstance(directory, str) or not directory or Path(directory).is_absolute():
         raise ValueError("Build directory must be repository-relative")
@@ -61,12 +64,12 @@ def source_directory(root: Path, settings: dict[str, Any]) -> Path:
     return source
 
 
-def build(root: Path, settings: dict[str, Any]) -> int:
+def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     """Run an out-of-source CMake configure and build."""
     target = build_directory(root, settings)
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 2)
+    jobs = settings.get("jobs", 8)
     warnings = settings.get("warnings_as_errors", True)
     source = source_directory(root, settings)
     cmake_file = source / "CMakeLists.txt"
@@ -78,7 +81,6 @@ def build(root: Path, settings: dict[str, Any]) -> int:
     sanitizer = settings.get("sanitizer", "none")
     configure = [
         cmake,
-        "--fresh",
         "-S",
         str(source),
         "-B",
@@ -106,6 +108,26 @@ def build(root: Path, settings: dict[str, Any]) -> int:
         ):
             configure.append(f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}")
     configure.append(f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}")
+    launcher = platform_tool("ccache") or ""
+    for lang in ("C", "CXX"):
+        configure.append(f"-DCMAKE_{lang}_COMPILER_LAUNCHER={launcher}")
+    environment["CCACHE_COMPILERCHECK"] = "content"
+    inputs = ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_GENERATOR",
+              "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH", "SDKROOT", "PATH")
+    tools = {}
+    for name in ("cc", "c++", "gcc", "g++", "clang", "clang++", "cmake", "ccache"):
+        tool = platform_tool(name)
+        if tool:
+            info = Path(tool).stat()
+            tools[tool] = (info.st_size, info.st_mtime_ns, info.st_ino)
+    context = [configure, platform.machine(), tools, {k: environment.get(k) for k in inputs}]
+    signature = hashlib.sha256(json.dumps(context).encode()).hexdigest()
+    stamp = target / ".forge-toolchain"
+    if stamp.is_symlink():
+        raise ValueError("Unsafe CMake toolchain stamp")
+    if clean or not stamp.is_file() or stamp.read_text() != signature:
+        configure.insert(1, "--fresh")
+        clean = True
     try:
         result = run_logged(
             subprocess.run,
@@ -123,6 +145,8 @@ def build(root: Path, settings: dict[str, Any]) -> int:
                 f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
             )
         return result.returncode
+    if target.is_dir():
+        stamp.write_text(signature)
     return run_logged(
         subprocess.run,
         [
@@ -131,6 +155,7 @@ def build(root: Path, settings: dict[str, Any]) -> int:
             str(target),
             "--config",
             configuration,
+            *(["--clean-first"] if clean else []),
             "--parallel",
             str(detect().workers(jobs, 1024)),
         ],

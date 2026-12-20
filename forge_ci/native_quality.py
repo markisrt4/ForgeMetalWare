@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,12 @@ from typing import Any
 from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
-from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_diagnostics import progress, run_logged
+from forge_ci.native_cache import tidy_key
 from forge_core.resources import detect
 
 
-def analyze(root: Path, roots: list[str], settings: dict[str, Any]) -> int:
+def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bool = False) -> int:
     """Analyze tracked translation units represented in the compilation database."""
     target = build_directory(root, settings)
     database = target / "compile_commands.json"
@@ -38,7 +40,16 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any]) -> int:
     if not files:
         raise ValueError("No tracked translation units in compilation database")
     status = 0
+    started = time.monotonic()
+    hashes: dict[Path, bytes] = {}
+    hits = 0
+    cache = target / ".forge-tidy"
+    smart = smart and not cache.is_symlink()
     for path in files:
+        key = tidy_key(database, path, executable, hashes) if smart else None
+        if key and (cache / key).is_file() and not (cache / key).is_symlink():
+            hits += 1
+            continue
         result = run_logged(
             subprocess.run,
             [executable, "-p", str(target), "--warnings-as-errors=*", str(path)],
@@ -47,6 +58,13 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any]) -> int:
         )
         if result.returncode:
             status = 1
+        elif key and key == tidy_key(database, path, executable, {}):
+            cache.mkdir(exist_ok=True)
+            try:
+                (cache / key).touch(exist_ok=False)
+            except FileExistsError:
+                pass
+    progress(f"clang-tidy {hits}/{len(files)} cached in {time.monotonic() - started:.2f}s")
     return status
 
 
@@ -70,7 +88,7 @@ def test_native(root: Path, settings: dict[str, Any]) -> int:
             "-C",
             settings.get("configuration", "Debug"),
             "--parallel",
-            str(detect().workers(settings.get("jobs", 2), 1024)),
+            str(detect().workers(settings.get("jobs", 8), 1024)),
             "--timeout",
             "300",
             "--output-on-failure",

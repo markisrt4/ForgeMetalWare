@@ -47,16 +47,16 @@ def expand(root: Path, settings: dict[str, Any], matrix: dict[str, Any]) -> list
     return variants
 
 
-def run(root: Path, roots: list[str], variants: list[dict[str, Any]], action: str) -> int:
+def run(root: Path, roots: list[str], variants: list[dict[str, Any]], action: str, *, smart: bool = False, clean: bool = False) -> int:
     """Run each variant sequentially and report its result."""
     failed = False
     for settings in variants:
         print(f"Native variant: {settings.get('directory', 'build/forge-ci')}", flush=True)
         status = 0
         if action in {"build", "types", "test", "validate", "static"}:
-            status = build(root, settings)
+            status = build(root, settings, clean=True) if clean else build(root, settings)
         if not status and action in {"types", "validate", "static"}:
-            status = analyze(root, roots, settings)
+            status = analyze(root, roots, settings, smart=True) if smart else analyze(root, roots, settings)
         if not status and action in {"test", "validate"}:
             status = test_native(root, settings)
         print(f"Native variant result: {'FAIL' if status else 'PASS'}", flush=True)

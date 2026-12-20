@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 
-from forge_ci.environment import platform_tool
+from forge_ci.environment import is_termux, platform_tool
 
 
 @dataclass(frozen=True)
@@ -61,7 +61,11 @@ def doctor(language: str, *, full: bool = False, docs: bool = False) -> int:
         requirement = "required" if name in required else "optional"
         detail = tool.version or ("version unavailable" if tool.path else "not found")
         print(f"{name} ({requirement}): {detail}")
-    return int(
+    failed = int(
         any(tools[name].version is None for name in required)
         or (full and not any(tools[name].version for name in compiler_names))
     )
+    if failed and is_termux():
+        print("Termux: check pkg policy clang clang-tools cmake make compiler-rt doxygen")
+        print("CTest ships with cmake. Check clang --print-resource-dir for ABI runtime libraries.")
+    return failed
