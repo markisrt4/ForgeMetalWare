@@ -13,7 +13,10 @@ def test_engine_release_policy() -> None:
     assert config["policy_version"] == POLICY_VERSION
     quality = config["quality"]
     assert not missing_stages(quality["stages"])
-    assert set(quality["module_roots"]) == set(project["tool"]["setuptools"]["packages"])
+    packages = set(project["tool"]["setuptools"]["packages"])
+    assert packages == set(quality["module_roots"]) | {"forge_design.tokens"}
+    assert "forge_design" in quality["module_roots"]
+    assert not list((root / "forge_design/tokens").rglob("*.py"))
     docs = config["documentation"]
     assert docs["interface_contracts"] and docs["markdown_links"] and docs["mermaid_legends"]
     assert docs["mermaid_legend_class"] == "forge-diagram-legend"

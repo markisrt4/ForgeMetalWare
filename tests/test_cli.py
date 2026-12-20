@@ -139,8 +139,15 @@ def test_doxygen_generation_requires_exact_version(tmp_path: Path) -> None:
     assert (tmp_path / "generated").exists()
 
 
+def _timeout_project(root: Path) -> None:
+    """Use the checkout's event plugin even when the installed wheel predates it."""
+    (root / "forge_ci").symlink_to(Path(__file__).resolve().parents[1] / "forge_ci", True)
+    config = '[tool.pytest.ini_options]\ntestpaths = ["test_probe.py"]\n'
+    (root / "pyproject.toml").write_text(config)
+
+
 def test_timeout_and_persistent_log(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    _timeout_project(tmp_path)
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version = 1\nlanguage = "python"\n'
         "[testing]\ntimeout = 120\nlocal_timeout = 5\nverbose = true\n"
@@ -154,8 +161,15 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
     environment = os.environ.copy()
     environment["XDG_STATE_HOME"] = str(tmp_path / "state")
     environment.update(CI="false", GITHUB_ACTIONS="false")
-    command = ["forge-ci", "--repo", str(tmp_path), "test"]
-    result = subprocess.run(command, env=environment, check=False, capture_output=True, timeout=20)
+    command = [sys.executable, "-m", "forge_ci", "--repo", str(tmp_path), "test"]
+    result = subprocess.run(
+        command,
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        check=False,
+        capture_output=True,
+        timeout=20,
+    )
     assert result.returncode == 1
     logs = list((tmp_path / "state" / "forge-ci").glob("quality-*.log"))
     assert len(logs) == 1
@@ -168,7 +182,7 @@ def test_timeout_and_persistent_log(tmp_path: Path) -> None:
 
 
 def test_hosted_timeout_does_not_stop_local_pytest(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").touch()
+    _timeout_project(tmp_path)
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version = 1\nlanguage = "python"\n[testing]\ntimeout = 1\n'
         "[diagnostics]\npersist_logs = false\nclipboard_on_failure = false\n"
@@ -179,7 +193,8 @@ def test_hosted_timeout_does_not_stop_local_pytest(tmp_path: Path) -> None:
     environment = {**os.environ, "CI": "false", "GITHUB_ACTIONS": "false"}
 
     result = subprocess.run(
-        ["forge-ci", "--repo", str(tmp_path), "test"],
+        [sys.executable, "-m", "forge_ci", "--repo", str(tmp_path), "test"],
+        cwd=Path(__file__).resolve().parents[1],
         env=environment,
         check=False,
         capture_output=True,

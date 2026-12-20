@@ -85,6 +85,7 @@ def test_fresh_shell_uses_quality_environment(
     for name in COMMANDS:
         result = subprocess.run(
             [executable, flags, f'command -v {name}; {name} "argument with spaces"'],
+            cwd=home,
             env=env,
             check=True,
             start_new_session=True,
