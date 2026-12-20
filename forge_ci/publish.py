@@ -11,10 +11,10 @@ from pathlib import Path
 from forge_core.ssh import preflight
 
 
-def git(root: Path, *args: str) -> bytes:
+def git(root: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
     """Run Git without shell interpretation."""
     try:
-        return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
+        return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE, env=env)
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or b"").decode(errors="replace")
         detail = re.sub(r"(?i)(?:https?|ssh|git)://\S+", "[remote]", detail)
@@ -50,6 +50,27 @@ def snapshot(root: Path) -> tuple[bytes, bytes]:
         if entry and not entry.startswith(b" M "):
             raise ValueError("Only unstaged modifications to tracked files may be published")
     return changes, git(root, "diff", "--binary", "HEAD", "--")
+
+
+def existing_snapshot(root: Path) -> tuple[bytes, bytes]:
+    """Capture final working tree contents without staging the real index."""
+    if git(root, "ls-files", "--unmerged", "-z"):
+        raise ValueError("Unresolved merge conflicts cannot be published")
+    changes = status(root)
+    index_tree = git(root, "write-tree").strip()
+    with tempfile.TemporaryDirectory(prefix="forge-publication-") as directory:
+        env = dict(os.environ)
+        env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
+        git(root, "read-tree", index_tree.decode("ascii"), env=env)
+        git(root, "add", "-A", "--", ".", env=env)
+        tree = git(root, "write-tree", env=env).strip()
+        diff = git(root, "diff", "--binary", "--no-renames", "HEAD", tree.decode("ascii"), "--")
+        git(root, "add", "-A", "--", ".", env=env)
+        if git(root, "write-tree", env=env).strip() != tree:
+            raise ValueError("Working tree changed during snapshot")
+    if status(root) != changes or git(root, "write-tree").strip() != index_tree:
+        raise ValueError("Working tree or index changed during snapshot")
+    return changes + b"\0" + index_tree, diff
 
 
 def correction_manifest(root: Path) -> Path:
@@ -105,7 +126,7 @@ class Publication:
         self.include_existing = include_existing
         original = identity(root)
         if include_existing:
-            snapshot(root)
+            existing_snapshot(root)
         elif status(root) and not resumable(root):
             raise ValueError("fix --push requires a clean working tree or recorded corrections")
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
@@ -137,11 +158,15 @@ class Publication:
         self.tree = git(root, "rev-parse", "HEAD^{tree}").strip()
         self.corrected: tuple[bytes, bytes] | None = None
 
+    def snapshot(self) -> tuple[bytes, bytes]:
+        """Select the snapshot policy for this transaction."""
+        return existing_snapshot(self.root) if self.include_existing else snapshot(self.root)
+
     def capture(self) -> None:
         """Record the exact contents before read-only validation."""
         if identity(self.root) != self.original:
             raise ValueError("Branch or revision changed during correction")
-        self.corrected = snapshot(self.root)
+        self.corrected = self.snapshot()
         if not self.include_existing:
             record_corrections(self.root)
 
@@ -150,21 +175,28 @@ class Publication:
         root = self.root
         original = self.original
         corrected = self.corrected
-        if corrected is None or identity(root) != original or snapshot(root) != corrected:
+        if corrected is None or identity(root) != original or self.snapshot() != corrected:
             raise ValueError("Files or branch changed during validation")
         git(root, "fetch", "--", self.remote)
         if self.upstream != git(root, "rev-parse", "@{upstream}").strip():
             raise ValueError("Upstream changed during validation")
-        if identity(root) != original or snapshot(root) != corrected:
+        if identity(root) != original or self.snapshot() != corrected:
             raise ValueError("Files or branch changed during remote verification")
-        if not corrected[0]:
+        if not corrected[1]:
+            if status(root):
+                raise ValueError("No publishable tree changes; working tree or index is dirty")
             if original[1] == self.upstream:
                 print("No corrections to publish.")
                 return 0
             return self.push(original[1])
-        paths = [os.fsdecode(entry[3:]) for entry in corrected[0].split(b"\0") if entry]
-        git(root, "--literal-pathspecs", "add", "--", *paths)
-        if git(root, "diff", "--cached", "--binary", "HEAD", "--") != corrected[1]:
+        diff_args = ["diff", "--binary"]
+        if self.include_existing:
+            diff_args.append("--no-renames")
+            git(root, "add", "-A", "--", ".")
+        else:
+            paths = [os.fsdecode(entry[3:]) for entry in corrected[0].split(b"\0") if entry]
+            git(root, "--literal-pathspecs", "add", "--", *paths)
+        if git(root, *diff_args, "--cached", "HEAD", "--") != corrected[1]:
             raise ValueError("Staged corrections differ from validated changes")
         if git(root, "diff", "--binary", "--"):
             raise ValueError("Unstaged changes appeared before commit")
@@ -183,7 +215,7 @@ class Publication:
         revision = git(root, "rev-parse", "HEAD").strip()
         if status(root) or git(root, "rev-parse", "HEAD^").strip() != original[1]:
             raise ValueError("Unexpected changes after commit; refusing push")
-        if git(root, "diff", "--binary", "HEAD^", "HEAD", "--") != corrected[1]:
+        if git(root, *diff_args, "HEAD^", "HEAD", "--") != corrected[1]:
             raise ValueError("Commit differs from validated corrections")
         if git(root, "rev-list", "--parents", "-1", "HEAD").split() != [revision, original[1]]:
             raise ValueError("Unexpected commit ancestry")
