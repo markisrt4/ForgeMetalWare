@@ -115,14 +115,18 @@ def run(
         and _equivalent_termux_compilers()
     )
     for settings in variants:
-        if aliases and settings.get("compiler") == "gcc" and any(
-            other.get("compiler") == "clang"
-            and all(
-                settings.get(key) == other.get(key)
-                for key in settings.keys() | other.keys()
-                if key not in {"compiler", "directory"}
+        if (
+            aliases
+            and settings.get("compiler") == "gcc"
+            and any(
+                other.get("compiler") == "clang"
+                and all(
+                    settings.get(key) == other.get(key)
+                    for key in settings.keys() | other.keys()
+                    if key not in {"compiler", "directory"}
+                )
+                for other in variants
             )
-            for other in variants
         ):
             print(
                 f"Native variant: {settings.get('directory')} SKIP "
