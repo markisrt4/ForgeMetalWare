@@ -42,7 +42,10 @@ def test_invalid_matrix(tmp_path: Path, matrix: dict[str, object]) -> None:
 
 def test_matrix_continues_after_failure(tmp_path: Path) -> None:
     variants = expand(tmp_path, {}, {"compilers": ["gcc", "clang"]})
-    with patch("forge_ci.native_matrix.build", side_effect=[1, 0]) as compile_project:
+    with (
+        patch("forge_ci.native_matrix._equivalent_termux_compilers", return_value=False),
+        patch("forge_ci.native_matrix.build", side_effect=[1, 0]) as compile_project,
+    ):
         assert run(tmp_path, ["src"], variants, "build") == 1
         assert compile_project.call_count == 2
 
