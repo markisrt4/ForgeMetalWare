@@ -44,3 +44,23 @@ def propose_include(path: Path, full_header: str, forward_header: str) -> Includ
     if count != 1:
         raise ValueError("Expected exactly one matching literal include")
     return IncludeProposal(path, original, proposed)
+
+
+def propose_implementation_include(
+    path: Path, full_header: str
+) -> IncludeProposal | None:
+    """Insert a full include at the start of an explicitly selected source."""
+    if path.suffix not in {".cpp", ".cc", ".cxx"}:
+        raise ValueError("Expected a C++ implementation file")
+    if not re.fullmatch(r"[A-Za-z0-9_./+-]+", full_header):
+        raise ValueError("Unsupported include path")
+    with path.open(encoding="utf-8", newline="") as stream:
+        original = stream.read()
+    if original.startswith("\ufeff"):
+        raise ValueError("Source with byte-order mark requires manual editing")
+    newline = "\r\n" if "\r\n" in original else "\n"
+    directive = f'#include "{full_header}"'
+    # Do not assume an existing conditional include is unconditional.
+    if original.startswith(directive + newline):
+        return None
+    return IncludeProposal(path, original, directive + newline + original)
