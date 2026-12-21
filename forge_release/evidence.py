@@ -89,9 +89,13 @@ def validate(root: Path, repository: str) -> int:
     if not python.exists():
         python = runtime / "bin/python"
     command = [str(python), "-I", "-m", "forge_ci", "validate", "--profile", "release"]
-    receipt = dict(
-        revision=sha, repository=repository, tooling=tooling(), command=command, state="failed"
-    )
+    receipt = {
+        "revision": sha,
+        "repository": repository,
+        "tooling": tooling(),
+        "command": command,
+        "state": "failed",
+    }
     record("validation", scope, receipt)
     status = subprocess.call(
         command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
