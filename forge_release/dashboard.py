@@ -28,6 +28,7 @@ from forge_release.provider import GitHub
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
 LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
+COMPACT_LABELS = ("Home", "Runs", "Repos", "Tools", "Jobs", "Logs")
 
 
 def report_lines(data: Record, depth: int = 0) -> list[str]:
@@ -108,6 +109,7 @@ def release_overview(args: argparse.Namespace) -> Record:
     result: Record = {
         "revision": args.revision or "Unknown",
         "local validation": "UNKNOWN",
+        "next action": "Inspect checkout and run local release validation",
         "hosted qualification": "UNKNOWN",
         "main integration": "UNKNOWN",
         "official packaging": "NOT VERIFIED",
@@ -122,6 +124,7 @@ def release_overview(args: argparse.Namespace) -> Record:
         if local.get("revision") == args.revision:
             require_local(args.repository, args.revision)
             result["local validation"] = "VERIFIED"
+            result["next action"] = "Inspect required hosted qualification"
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         pass
     if not args.repository or not args.revision or not args.branch:
@@ -130,6 +133,8 @@ def release_overview(args: argparse.Namespace) -> Record:
     rules = policy.get("policy", {})
     workflows = rules.get("qualification", [])
     if args.repository.casefold() != str(policy.get("distribution", "")).casefold():
+        result["hosted qualification"] = "Repository differs from profile distribution"
+        result["next action"] = "Verify repository identity and profile configuration"
         return result
     provider = GitHub(args.repository)
     states: Record = {}
@@ -191,10 +196,8 @@ class ReleaseView(LiveReport):
         content = Text(no_wrap=True, overflow="ellipsis")
         content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
         content.append(f"{self.args.branch or 'Current branch'}\n", style="dim")
-        for index, label in enumerate(LABELS):
-            if width < 65 and abs(index - nav.index) > 1:
-                continue
-            content.append(label + "  ", style="reverse cyan" if index == nav.index else "dim")
+        for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
+            content.append(label + " ", style="reverse cyan" if index == nav.index else "dim")
         content.append("\n\n")
         count = max(1, height - 10)
         selected = min(nav.offset, max(0, len(self.lines) - 1))
@@ -204,10 +207,20 @@ class ReleaseView(LiveReport):
                 "red" if line.startswith("FAILURE") else
                 "cyan" if line.startswith(("IN_PROGRESS", "QUEUED")) else ""
             )
+            if line.endswith(": VERIFIED"):
+                style = "green"
+            elif line.endswith((": UNKNOWN", ": NOT VERIFIED", ": NO POLICY")):
+                style = "dim"
+            elif line.endswith((": NOT INTEGRATED", ": REQUIRED")):
+                style = "yellow"
+            if line.startswith("revision: ") and len(line) == 50:
+                line = line[:18]
             content.append(("> " if index == selected else "  ") + line + "\n",
-                           style=("reverse " + style).strip() if index == selected else style)
-        content.append("\n←/→ Tabs  ↑/↓ Select  Enter Jobs\n", style="cyan")
-        content.append("L Logs  R Refresh  C Copy  Q Quit\n: Command", style="cyan")
+                           style=("bold " + style).strip() if index == selected else style)
+        content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
+        if VIEWS[nav.index] in {"status", "jobs", "logs"}:
+            content.append("Enter Jobs  L Logs\n", style="cyan")
+        content.append("r Refresh  c Copy  q Quit  : Cmd", style="cyan")
         return Panel(content, title="Forge Release", border_style="cyan",
                      subtitle="Refreshing..." if self.loading else LABELS[nav.index])
 
@@ -291,9 +304,9 @@ def dashboard(args: argparse.Namespace) -> int:
             if not select.select([view.input_fd], [], [], 0.25)[0]:
                 continue
             key = os.read(view.input_fd, 12).decode(errors="ignore")
-            if key in {"q", "\x04"}:
+            if key.lower() in {"q", "\x04"}:
                 break
-            if key == "c":
+            if key.lower() == "c":
                 copy("\n".join(view.lines).encode())
             elif key in {"\r", "\n", "L"}:
                 view.open_run("logs" if key == "L" else "jobs")
@@ -319,7 +332,7 @@ def dashboard(args: argparse.Namespace) -> int:
                     view.lines = ["Loading view..."]
                     view.rows = []
                     view.load()
-                elif key == "r":
+                elif key.lower() == "r":
                     view.load()
                 view.refresh()
         return 0
