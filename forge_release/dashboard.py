@@ -1,13 +1,14 @@
-"""Keyboard-driven release views sharing Forge terminal recovery and CLI guards."""
+"""Interactive release monitoring with bounded, asynchronous read-only views."""
 
 import argparse
-import json
 import os
+import queue
 import select
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,24 +16,54 @@ from pathlib import Path
 from rich.panel import Panel
 from rich.text import Text
 
-from forge_core.redaction import sanitize
 from forge_core.clipboard import copy
+from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
+from forge_core.redaction import sanitize
 from forge_release.console import execute, options
 
-VIEWS = ("session", "candidate", "versions", "ecosystem", "releases", "workflows", "status",
-         "jobs", "logs", "artifacts", "qualification", "certification")
+VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
+LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
+
+
+def report_lines(data: Record, depth: int = 0) -> list[str]:
+    """Render structured records without JSON punctuation or markup."""
+    lines: list[str] = []
+    for key, value in data.items():
+        label = str(key).replace("_", " ")
+        if isinstance(value, dict):
+            lines.append("  " * depth + label)
+            lines.extend(report_lines(value, depth + 1) or ["  " * (depth + 1) + "None"])
+        elif isinstance(value, list):
+            lines.append("  " * depth + label)
+            for item in value:
+                if isinstance(item, dict):
+                    lines.extend(report_lines(item, depth + 1))
+                else:
+                    lines.append("  " * (depth + 1) + str(item))
+        else:
+            lines.append("  " * depth + f"{label}: {value}")
+    return lines
+
+
+def run_lines(rows: list[Record]) -> list[str]:
+    """Keep one selectable line per workflow run."""
+    return [
+        f"{str(row.get('conclusion') or row.get('status') or 'unknown').upper():12} "
+        f"{row.get('name', 'Workflow')} #{row.get('id', '?')}"
+        for row in rows
+    ]
 
 
 @dataclass
 class Navigation:
-    """Keep navigation independent of terminal size and provider calls."""
+    """Keep selection independent of provider calls."""
 
     index: int = 0
     offset: int = 0
 
     def move(self, key: str) -> None:
-        """Move between views or scroll a long report."""
+        """Navigate tabs or select a row."""
         if key in ("h", "l", "\t", "\x1b[C", "\x1b[D"):
             self.index = (self.index + (-1 if key in ("h", "\x1b[D") else 1)) % len(VIEWS)
             self.offset = 0
@@ -40,48 +71,127 @@ class Navigation:
             self.offset = max(0, self.offset + (1 if key in ("j", "\x1b[B") else -1))
 
 
+def read_view(args: argparse.Namespace, name: str) -> Record:
+    """Fetch only the selected read-only view."""
+    if name == "overview":
+        candidate = argparse.Namespace(**vars(args))
+        candidate.action = "candidate"
+        try:
+            local = execute(candidate)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            local = {"state": "unknown", "detail": sanitize(str(exc))}
+        return {"candidate": local, "qualification": "Not established by this overview",
+                "next": "Open Runs to inspect hosted qualification"}
+    args.action = name
+    return execute(args)
+
+
 class ReleaseView(LiveReport):
-    """Reuse LiveReport input mode, screen recovery and adaptive rendering."""
+    """Render structured views while provider requests run off the input loop."""
 
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.navigation = Navigation()
-        self.body = "Press r to load the selected view."
+        self.lines = ["Loading release overview..."]
+        self.rows: list[Record] = []
+        self.selected_run: int | None = args.run[0] if args.run else None
+        self.results: queue.Queue[tuple[int, Record]] = queue.Queue()
+        self.pending = False
+        self.generation = 0
+        self.loading = False
         self.started_at = time.monotonic()
         super().__init__(title="Forge Release", show_pytest=False)
 
     def dashboard(self) -> Panel:
         width, height = shutil.get_terminal_size()
-        view = VIEWS[self.navigation.index]
-        label = f"{view} · {int(time.monotonic() - self.started_at)}s"
-        if width > 65:
-            label = f"Forge Release · {self.args.repository or 'local'} · {label}"
-        lines = self.body.splitlines()
-        count = max(1, height - 6)
-        start = min(max(0, len(lines) - count), self.navigation.offset)
-        content = Text("\n".join(lines[start:start + count]), no_wrap=True, overflow="ellipsis")
-        content.append("\n\nh/l view  j/k scroll  r reload  : command  c copy  q quit", style="cyan")
-        return Panel(content, title=Text(label), subtitle=f"{start + 1}/{max(1, len(lines))}")
+        nav = self.navigation
+        content = Text(no_wrap=True, overflow="ellipsis")
+        content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
+        content.append(f"{self.args.branch or 'Current branch'}\n", style="dim")
+        for index, label in enumerate(LABELS):
+            if width < 65 and abs(index - nav.index) > 1:
+                continue
+            content.append(label + "  ", style="reverse cyan" if index == nav.index else "dim")
+        content.append("\n\n")
+        count = max(1, height - 10)
+        selected = min(nav.offset, max(0, len(self.lines) - 1))
+        start = max(0, selected - count + 1)
+        for index, line in enumerate(self.lines[start:start + count], start):
+            style = "green" if line.startswith("SUCCESS") else (
+                "red" if line.startswith("FAILURE") else
+                "cyan" if line.startswith(("IN_PROGRESS", "QUEUED")) else ""
+            )
+            content.append(("> " if index == selected else "  ") + line + "\n",
+                           style=("reverse " + style).strip() if index == selected else style)
+        content.append("\n←/→ Tabs  ↑/↓ Select  Enter Jobs\n", style="cyan")
+        content.append("L Logs  R Refresh  C Copy  Q Quit\n: Command", style="cyan")
+        return Panel(content, title="Forge Release", border_style="cyan",
+                     subtitle="Refreshing..." if self.loading else LABELS[nav.index])
 
     def load(self) -> None:
+        """Schedule one request at a time; discard results for obsolete tabs."""
+        self.generation += 1
+        self.pending = True
+        self.start_request()
+
+    def start_request(self) -> None:
+        """Start a bounded background read."""
+        if self.loading or not self.pending:
+            return
+        self.pending = False
+        self.loading = True
+        generation = self.generation
+        name = VIEWS[self.navigation.index]
         args = argparse.Namespace(**vars(self.args))
-        args.action = VIEWS[self.navigation.index]
-        if args.action == "certification":
-            args.action = "ecosystem"
+        if name in {"jobs", "logs"}:
+            args.run = [self.selected_run] if self.selected_run is not None else []
+
+        def worker() -> None:
+            try:
+                data = read_view(args, name)
+            except Exception as exc:
+                data = {"error": sanitize(str(exc))}
+            self.results.put((generation, data))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def collect(self) -> None:
+        """Apply completed reads on the input thread."""
         try:
-            data = execute(args)
-            if VIEWS[self.navigation.index] == "certification":
-                data = {name: row["certification"] for name, row in data["repositories"].items()}
-            self.body = sanitize(data.get("logs") or json.dumps(data, indent=2))
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-            self.body = sanitize(str(exc))
+            generation, data = self.results.get_nowait()
+        except queue.Empty:
+            return
+        self.loading = False
+        if generation == self.generation:
+            self.rows = data.get("runs", [])
+            if "runs" in data:
+                lines = run_lines(self.rows)
+            elif "logs" in data:
+                lines = str(data["logs"]).splitlines()
+            else:
+                lines = report_lines(data)
+            self.lines = [sanitize(line) for line in lines] or ["No matching records"]
+            self.navigation.offset = min(self.navigation.offset, len(self.lines) - 1)
+        self.start_request()
         self.refresh()
+
+    def open_run(self, target: str) -> None:
+        """Drill into the selected run without changing hosted state."""
+        if VIEWS[self.navigation.index] == "status" and self.rows:
+            row = self.rows[min(self.navigation.offset, len(self.rows) - 1)]
+            self.selected_run = int(row["id"])
+        if self.selected_run is not None:
+            self.navigation.index = VIEWS.index(target)
+            self.navigation.offset = 0
+            self.lines = ["Loading selected run..."]
+            self.load()
 
 
 def dashboard(args: argparse.Namespace) -> int:
-    """Never perform a write from a navigation keystroke."""
+    """Monitor read-only views; delegate explicit commands to existing guards."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Use status --json outside an interactive terminal")
+    args.repository = args.repository or profile(args.profile).get("distribution", "")
     view = ReleaseView(args)
     try:
         if view.input_fd is None or view.live is None:
@@ -89,16 +199,20 @@ def dashboard(args: argparse.Namespace) -> int:
         view.load()
         refresh = time.monotonic() + 15
         while view.input_fd is not None:
-            if not select.select([view.input_fd], [], [], 1)[0]:
-                if VIEWS[view.navigation.index] in {"status", "jobs"} and time.monotonic() >= refresh:
+            view.collect()
+            if time.monotonic() >= refresh:
+                if VIEWS[view.navigation.index] in {"status", "jobs"} and not view.loading:
                     view.load()
-                    refresh = time.monotonic() + 15
+                refresh = time.monotonic() + 15
+            if not select.select([view.input_fd], [], [], 0.25)[0]:
                 continue
             key = os.read(view.input_fd, 12).decode(errors="ignore")
             if key in {"q", "\x04"}:
                 break
             if key == "c":
-                copy(view.body.encode())
+                copy("\n".join(view.lines).encode())
+            elif key in {"\r", "\n", "L"}:
+                view.open_run("logs" if key == "L" else "jobs")
             elif key == ":":
                 view.close()
                 try:
@@ -116,7 +230,12 @@ def dashboard(args: argparse.Namespace) -> int:
             else:
                 previous = view.navigation.index
                 view.navigation.move(key)
-                if previous != view.navigation.index or key in {"r", "\r", "\n"}:
+                view.navigation.offset = min(view.navigation.offset, len(view.lines) - 1)
+                if previous != view.navigation.index:
+                    view.lines = ["Loading view..."]
+                    view.rows = []
+                    view.load()
+                elif key == "r":
                     view.load()
                 view.refresh()
         return 0
