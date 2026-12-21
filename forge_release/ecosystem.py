@@ -118,12 +118,12 @@ def verify_artifact(provider: Provider, number: int, platform: str, consumer: st
             digest = verify_candidate(root, version, platform)
     except (zipfile.BadZipFile, KeyError) as exc:
         raise ValueError("Incomplete consumer evidence archive") from exc
-    return dict(
-        artifact=matches[0]["digest"],
-        manifest=digest,
-        workflow_revision=workflow,
-        platform_version=version,
-    )
+    return {
+        "artifact": matches[0]["digest"],
+        "manifest": digest,
+        "workflow_revision": workflow,
+        "platform_version": version,
+    }
 
 
 def qualify(args: argparse.Namespace, policy: Record, root: Path) -> Record:
@@ -255,15 +255,15 @@ def promote(args: argparse.Namespace, policy: Record, provider: Provider) -> Rec
     previous = provider.revision(branch) if branch else None
     approval(
         args,
-        dict(
-            version=number,
-            revision=sha,
-            manifest=digest,
-            consumers=consumers,
-            gate=args.gate,
-            branch=branch,
-            previous=previous,
-        ),
+        {
+            "version": number,
+            "revision": sha,
+            "manifest": digest,
+            "consumers": consumers,
+            "gate": args.gate,
+            "branch": branch,
+            "previous": previous,
+        },
     )
     if branch and previous != sha:
         provider.integrate(branch, sha)
