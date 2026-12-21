@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from rich.panel import Panel
 from rich.text import Text
@@ -21,6 +22,9 @@ from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
+from forge_release.evidence import require_local
+from forge_release.operations import gate
+from forge_release.provider import GitHub
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
 LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
@@ -71,17 +75,96 @@ class Navigation:
             self.offset = max(0, self.offset + (1 if key in ("j", "\x1b[B") else -1))
 
 
+def git_context(args: argparse.Namespace) -> None:
+    """Use the current checkout for monitoring unless explicitly overridden."""
+    def git(*command: str) -> str:
+        return subprocess.check_output(
+            ["git", *command], text=True, stderr=subprocess.DEVNULL, timeout=3
+        ).strip()
+
+    try:
+        remote = git("remote", "get-url", "origin")
+        if remote.startswith("git@github.com:"):
+            repository = remote.split(":", 1)[1]
+        else:
+            parsed = urlsplit(remote)
+            repository = parsed.path.strip("/") if parsed.hostname == "github.com" else ""
+        repository = repository.removesuffix(".git")
+        if repository.count("/") != 1:
+            return
+        if args.repository and args.repository.casefold() != repository.casefold():
+            return
+        args.repository = args.repository or repository
+        branch = git("branch", "--show-current")
+        if not args.branch or args.branch == branch:
+            args.branch = args.branch or branch
+            args.revision = args.revision or git("rev-parse", "HEAD")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+
+
+def release_overview(args: argparse.Namespace) -> Record:
+    """Display exact evidence, never infer publication readiness."""
+    result: Record = {
+        "revision": args.revision or "Unknown",
+        "local validation": "UNKNOWN",
+        "hosted qualification": "UNKNOWN",
+        "main integration": "UNKNOWN",
+        "official packaging": "NOT VERIFIED",
+        "publication": "NOT VERIFIED",
+        "consumer certification": "NOT VERIFIED",
+    }
+    candidate = argparse.Namespace(**vars(args))
+    candidate.action = "candidate"
+    try:
+        local = execute(candidate)
+        result["version"] = local.get("version", "Unknown")
+        if local.get("revision") == args.revision:
+            require_local(args.repository, args.revision)
+            result["local validation"] = "VERIFIED"
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    if not args.repository or not args.revision or not args.branch:
+        return result
+    policy = profile(args.profile)
+    rules = policy.get("policy", {})
+    workflows = rules.get("qualification", [])
+    if args.repository.casefold() != str(policy.get("distribution", "")).casefold():
+        return result
+    provider = GitHub(args.repository)
+    states: Record = {}
+    for workflow in workflows:
+        states[workflow] = "UNKNOWN"
+        try:
+            rows = provider.runs(args.branch, args.revision, workflow)
+            if rows:
+                row = rows[0]
+                if row.get("status") != "completed":
+                    states[workflow] = str(row.get("status", "unknown")).upper()
+                elif row.get("conclusion") != "success":
+                    states[workflow] = str(row.get("conclusion", "unknown")).upper()
+                else:
+                    gate(provider, row["id"], args.repository, args.revision,
+                         args.branch, workflow)
+                    states[workflow] = "VERIFIED"
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            pass
+    result["hosted qualification"] = states or "NO POLICY"
+    target = rules.get("branch")
+    if target:
+        try:
+            result["main integration"] = (
+                "VERIFIED" if provider.revision(target) == args.revision else "NOT INTEGRATED"
+            )
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            pass
+    return result
+
+
 def read_view(args: argparse.Namespace, name: str) -> Record:
     """Fetch only the selected read-only view."""
     if name == "overview":
-        candidate = argparse.Namespace(**vars(args))
-        candidate.action = "candidate"
-        try:
-            local = execute(candidate)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            local = {"state": "unknown", "detail": sanitize(str(exc))}
-        return {"candidate": local, "qualification": "Not established by this overview",
-                "next": "Open Runs to inspect hosted qualification"}
+        return release_overview(args)
     args.action = name
     return execute(args)
 
@@ -191,6 +274,7 @@ def dashboard(args: argparse.Namespace) -> int:
     """Monitor read-only views; delegate explicit commands to existing guards."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Use status --json outside an interactive terminal")
+    git_context(args)
     args.repository = args.repository or profile(args.profile).get("distribution", "")
     view = ReleaseView(args)
     try:
@@ -201,7 +285,7 @@ def dashboard(args: argparse.Namespace) -> int:
         while view.input_fd is not None:
             view.collect()
             if time.monotonic() >= refresh:
-                if VIEWS[view.navigation.index] in {"status", "jobs"} and not view.loading:
+                if VIEWS[view.navigation.index] in {"overview", "status", "jobs"} and not view.loading:
                     view.load()
                 refresh = time.monotonic() + 15
             if not select.select([view.input_fd], [], [], 0.25)[0]:
