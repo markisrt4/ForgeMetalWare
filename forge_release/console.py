@@ -134,20 +134,33 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
         return {"channel": branch, "revision": args.revision}
     if action in {"qualification", "integrate"}:
         sha = args.revision
-        if not args.gate or not args.branch or not args.workflow:
-            raise ValueError("Supply --gate, --branch, --workflow and --revision")
+        if not args.branch or not sha:
+            raise ValueError("Supply --branch and --revision")
+        if action == "qualification" and (not args.gate or not args.workflow):
+            raise ValueError("Supply --gate and --workflow")
         local = require_local(repo, sha)
-        run = gate(provider, args.gate, repo, sha, args.branch, args.workflow)
+        if action == "qualification":
+            run = gate(provider, args.gate, repo, sha, args.branch, args.workflow)
+            gates = {args.workflow: run["id"]}
+        else:
+            rules = policy.get("policy", {})
+            required = rules.get("qualification", [])
+            if policy.get("distribution") != repo or not required or len(set(required)) != len(required):
+                raise ValueError("Integration requires an explicit matching qualification policy")
+            if args.gate or args.workflow or len(args.run) != len(required) or len(set(args.run)) != len(required):
+                raise ValueError("Supply one distinct --run per required workflow, in policy order")
+            gates = {workflow: gate(provider, number, repo, sha, args.branch, workflow)["id"]
+                     for workflow, number in zip(required, args.run, strict=True)}
         if provider.revision(args.branch) != sha:
             raise ValueError("Source branch moved")
-        result: Record = {"local": local, "gate": run["id"], "revision": sha}
+        result: Record = {"local": local, "gates": gates, "revision": sha}
         if action == "integrate":
             rules = policy.get("policy", {})
-            if policy.get("distribution") != repo or rules.get("qualification") != [args.workflow]:
-                raise ValueError("Integration requires an explicit matching qualification policy")
             target = rules["branch"]
             before = provider.revision(target)
             approval(args, dict(result, target=target, previous=before))
+            if provider.revision(args.branch) != sha or provider.revision(target) != before:
+                raise ValueError("Source or target branch moved after approval")
             if before != sha:
                 provider.integrate(target, sha)
             if provider.revision(target) != sha:
