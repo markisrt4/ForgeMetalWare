@@ -87,7 +87,7 @@ def candidate(args: argparse.Namespace) -> Record:
         raise ValueError("Candidate is not the requested source revision")
     if args.action == "package":
         require_local(args.repository, sha)
-        approval(args, dict(revision=sha, version=number, output=str(args.dist.absolute())))
+        approval(args, {"revision": sha, "version": number, "output": str(args.dist.absolute())})
         from forge_core.platform import project_environment
 
         runtime = Path(os.environ.get("FORGE_RUNTIME", sys.prefix))
@@ -102,7 +102,7 @@ def candidate(args: argparse.Namespace) -> Record:
         )
         if checkout(root) != sha:
             raise ValueError("Source changed during packaging")
-    result: Record = dict(revision=sha, version=number, tooling=tooling(), state="unknown")
+    result: Record = {"revision": sha, "version": number, "tooling": tooling(), "state": "unknown"}
     if args.dist.exists() or args.action == "package":
         result.update(manifest=verify_candidate(args.dist, number, sha), state="verified")
     return result
@@ -195,7 +195,7 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             raise ValueError("Select a distinct candidate channel in the distribution profile")
         require_local(repo, args.revision)
         previous = provider.revision(branch)
-        approval(args, dict(branch=branch, previous=previous, revision=args.revision))
+        approval(args, {"branch": branch, "previous": previous, "revision": args.revision})
         if previous != args.revision:
             provider.integrate(branch, args.revision)
         if provider.revision(branch) != args.revision:
@@ -279,7 +279,7 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             or run["path"].endswith(("package-release.yml", "resume-release.yml"))
         ):
             raise ValueError("Only failed non-publication runs can be retried")
-        operation = dict(run=number, attempt=run["run_attempt"], revision=run["head_sha"])
+        operation = {"run": number, "attempt": run["run_attempt"], "revision": run["head_sha"]}
         token = approval(args, operation)
         reserve(token)
         record("operation", token, dict(operation, state="pending"))
