@@ -147,10 +147,15 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             required = rules.get("qualification", [])
             if policy.get("distribution") != repo or not required or len(set(required)) != len(required):
                 raise ValueError("Integration requires an explicit matching qualification policy")
-            if args.gate or args.workflow or len(args.run) != len(required) or len(set(args.run)) != len(required):
+            numbers = args.run
+            if len(required) == 1 and args.gate and args.workflow == required[0] and not numbers:
+                numbers = [args.gate]
+            elif args.gate or args.workflow:
+                raise ValueError("Use --run for multiple qualification workflows")
+            if len(numbers) != len(required) or len(set(numbers)) != len(required):
                 raise ValueError("Supply one distinct --run per required workflow, in policy order")
             gates = {workflow: gate(provider, number, repo, sha, args.branch, workflow)["id"]
-                     for workflow, number in zip(required, args.run, strict=True)}
+                     for workflow, number in zip(required, numbers, strict=True)}
         if provider.revision(args.branch) != sha:
             raise ValueError("Source branch moved")
         result: Record = {"local": local, "gates": gates, "revision": sha}
