@@ -156,7 +156,13 @@ class GitHub:
         scope = f"/workflows/{quote(workflow, safe='')}" if workflow else ""
         query = urlencode({k: v for k, v in {"branch": branch, "head_sha": revision}.items() if v})
         url = f"{self.base}/actions{scope}/runs"
-        return pages(url + ("?" + query if query else ""), "workflow_runs")
+        separator = "&" if query else "?"
+        endpoint = url + ("?" + query if query else "")
+        response = request(f"{endpoint}{separator}per_page=20&page=1")
+        rows = response["workflow_runs"]
+        if not isinstance(rows, list):
+            raise ValueError("Invalid workflow run response")
+        return [row for row in rows if not revision or row["head_sha"] == revision][:20]
 
     def run(self, number: int) -> Record:
         return dict(request(f"{self.base}/actions/runs/{number}"))
