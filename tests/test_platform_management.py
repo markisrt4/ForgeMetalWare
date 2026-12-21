@@ -84,7 +84,9 @@ def test_profiles_and_bounds(user: Path) -> None:
         requirements({"exact": "1.0.0"}, {"exact": "2.0.0"})
 
 
-@pytest.mark.parametrize(("marker", "language"), [("CMakeLists.txt", "cpp"), ("pyproject.toml", "python")])
+@pytest.mark.parametrize(
+    ("marker", "language"), [("CMakeLists.txt", "cpp"), ("pyproject.toml", "python")]
+)
 def test_preview(user: Path, marker: str, language: str) -> None:
     """Never overwrite a consumer hook or application environment."""
     (user / marker).touch()

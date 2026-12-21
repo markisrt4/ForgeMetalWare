@@ -78,6 +78,7 @@ class Navigation:
 
 def git_context(args: argparse.Namespace) -> None:
     """Use the current checkout for monitoring unless explicitly overridden."""
+
     def git(*command: str) -> str:
         return subprocess.check_output(
             ["git", *command], text=True, stderr=subprocess.DEVNULL, timeout=3
@@ -149,8 +150,7 @@ def release_overview(args: argparse.Namespace) -> Record:
                 elif row.get("conclusion") != "success":
                     states[workflow] = str(row.get("conclusion", "unknown")).upper()
                 else:
-                    gate(provider, row["id"], args.repository, args.revision,
-                         args.branch, workflow)
+                    gate(provider, row["id"], args.repository, args.revision, args.branch, workflow)
                     states[workflow] = "VERIFIED"
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
             pass
@@ -202,10 +202,17 @@ class ReleaseView(LiveReport):
         count = max(1, height - 10)
         selected = min(nav.offset, max(0, len(self.lines) - 1))
         start = max(0, selected - count + 1)
-        for index, line in enumerate(self.lines[start:start + count], start):
-            style = "green" if line.startswith("SUCCESS") else (
-                "red" if line.startswith("FAILURE") else
-                "cyan" if line.startswith(("IN_PROGRESS", "QUEUED")) else ""
+        for index, line in enumerate(self.lines[start : start + count], start):
+            style = (
+                "green"
+                if line.startswith("SUCCESS")
+                else (
+                    "red"
+                    if line.startswith("FAILURE")
+                    else "cyan"
+                    if line.startswith(("IN_PROGRESS", "QUEUED"))
+                    else ""
+                )
             )
             if line.endswith(": VERIFIED"):
                 style = "green"
@@ -215,14 +222,20 @@ class ReleaseView(LiveReport):
                 style = "yellow"
             if line.startswith("revision: ") and len(line) == 50:
                 line = line[:18]
-            content.append(("> " if index == selected else "  ") + line + "\n",
-                           style=("bold " + style).strip() if index == selected else style)
+            content.append(
+                ("> " if index == selected else "  ") + line + "\n",
+                style=("bold " + style).strip() if index == selected else style,
+            )
         content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
         if VIEWS[nav.index] in {"status", "jobs", "logs"}:
             content.append("Enter Jobs  L Logs\n", style="cyan")
         content.append("r Refresh  c Copy  q Quit  : Cmd", style="cyan")
-        return Panel(content, title="Forge Release", border_style="cyan",
-                     subtitle="Refreshing..." if self.loading else LABELS[nav.index])
+        return Panel(
+            content,
+            title="Forge Release",
+            border_style="cyan",
+            subtitle="Refreshing..." if self.loading else LABELS[nav.index],
+        )
 
     def load(self) -> None:
         """Schedule one request at a time; discard results for obsolete tabs."""
@@ -298,7 +311,10 @@ def dashboard(args: argparse.Namespace) -> int:
         while view.input_fd is not None:
             view.collect()
             if time.monotonic() >= refresh:
-                if VIEWS[view.navigation.index] in {"overview", "status", "jobs"} and not view.loading:
+                if (
+                    VIEWS[view.navigation.index] in {"overview", "status", "jobs"}
+                    and not view.loading
+                ):
                     view.load()
                 refresh = time.monotonic() + 15
             if not select.select([view.input_fd], [], [], 0.25)[0]:

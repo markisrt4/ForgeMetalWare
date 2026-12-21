@@ -15,10 +15,23 @@ from contextlib import closing
 from pathlib import Path
 
 from forge_core.ecosystem import (
-    CHANNELS, Record, contract, location, profile, profiles, requirements,
+    CHANNELS,
+    Record,
+    contract,
+    location,
+    profile,
+    profiles,
+    requirements,
 )
 from forge_core.platform import (
-    activate, database, diagnostics, project_environment, resolve, runtime_digest, snapshot, tool_version,
+    activate,
+    database,
+    diagnostics,
+    project_environment,
+    resolve,
+    runtime_digest,
+    snapshot,
+    tool_version,
 )
 
 
@@ -45,29 +58,58 @@ def install(directory: Path, number: str, digest: str, offline: bool) -> Path:
                 raise ValueError("Refusing to replace an immutable version")
             current = Path(existing["directory"])
             with closing(database()) as db:
-                seal = db.execute("SELECT content FROM integrity WHERE version=?", (number,)).fetchone()
+                seal = db.execute(
+                    "SELECT content FROM integrity WHERE version=?", (number,)
+                ).fetchone()
                 if not seal or runtime_digest(current) != seal[0]:
                     raise ValueError("Installed runtime has changed")
             return current
         target = location() / "versions" / f"{number}-{uuid.uuid4().hex}"
-        env = dict(os.environ, PIP_CACHE_DIR=str(location("cache") / "pip"),
-                   PIP_DISABLE_PIP_VERSION_CHECK="1", PYTHONNOUSERSITE="1")
+        env = dict(
+            os.environ,
+            PIP_CACHE_DIR=str(location("cache") / "pip"),
+            PIP_DISABLE_PIP_VERSION_CHECK="1",
+            PYTHONNOUSERSITE="1",
+        )
         try:
             subprocess.run([sys.executable, "-I", "-m", "venv", str(target)], check=True, env=env)
             python = str(target / "bin/python")
             options = ["--no-index", "--find-links", str(directory)] if offline else []
-            subprocess.run([python, "-I", "-m", "pip", "install", *options, str(work / wheel)],
-                           env=env, stdout=sys.stderr, check=True)
-            subprocess.run([python, "-I", "-c",
-                            ("import sys,forge_core.platform,forge_release.cli,forge_ci.cli;"
-                            "from importlib.metadata import version;"
-                            "sys.exit(version('forge-ci') != sys.argv[1])"), number], check=True)
-            subprocess.run([python, "-I", "-m", "pip", "check"], check=True, env=env, stdout=sys.stderr)
+            subprocess.run(
+                [python, "-I", "-m", "pip", "install", *options, str(work / wheel)],
+                env=env,
+                stdout=sys.stderr,
+                check=True,
+            )
+            subprocess.run(
+                [
+                    python,
+                    "-I",
+                    "-c",
+                    (
+                        "import sys,forge_core.platform,forge_release.cli,forge_ci.cli;"
+                        "from importlib.metadata import version;"
+                        "sys.exit(version('forge-ci') != sys.argv[1])"
+                    ),
+                    number,
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [python, "-I", "-m", "pip", "check"], check=True, env=env, stdout=sys.stderr
+            )
             revision = directory / "REVISION"
             with closing(database()) as db, db:
                 db.execute("INSERT INTO integrity VALUES(?,?)", (number, runtime_digest(target)))
-                db.execute("INSERT INTO runtime VALUES(?,?,?,?)",
-                           (number, digest, str(target), revision.read_text().strip() if revision.is_file() else ""))
+                db.execute(
+                    "INSERT INTO runtime VALUES(?,?,?,?)",
+                    (
+                        number,
+                        digest,
+                        str(target),
+                        revision.read_text().strip() if revision.is_file() else "",
+                    ),
+                )
         except Exception:
             if not any(r["directory"] == str(target) for r in snapshot()["versions"].values()):
                 shutil.rmtree(target, ignore_errors=True)
@@ -86,14 +128,28 @@ def provision(root: Path, runtime: Path) -> None:
     (site / "forgemetalware.pth").write_text(str(shared) + "\n")
     config = root / "forge-ci.toml"
     language = tomllib.loads(config.read_text()).get("language", "python")
-    env = dict(os.environ, FORGE_CI_PYTHON=str(python), FORGE_PROJECT_PYTHON=str(python),
-               PIP_CACHE_DIR=str(location("cache") / "pip"),
-               PATH=os.pathsep.join((str(python.parent), os.environ.get("PATH", os.defpath))))
+    env = dict(
+        os.environ,
+        FORGE_CI_PYTHON=str(python),
+        FORGE_PROJECT_PYTHON=str(python),
+        PIP_CACHE_DIR=str(location("cache") / "pip"),
+        PATH=os.pathsep.join((str(python.parent), os.environ.get("PATH", os.defpath))),
+    )
     if language in {"mixed", "python"}:
-        subprocess.run([str(runtime / "bin/forge-ci"), "--repo", str(root), "setup-tools"],
-                       cwd=root, env=env, stdout=sys.stderr, check=True)
-    subprocess.run([str(runtime / "bin/forge-ci"), "--repo", str(root), "consumer-setup"],
-                   cwd=root, env=env, stdout=sys.stderr, check=True)
+        subprocess.run(
+            [str(runtime / "bin/forge-ci"), "--repo", str(root), "setup-tools"],
+            cwd=root,
+            env=env,
+            stdout=sys.stderr,
+            check=True,
+        )
+    subprocess.run(
+        [str(runtime / "bin/forge-ci"), "--repo", str(root), "consumer-setup"],
+        cwd=root,
+        env=env,
+        stdout=sys.stderr,
+        check=True,
+    )
 
 
 def launch(name: str, args: list[str]) -> int:
@@ -107,7 +163,11 @@ def launch(name: str, args: list[str]) -> int:
     limits = requirements()
     if name != "forge":
         chosen = None
-        if name == "forge-release" and "--profile" in args and args.index("--profile") + 1 < len(args):
+        if (
+            name == "forge-release"
+            and "--profile" in args
+            and args.index("--profile") + 1 < len(args)
+        ):
             chosen = args[args.index("--profile") + 1]
         limits = contract(root, profile(chosen))
     if os.getenv("FORGE_CHANNEL") and name != "forge":
@@ -119,35 +179,53 @@ def launch(name: str, args: list[str]) -> int:
         return main(args)
     receipt = resolve(state, limits)
     runtime = Path(receipt["directory"])
-    env = dict(os.environ, FORGE_PLATFORM_VERSION=receipt["version"],
-               FORGE_PLATFORM_DIGEST=receipt["digest"], FORGE_RUNTIME=str(runtime))
+    env = dict(
+        os.environ,
+        FORGE_PLATFORM_VERSION=receipt["version"],
+        FORGE_PLATFORM_DIGEST=receipt["digest"],
+        FORGE_RUNTIME=str(runtime),
+    )
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
     env.pop("FORGE_PROJECT_PYTHON", None)
     env.pop("VIRTUAL_ENV", None)
     if name != "forge":
-        env["PATH"] = os.pathsep.join((str(Path.home() / ".local/bin"), env.get("PATH", os.defpath)))
+        env["PATH"] = os.pathsep.join(
+            (str(Path.home() / ".local/bin"), env.get("PATH", os.defpath))
+        )
     env["PIP_CACHE_DIR"] = str(location("cache") / "pip")
     if name == "forge-ci":
         python = project_environment(root, runtime) / "bin/python"
         env["FORGE_CI_PYTHON"] = str(python if python.exists() else runtime / "bin/python")
         if python.exists():
             env["FORGE_PROJECT_PYTHON"] = str(python)
-        if not python.exists() and {"setup", "setup-tools", "sync-tools", "consumer-setup"} & set(args):
+        if not python.exists() and {"setup", "setup-tools", "sync-tools", "consumer-setup"} & set(
+            args
+        ):
             raise ValueError("Use forge init --provision to isolate project dependencies")
     script = runtime / "bin" / name
     if name == "forge-ci" and "validate" in args:
         from forge_release.evidence import record
 
         def revision() -> str:
-            result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=False,
-                                    text=True, capture_output=True)
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, check=False, text=True, capture_output=True
+            )
             return result.stdout.strip() if result.returncode == 0 else "unknown"
 
         before = revision()
         status = subprocess.call([str(script), *args], env=env)
-        record("validation-run", str(root), {"revision": before, "final_revision": revision(),
-               "version": receipt["version"], "manifest": receipt["digest"], "exit_code": status})
+        record(
+            "validation-run",
+            str(root),
+            {
+                "revision": before,
+                "final_revision": revision(),
+                "version": receipt["version"],
+                "manifest": receipt["digest"],
+                "exit_code": status,
+            },
+        )
         return status
     os.execve(script, [str(script), *args], env)
 
@@ -155,7 +233,9 @@ def launch(name: str, args: list[str]) -> int:
 def main(arguments: list[str] | None = None) -> int:
     """Manage installations without altering consumer application environments."""
     parser = argparse.ArgumentParser(prog="forge")
-    parser.add_argument("action", choices=("install", "update", "version", "doctor", "rollback", "init", "profiles"))
+    parser.add_argument(
+        "action", choices=("install", "update", "version", "doctor", "rollback", "init", "profiles")
+    )
     parser.add_argument("--channel", choices=CHANNELS)
     parser.add_argument("--profile", choices=sorted(profiles()))
     parser.add_argument("--repo", type=Path, default=Path.cwd())
@@ -178,8 +258,11 @@ def main(arguments: list[str] | None = None) -> int:
             if args.dry_run:
                 parser.error("Use forge-release candidate for read-only verification")
             state = snapshot()
-            if (channel == "stable" and args.version == state["channels"].get("candidate")
-                    and args.version != state["channels"].get("stable")):
+            if (
+                channel == "stable"
+                and args.version == state["channels"].get("candidate")
+                and args.version != state["channels"].get("stable")
+            ):
                 raise ValueError("Use forge-release promote for an installed candidate")
             runtime = install(args.dist, args.version, args.sha256, args.offline)
             from forge_ci.register_commands import register_commands
@@ -212,7 +295,14 @@ def main(arguments: list[str] | None = None) -> int:
                     report["error"] = str(error)
         print(json.dumps(report, indent=None if args.json else 2))
         return 2 if "error" in report else 0
-    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        sqlite3.Error,
+        subprocess.SubprocessError,
+    ) as exc:
         print(f"Forge stopped: {exc}", file=sys.stderr)
         return 2
 

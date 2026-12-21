@@ -18,7 +18,11 @@ def tool_version() -> str:
     except PackageNotFoundError:
         import tomllib
 
-        return str(tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]["version"])
+        return str(
+            tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"][
+                "version"
+            ]
+        )
 
 
 def database() -> sqlite3.Connection:
@@ -92,8 +96,10 @@ def activate(channel: str, selected: str | None = None, *, expected: str = "") -
         if expected and receipt["digest"] != expected:
             raise ValueError("Installed manifest mismatch")
         if not row or row["active"] != target:
-            db.execute("INSERT OR REPLACE INTO channel VALUES(?,?,?)",
-                       (channel, target, row["active"] if row else None))
+            db.execute(
+                "INSERT OR REPLACE INTO channel VALUES(?,?,?)",
+                (channel, target, row["active"] if row else None),
+            )
         return str(target)
 
 
@@ -105,8 +111,16 @@ def project_environment(root: Path, runtime: Path) -> Path:
 
 def diagnostics(root: Path) -> Record:
     """Report legacy files and shell commands masking the shared installation."""
-    legacy = [p for p in ("ci/forge.lock", ".venv-quality/bin/forge-ci", ".venv/bin/forge-ci",
-                          "scripts/install_forge_ci.sh") if (root / p).exists()]
+    legacy = [
+        p
+        for p in (
+            "ci/forge.lock",
+            ".venv-quality/bin/forge-ci",
+            ".venv/bin/forge-ci",
+            "scripts/install_forge_ci.sh",
+        )
+        if (root / p).exists()
+    ]
     shadowed = {}
     for name in ("forge", "forge-ci", "forge-release"):
         found = shutil.which(name)

@@ -2,11 +2,11 @@
 
 import argparse
 import io
-import tempfile
-import zipfile
 import re
+import tempfile
 import time
 import tomllib
+import zipfile
 from pathlib import Path
 
 from forge_core.ecosystem import Record, contract, requirements
@@ -24,9 +24,12 @@ def inventory(policy: Record, root: Path, discover: bool = False) -> dict[str, R
     if "registry" in policy:
         registry = tomllib.loads((root / policy["registry"]).read_text())
         for name, entry in registry["repositories"].items():
-            result[name] = {"branch": entry.get("release", {}).get("branch", "main"),
-                            "dependencies": registry.get("release_dependencies", {}).get(name, []),
-                            "legacy": True, "enabled": bool(entry.get("release"))}
+            result[name] = {
+                "branch": entry.get("release", {}).get("branch", "main"),
+                "dependencies": registry.get("release_dependencies", {}).get(name, []),
+                "legacy": True,
+                "enabled": bool(entry.get("release")),
+            }
     result.update(policy.get("repositories", {}))
     if discover and policy.get("discovery") == "organization":
         for repo in GitHub(policy["distribution"]).repositories(policy["owner"]):
@@ -43,11 +46,21 @@ def overview(policy: Record, root: Path, hosted: bool) -> Record:
     rows: Record = {}
     for name, entry in inventory(policy, root, hosted).items():
         path = root.parent / name
-        row = dict(entry, compatibility="unknown", migration="unknown",
-                   certification=latest("certification", name) or {"state": "unknown"})
+        row = dict(
+            entry,
+            compatibility="unknown",
+            migration="unknown",
+            certification=latest("certification", name) or {"state": "unknown"},
+        )
         if path.is_dir() and not path.is_symlink():
             row.update(diagnostics(path))
-            row["migration"] = "legacy" if row["legacy"] else "reported" if (path / "forge.toml").exists() else "unknown"
+            row["migration"] = (
+                "legacy"
+                if row["legacy"]
+                else "reported"
+                if (path / "forge.toml").exists()
+                else "unknown"
+            )
             try:
                 limits = contract(path, policy)
                 row["resolved"] = resolve(state, limits)["version"]
@@ -83,23 +96,34 @@ def verify_artifact(provider: Provider, number: int, platform: str, consumer: st
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive, tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            if (len(set(archive.namelist())) != len(archive.namelist())
-                    or sum(item.file_size for item in archive.infolist()) > 200_000_000):
+            if (
+                len(set(archive.namelist())) != len(archive.namelist())
+                or sum(item.file_size for item in archive.infolist()) > 200_000_000
+            ):
                 raise ValueError("Unsafe consumer evidence archive")
             version = archive.read("VERSION").decode().strip()
             version_tuple(version)
             workflow = archive.read("WORKFLOW").decode().strip()
-            if (archive.read("CONSUMER").decode().strip() != consumer
-                    or not re.fullmatch("[0-9a-f]{40}", workflow)):
+            if archive.read("CONSUMER").decode().strip() != consumer or not re.fullmatch(
+                "[0-9a-f]{40}", workflow
+            ):
                 raise ValueError("Consumer or workflow revision mismatch")
-            for asset in ("REVISION", "SHA256SUMS", "bootstrap_quality.sh",
-                          f"forge_ci-{version}-py3-none-any.whl"):
+            for asset in (
+                "REVISION",
+                "SHA256SUMS",
+                "bootstrap_quality.sh",
+                f"forge_ci-{version}-py3-none-any.whl",
+            ):
                 (root / asset).write_bytes(archive.read(asset))
             digest = verify_candidate(root, version, platform)
     except (zipfile.BadZipFile, KeyError) as exc:
         raise ValueError("Incomplete consumer evidence archive") from exc
-    return dict(artifact=matches[0]["digest"], manifest=digest, workflow_revision=workflow,
-                platform_version=version)
+    return dict(
+        artifact=matches[0]["digest"],
+        manifest=digest,
+        workflow_revision=workflow,
+        platform_version=version,
+    )
 
 
 def qualify(args: argparse.Namespace, policy: Record, root: Path) -> Record:
@@ -129,8 +153,12 @@ def qualify(args: argparse.Namespace, policy: Record, root: Path) -> Record:
         branch = entry.get("branch", "main")
         repo = f"{policy['owner']}/{name}"
         sha = GitHub(repo).revision(branch)
-        jobs[name] = {"repository": repo, "revision": sha, "branch": branch,
-                      "workflow": entry.get("workflow", "forge-platform.yml")}
+        jobs[name] = {
+            "repository": repo,
+            "revision": sha,
+            "branch": branch,
+            "workflow": entry.get("workflow", "forge-platform.yml"),
+        }
     approval(args, {"platform": args.revision, "consumers": jobs})
     outcomes: Record = {}
     for name, job in jobs.items():
@@ -144,10 +172,19 @@ def qualify(args: argparse.Namespace, policy: Record, root: Path) -> Record:
         report = submit_workflow(provider, options, authorized_job=job)
         if report.get("run_id"):
             run_id = report["run_id"]
-            result = monitor(provider, job["repository"], [run_id], job["revision"], args.timeout, args.json)
+            result = monitor(
+                provider, job["repository"], [run_id], job["revision"], args.timeout, args.json
+            )
             report["state"] = result["state"]
             if report["state"] == "verified":
-                gate(provider, run_id, job["repository"], job["revision"], job["branch"], job["workflow"])
+                gate(
+                    provider,
+                    run_id,
+                    job["repository"],
+                    job["revision"],
+                    job["branch"],
+                    job["workflow"],
+                )
                 try:
                     report.update(verify_artifact(provider, run_id, args.revision, job["revision"]))
                 except (ValueError, OSError) as exc:
@@ -155,8 +192,12 @@ def qualify(args: argparse.Namespace, policy: Record, root: Path) -> Record:
         report.update(job, platform=args.revision, distribution=args.repository)
         record("certification", name, report)
         outcomes[name] = report
-    return {"state": "verified" if all(r["state"] == "verified" for r in outcomes.values()) else "failed",
-            "consumers": outcomes}
+    return {
+        "state": "verified"
+        if all(r["state"] == "verified" for r in outcomes.values())
+        else "failed",
+        "consumers": outcomes,
+    }
 
 
 def promote(args: argparse.Namespace, policy: Record, provider: Provider) -> Record:
@@ -187,13 +228,23 @@ def promote(args: argparse.Namespace, policy: Record, provider: Provider) -> Rec
         repo = f"{policy['owner']}/{name}"
         target = GitHub(repo)
         branch = entry.get("branch", "main")
-        if (evidence.get("state") != "verified" or evidence["platform"] != sha
-                or evidence["distribution"] != args.repository or evidence["repository"] != repo
-                or not 0 <= time.time() - evidence["observed"] <= 86400
-                or target.revision(branch) != evidence["revision"]):
+        if (
+            evidence.get("state") != "verified"
+            or evidence["platform"] != sha
+            or evidence["distribution"] != args.repository
+            or evidence["repository"] != repo
+            or not 0 <= time.time() - evidence["observed"] <= 86400
+            or target.revision(branch) != evidence["revision"]
+        ):
             raise ValueError(f"Stale or missing consumer evidence for {name}")
-        gate(target, evidence["run_id"], repo, evidence["revision"], branch,
-             entry.get("workflow", "forge-platform.yml"))
+        gate(
+            target,
+            evidence["run_id"],
+            repo,
+            evidence["revision"],
+            branch,
+            entry.get("workflow", "forge-platform.yml"),
+        )
         artifact = verify_artifact(target, evidence["run_id"], sha, evidence["revision"])
         if artifact["artifact"] != evidence["artifact"] or artifact["platform_version"] != number:
             raise ValueError(f"Consumer artifact changed for {name}")
@@ -202,8 +253,18 @@ def promote(args: argparse.Namespace, policy: Record, provider: Provider) -> Rec
     if args.hosted and (not branch or not branch.startswith("channels/")):
         raise ValueError("Hosted promotion requires an explicit channels/ branch")
     previous = provider.revision(branch) if branch else None
-    approval(args, dict(version=number, revision=sha, manifest=digest, consumers=consumers,
-                        gate=args.gate, branch=branch, previous=previous))
+    approval(
+        args,
+        dict(
+            version=number,
+            revision=sha,
+            manifest=digest,
+            consumers=consumers,
+            gate=args.gate,
+            branch=branch,
+            previous=previous,
+        ),
+    )
     if branch and previous != sha:
         provider.integrate(branch, sha)
         if provider.revision(branch) != sha:

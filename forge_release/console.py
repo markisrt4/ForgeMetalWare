@@ -10,18 +10,48 @@ import sys
 import tomllib
 from pathlib import Path
 
-from forge_core.redaction import sanitize
 from forge_core.clipboard import copy
 from forge_core.ecosystem import Record, profile
 from forge_core.platform import snapshot
+from forge_core.redaction import sanitize
 from forge_release.ecosystem import overview, promote, qualify
-from forge_release.evidence import checkout, latest, record, require_local, reserve, tooling, validate
+from forge_release.evidence import (
+    checkout,
+    latest,
+    record,
+    require_local,
+    reserve,
+    tooling,
+    validate,
+)
 from forge_release.operations import approval, gate, monitor, submit_workflow
 from forge_release.provider import GitHub, Provider
 
-ACTIONS = ("dashboard", "status", "workflows", "jobs", "watch", "logs", "artifacts", "dispatch",
-           "resume", "cancel", "rerun", "ecosystem", "versions", "releases", "candidate", "validate",
-           "qualification", "integrate", "stage", "package", "certify", "promote", "session")
+ACTIONS = (
+    "dashboard",
+    "status",
+    "workflows",
+    "jobs",
+    "watch",
+    "logs",
+    "artifacts",
+    "dispatch",
+    "resume",
+    "cancel",
+    "rerun",
+    "ecosystem",
+    "versions",
+    "releases",
+    "candidate",
+    "validate",
+    "qualification",
+    "integrate",
+    "stage",
+    "package",
+    "certify",
+    "promote",
+    "session",
+)
 
 
 def options(arguments: list[str]) -> argparse.Namespace:
@@ -63,8 +93,13 @@ def candidate(args: argparse.Namespace) -> Record:
         runtime = Path(os.environ.get("FORGE_RUNTIME", sys.prefix))
         tools = project_environment(root, runtime) / "bin"
         env = dict(os.environ, PATH=os.pathsep.join((str(tools), os.environ["PATH"])))
-        subprocess.run(["bash", "development/package_candidate.sh", str(args.dist.absolute())],
-                       check=True, cwd=root, stdout=sys.stderr, env=env)
+        subprocess.run(
+            ["bash", "development/package_candidate.sh", str(args.dist.absolute())],
+            check=True,
+            cwd=root,
+            stdout=sys.stderr,
+            env=env,
+        )
         if checkout(root) != sha:
             raise ValueError("Source changed during packaging")
     result: Record = dict(revision=sha, version=number, tooling=tooling(), state="unknown")
@@ -77,7 +112,9 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
     """Run the same provider and authorization checks from either interface."""
     action, repo = args.action, args.repository
     if action == "workflows":
-        sha = args.revision or provider.revision(args.branch or provider.identity()["default_branch"])
+        sha = args.revision or provider.revision(
+            args.branch or provider.identity()["default_branch"]
+        )
         rows = []
         for workflow in provider.workflows():
             if args.workflow and Path(workflow["path"]).name != args.workflow:
@@ -90,18 +127,46 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             rows.append(item)
         return {"revision": sha, "workflows": rows}
     if action == "releases":
-        return {"releases": [{k: r.get(k) for k in ("tag_name", "draft", "published_at", "html_url")}
-                             for r in provider.releases()]}
+        return {
+            "releases": [
+                {k: r.get(k) for k in ("tag_name", "draft", "published_at", "html_url")}
+                for r in provider.releases()
+            ]
+        }
     if action == "status":
-        rows = [provider.run(n) for n in args.run] if args.run else provider.runs(
-            args.branch, args.revision, args.workflow)
+        rows = (
+            [provider.run(n) for n in args.run]
+            if args.run
+            else provider.runs(args.branch, args.revision, args.workflow)
+        )
         if args.run:
-            rows = [r for r in rows if (not args.revision or args.revision == r["head_sha"])
-                    and (not args.branch or args.branch == r["head_branch"])
-                    and (not args.workflow or Path(r["path"]).name == args.workflow)]
-        return {"runs": [{k: run.get(k) for k in ("id", "name", "path", "status", "conclusion",
-                         "head_branch", "head_sha", "run_started_at", "updated_at", "html_url")}
-                         for run in rows]}
+            rows = [
+                r
+                for r in rows
+                if (not args.revision or args.revision == r["head_sha"])
+                and (not args.branch or args.branch == r["head_branch"])
+                and (not args.workflow or Path(r["path"]).name == args.workflow)
+            ]
+        return {
+            "runs": [
+                {
+                    k: run.get(k)
+                    for k in (
+                        "id",
+                        "name",
+                        "path",
+                        "status",
+                        "conclusion",
+                        "head_branch",
+                        "head_sha",
+                        "run_started_at",
+                        "updated_at",
+                        "html_url",
+                    )
+                }
+                for run in rows
+            ]
+        }
     if action == "dispatch":
         if args.workflow in {"resume-release.yml"}:
             raise ValueError("Use the dedicated release recovery path")
@@ -121,8 +186,12 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
         return promote(args, policy, provider)
     if action == "stage":
         branch = policy.get("channels", {}).get("candidate")
-        if (repo != policy.get("distribution") or not branch or not branch.startswith("channels/")
-                or branch == policy.get("channels", {}).get("stable")):
+        if (
+            repo != policy.get("distribution")
+            or not branch
+            or not branch.startswith("channels/")
+            or branch == policy.get("channels", {}).get("stable")
+        ):
             raise ValueError("Select a distinct candidate channel in the distribution profile")
         require_local(repo, args.revision)
         previous = provider.revision(branch)
@@ -145,7 +214,11 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
         else:
             rules = policy.get("policy", {})
             required = rules.get("qualification", [])
-            if policy.get("distribution") != repo or not required or len(set(required)) != len(required):
+            if (
+                policy.get("distribution") != repo
+                or not required
+                or len(set(required)) != len(required)
+            ):
                 raise ValueError("Integration requires an explicit matching qualification policy")
             numbers = args.run
             if len(required) == 1 and args.gate and args.workflow == required[0] and not numbers:
@@ -154,8 +227,10 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
                 raise ValueError("Use --run for multiple qualification workflows")
             if len(numbers) != len(required) or len(set(numbers)) != len(required):
                 raise ValueError("Supply one distinct --run per required workflow, in policy order")
-            gates = {workflow: gate(provider, number, repo, sha, args.branch, workflow)["id"]
-                     for workflow, number in zip(required, numbers, strict=True)}
+            gates = {
+                workflow: gate(provider, number, repo, sha, args.branch, workflow)["id"]
+                for workflow, number in zip(required, numbers, strict=True)
+            }
         if provider.revision(args.branch) != sha:
             raise ValueError("Source branch moved")
         result: Record = {"local": local, "gates": gates, "revision": sha}
@@ -176,16 +251,33 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
         raise ValueError("Supply one positive --run")
     number = args.run[0]
     if action == "jobs":
-        return {"jobs": [{k: j.get(k) for k in ("id", "name", "status", "conclusion", "steps",
-                          "started_at", "completed_at")} for j in provider.jobs(number)]}
+        return {
+            "jobs": [
+                {
+                    k: j.get(k)
+                    for k in (
+                        "id",
+                        "name",
+                        "status",
+                        "conclusion",
+                        "steps",
+                        "started_at",
+                        "completed_at",
+                    )
+                }
+                for j in provider.jobs(number)
+            ]
+        }
     if action == "logs":
         return {"logs": provider.logs(number)}
     if action == "artifacts":
         return {"artifacts": provider.artifacts(number)}
     if action in {"cancel", "rerun"}:
         run = provider.run(number)
-        if action == "rerun" and (run["conclusion"] != "failure" or
-                                   run["path"].endswith(("package-release.yml", "resume-release.yml"))):
+        if action == "rerun" and (
+            run["conclusion"] != "failure"
+            or run["path"].endswith(("package-release.yml", "resume-release.yml"))
+        ):
             raise ValueError("Only failed non-publication runs can be retried")
         operation = dict(run=number, attempt=run["run_attempt"], revision=run["head_sha"])
         token = approval(args, operation)
@@ -209,7 +301,9 @@ def execute(args: argparse.Namespace) -> Record:
     if args.action in {"candidate", "package"}:
         return candidate(args)
     if args.action == "session":
-        return {key: latest(key, args.repository) for key in ("watch", "dispatch", "monitor", "failure")}
+        return {
+            key: latest(key, args.repository) for key in ("watch", "dispatch", "monitor", "failure")
+        }
     if not args.repository:
         raise ValueError("Specify --repository owner/name or select a hosted --profile")
     provider = GitHub(args.repository)
@@ -235,10 +329,21 @@ def console(arguments: list[str]) -> int:
         if args.clipboard:
             copy(output.encode())
         state = result.get("state")
-        return {"failed": 1, "pending": 2, "unknown": 2, "conflict": 2}.get(state, 0) if isinstance(state, str) else 0
+        return (
+            {"failed": 1, "pending": 2, "unknown": 2, "conflict": 2}.get(state, 0)
+            if isinstance(state, str)
+            else 0
+        )
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        sqlite3.Error,
+        subprocess.SubprocessError,
+    ) as exc:
         message = sanitize(str(exc))
         if args.repository:
             record("failure", args.repository, {"action": args.action, "error": message})

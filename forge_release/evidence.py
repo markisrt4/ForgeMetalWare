@@ -46,8 +46,10 @@ def record(kind: str, scope: str, data: Record) -> None:
 def latest(kind: str, scope: str) -> Record:
     """Retrieve the most recent observation for one exact scope."""
     with closing(database()) as db:
-        row = db.execute("SELECT body FROM observations WHERE kind=? AND scope=? ORDER BY rowid DESC LIMIT 1",
-                         (kind, scope)).fetchone()
+        row = db.execute(
+            "SELECT body FROM observations WHERE kind=? AND scope=? ORDER BY rowid DESC LIMIT 1",
+            (kind, scope),
+        ).fetchone()
         return dict(json.loads(row[0])) if row else {}
 
 
@@ -58,12 +60,16 @@ def fingerprint(data: Record) -> str:
 
 def tooling() -> Record:
     """Record the resolved package and its trusted distribution manifest."""
-    return {"version": tool_version(), "manifest": os.getenv("FORGE_PLATFORM_DIGEST", ""),
-            "engine": hashlib.sha256(Path(__file__).with_name("cli.py").read_bytes()).hexdigest()}
+    return {
+        "version": tool_version(),
+        "manifest": os.getenv("FORGE_PLATFORM_DIGEST", ""),
+        "engine": hashlib.sha256(Path(__file__).with_name("cli.py").read_bytes()).hexdigest(),
+    }
 
 
 def checkout(root: Path) -> str:
     """Require a clean tracked, staged and untracked release checkout."""
+
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
 
@@ -83,11 +89,13 @@ def validate(root: Path, repository: str) -> int:
     if not python.exists():
         python = runtime / "bin/python"
     command = [str(python), "-I", "-m", "forge_ci", "validate", "--profile", "release"]
-    receipt = dict(revision=sha, repository=repository, tooling=tooling(),
-                   command=command, state="failed")
+    receipt = dict(
+        revision=sha, repository=repository, tooling=tooling(), command=command, state="failed"
+    )
     record("validation", scope, receipt)
-    status = subprocess.call(command, cwd=root, stdout=sys.stderr,
-                             env=dict(os.environ, FORGE_CI_PYTHON=str(python)))
+    status = subprocess.call(
+        command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
+    )
     if not status and checkout(root) == sha:
         receipt["state"] = "verified"
         record("validation", scope, receipt)
@@ -98,8 +106,13 @@ def validate(root: Path, repository: str) -> int:
 def require_local(repository: str, sha: str) -> Record:
     """Reject stale, failed, missing or differently tooled evidence."""
     data = latest("validation", f"{repository}@{sha}")
-    if (not re.fullmatch("[a-f0-9]{40}", sha) or data.get("revision") != sha
-            or data.get("repository") != repository or data.get("tooling") != tooling()
-            or data.get("state") != "verified" or not 0 <= time.time() - data["observed"] <= 86400):
+    if (
+        not re.fullmatch("[a-f0-9]{40}", sha)
+        or data.get("revision") != sha
+        or data.get("repository") != repository
+        or data.get("tooling") != tooling()
+        or data.get("state") != "verified"
+        or not 0 <= time.time() - data["observed"] <= 86400
+    ):
         raise ValueError("Missing or stale release validation. Run forge-release validate")
     return data

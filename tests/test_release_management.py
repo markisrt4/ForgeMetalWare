@@ -41,8 +41,12 @@ def test_hosted_failure(reason: str, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
     """Discover workflow inputs from the definition at the selected commit."""
     source = b"on:\n  workflow_dispatch:\n    inputs:\n      mode:\n        type: choice\n        options: [fast, full]\n"
-    api = Mock(side_effect=[{"workflows": [{"name": "CI"}]},
-                            {"content": base64.b64encode(source), "sha": SHA}])
+    api = Mock(
+        side_effect=[
+            {"workflows": [{"name": "CI"}]},
+            {"content": base64.b64encode(source), "sha": SHA},
+        ]
+    )
     monkeypatch.setattr("forge_release.provider.request", api)
     provider = GitHub(REPO)
     assert provider.workflows() == [{"name": "CI"}]
@@ -64,8 +68,19 @@ def test_restart_and_approval() -> None:
     provider.revision.return_value = SHA
     provider.dispatch.return_value = 42
     provider.runs.return_value = []
-    args = options(["dispatch", "--repository", REPO, "--workflow", "test.yml",
-                    "--branch", "main", "--revision", SHA])
+    args = options(
+        [
+            "dispatch",
+            "--repository",
+            REPO,
+            "--workflow",
+            "test.yml",
+            "--branch",
+            "main",
+            "--revision",
+            SHA,
+        ]
+    )
     with pytest.raises(ValueError, match="--approve") as challenge:
         submit_workflow(provider, args)
     provider.dispatch.assert_not_called()
@@ -74,8 +89,13 @@ def test_restart_and_approval() -> None:
     assert latest("watch", REPO)["runs"] == [42]
     submit_workflow(provider, args)
     provider.dispatch.assert_called_once()
-    provider.run.return_value = {"id": 42, "repository": {"full_name": REPO},
-                                 "head_sha": SHA, "status": "completed", "conclusion": "failure"}
+    provider.run.return_value = {
+        "id": 42,
+        "repository": {"full_name": REPO},
+        "head_sha": SHA,
+        "status": "completed",
+        "conclusion": "failure",
+    }
     resume = options(["resume", "--repository", REPO, "--json"])
     assert hosted(provider, resume, {})["state"] == "failed"
 
@@ -87,14 +107,24 @@ def test_wrong_revision() -> None:
     with pytest.raises(ValueError):
         gate(provider, 1, REPO, SHA, "main", "test.yml")
     scope = f"{REPO}@{SHA}"
-    record("validation", scope, {"revision": SHA, "repository": REPO, "tooling": tooling(), "state": "verified"})
+    record(
+        "validation",
+        scope,
+        {"revision": SHA, "repository": REPO, "tooling": tooling(), "state": "verified"},
+    )
     assert require_local(REPO, SHA)["state"] == "verified"
-    record("validation", scope, {"revision": SHA, "repository": REPO, "tooling": {}, "state": "verified"})
+    record(
+        "validation",
+        scope,
+        {"revision": SHA, "repository": REPO, "tooling": {}, "state": "verified"},
+    )
     with pytest.raises(ValueError):
         require_local(REPO, SHA)
 
 
-def test_cli_and_navigation(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_and_navigation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Preserve legacy scripting and keyboard navigation."""
     import sys
 
@@ -124,8 +154,9 @@ def test_missing_or_damaged_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     response = subprocess.CompletedProcess([], 0, b"tampered", b"")
     monkeypatch.setattr(subprocess, "run", Mock(return_value=response))
     with pytest.raises(ValueError, match="integrity"):
-        GitHub(REPO).download({"expired": False, "id": 1, "digest": "sha256:" + "0" * 64,
-                               "size_in_bytes": 8})
+        GitHub(REPO).download(
+            {"expired": False, "id": 1, "digest": "sha256:" + "0" * 64, "size_in_bytes": 8}
+        )
 
 
 @pytest.mark.parametrize("numbers", [["--run", "1"], ["--run", "1", "--run", "1"]])
@@ -135,11 +166,16 @@ def test_integration_requires_distinct_gates(
     """Reject incomplete or duplicated qualification before any branch mutation."""
     provider = Mock()
     monkeypatch.setattr("forge_release.console.require_local", Mock(return_value={}))
-    args = options(["integrate", "--repository", REPO, "--branch", "candidate",
-                    "--revision", SHA, *numbers])
-    policy = {"distribution": REPO, "policy": {
-        "branch": "main", "qualification": ["self-quality.yml", "native-certification.yml"],
-    }}
+    args = options(
+        ["integrate", "--repository", REPO, "--branch", "candidate", "--revision", SHA, *numbers]
+    )
+    policy = {
+        "distribution": REPO,
+        "policy": {
+            "branch": "main",
+            "qualification": ["self-quality.yml", "native-certification.yml"],
+        },
+    }
     with pytest.raises(ValueError, match="distinct"):
         hosted(provider, args, policy)
     provider.integrate.assert_not_called()
@@ -151,11 +187,28 @@ def test_integration_requires_every_gate(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("forge_release.console.require_local", Mock(return_value={}))
     verify = Mock(side_effect=[{"id": 1}, ValueError("Native qualification failed")])
     monkeypatch.setattr("forge_release.console.gate", verify)
-    args = options(["integrate", "--repository", REPO, "--branch", "candidate",
-                    "--revision", SHA, "--run", "1", "--run", "2"])
-    policy = {"distribution": REPO, "policy": {
-        "branch": "main", "qualification": ["self-quality.yml", "native-certification.yml"],
-    }}
+    args = options(
+        [
+            "integrate",
+            "--repository",
+            REPO,
+            "--branch",
+            "candidate",
+            "--revision",
+            SHA,
+            "--run",
+            "1",
+            "--run",
+            "2",
+        ]
+    )
+    policy = {
+        "distribution": REPO,
+        "policy": {
+            "branch": "main",
+            "qualification": ["self-quality.yml", "native-certification.yml"],
+        },
+    }
     with pytest.raises(ValueError, match="Native qualification failed"):
         hosted(provider, args, policy)
     assert verify.call_count == 2

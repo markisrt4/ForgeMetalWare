@@ -38,7 +38,9 @@ def verify_pins(
             entry = read(f"{prefix}/contents/forge.toml?ref={sha}")
             if entry["type"] != "file" or entry["encoding"] != "base64":
                 raise ValueError("Unsupported consumer contract")
-            limits = requirements(tomllib.loads(base64.b64decode(entry["content"]).decode())["platform"])
+            limits = requirements(
+                tomllib.loads(base64.b64decode(entry["content"]).decode())["platform"]
+            )
             if not compatible(version, limits):
                 raise ValueError(f"Incompatible platform requirements in {name}")
             revisions[name] = sha

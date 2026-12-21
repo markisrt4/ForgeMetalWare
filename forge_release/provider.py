@@ -10,8 +10,8 @@ import time
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
-from forge_core.redaction import sanitize
 from forge_core.ecosystem import Record
+from forge_core.redaction import sanitize
 from forge_release.registry import valid_repository
 
 
@@ -43,8 +43,13 @@ def request(endpoint: str, data: Record | None = None, *, method: str = "POST") 
         command.extend(["--method", method, "--input", "-"])
     for attempt in range(3):
         try:
-            result = subprocess.run(command, input=json.dumps(data).encode() if data is not None else None,
-                                    capture_output=True, timeout=30, check=False)
+            result = subprocess.run(
+                command,
+                input=json.dumps(data).encode() if data is not None else None,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
         except FileNotFoundError as exc:
             raise OSError("Install GitHub CLI and authenticate for hosted operations") from exc
         except subprocess.TimeoutExpired:
@@ -148,9 +153,12 @@ class GitHub:
         if isinstance(triggers, str):
             triggers = [triggers]
         trigger = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else {}
-        return {"dispatchable": "workflow_dispatch" in triggers,
-                "inputs": (trigger or {}).get("inputs") or {}, "triggers": list(triggers),
-                "definition_sha": data["sha"]}
+        return {
+            "dispatchable": "workflow_dispatch" in triggers,
+            "inputs": (trigger or {}).get("inputs") or {},
+            "triggers": list(triggers),
+            "definition_sha": data["sha"],
+        }
 
     def runs(self, branch: str, revision: str, workflow: str) -> list[Record]:
         scope = f"/workflows/{quote(workflow, safe='')}" if workflow else ""
@@ -171,8 +179,12 @@ class GitHub:
         return pages(f"{self.base}/actions/runs/{number}/jobs", "jobs")
 
     def logs(self, number: int) -> str:
-        result = subprocess.run(["gh", "run", "view", str(number), "-R", self.repository, "--log"],
-                                capture_output=True, timeout=90, check=False)
+        result = subprocess.run(
+            ["gh", "run", "view", str(number), "-R", self.repository, "--log"],
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
         if result.returncode:
             raise OSError("Logs unavailable. Check run completion and actions read permission")
         return sanitize(result.stdout[-100000:].decode(errors="replace"))
@@ -182,11 +194,19 @@ class GitHub:
 
     def download(self, artifact: Record) -> bytes:
         """Accept only a nonexpired artifact with a matching provider digest."""
-        if artifact["expired"] or not artifact.get("digest") or artifact["size_in_bytes"] > 100_000_000:
+        if (
+            artifact["expired"]
+            or not artifact.get("digest")
+            or artifact["size_in_bytes"] > 100_000_000
+        ):
             raise ValueError("Missing, expired or oversized evidence")
         endpoint = f"{self.base}/actions/artifacts/{int(artifact['id'])}/zip"
-        result = subprocess.run(["gh", "api", "--hostname", "github.com", endpoint],
-                                capture_output=True, timeout=90, check=False)
+        result = subprocess.run(
+            ["gh", "api", "--hostname", "github.com", endpoint],
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
         if result.returncode:
             raise OSError("Artifact download failed")
         if "sha256:" + hashlib.sha256(result.stdout).hexdigest() != artifact["digest"]:
@@ -197,8 +217,10 @@ class GitHub:
         return pages(self.base + "/releases")
 
     def dispatch(self, workflow: str, branch: str, inputs: Record) -> int:
-        response = request(f"{self.base}/actions/workflows/{quote(workflow, safe='')}/dispatches",
-                           {"ref": branch, "inputs": inputs, "return_run_details": True})
+        response = request(
+            f"{self.base}/actions/workflows/{quote(workflow, safe='')}/dispatches",
+            {"ref": branch, "inputs": inputs, "return_run_details": True},
+        )
         return int(response["workflow_run_id"])
 
     def control(self, number: int, action: str) -> None:
@@ -206,8 +228,11 @@ class GitHub:
         request(f"{self.base}/actions/runs/{number}/{suffix}", {})
 
     def integrate(self, branch: str, revision: str) -> None:
-        result = request(f"{self.base}/git/refs/heads/{quote(branch, safe='')}",
-                         {"sha": revision, "force": False}, method="PATCH")
+        result = request(
+            f"{self.base}/git/refs/heads/{quote(branch, safe='')}",
+            {"sha": revision, "force": False},
+            method="PATCH",
+        )
         if result["object"]["sha"] != revision:
             raise ValueError("Branch update not confirmed")
 

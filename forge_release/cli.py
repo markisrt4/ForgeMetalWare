@@ -215,7 +215,9 @@ def main() -> int:
         len(sys.argv) > 1 and sys.argv[1] in ACTIONS
     ):
         return console(sys.argv[1:])
-    parser = argparse.ArgumentParser(prog="forge-release", epilog="Management commands include " + ", ".join(ACTIONS))
+    parser = argparse.ArgumentParser(
+        prog="forge-release", epilog="Management commands include " + ", ".join(ACTIONS)
+    )
     parser.add_argument("action", choices=("plan", "verify", "publish", "recover"))
     parser.add_argument("version")
     parser.add_argument("--repository", required=True)

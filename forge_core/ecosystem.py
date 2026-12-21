@@ -8,7 +8,6 @@ from typing import Any
 
 from packaging.version import Version
 
-
 Record = dict[str, Any]
 CHANNELS = ("stable", "candidate")
 
@@ -57,8 +56,12 @@ def requirements(*contracts: Record) -> Record:
                 exact = value
     if (upper and upper < lower) or (exact and (exact < lower or (upper and exact > upper))):
         raise ValueError("Conflicting platform requirements")
-    return {"minimum": str(lower), "channel": channel,
-            **({"maximum": str(upper)} if upper else {}), **({"exact": str(exact)} if exact else {})}
+    return {
+        "minimum": str(lower),
+        "channel": channel,
+        **({"maximum": str(upper)} if upper else {}),
+        **({"exact": str(exact)} if exact else {}),
+    }
 
 
 def profile(name: str | None = None) -> Record:
@@ -70,9 +73,13 @@ def profile(name: str | None = None) -> Record:
     data = tomllib.loads(path.read_text())
     if not data.get("name") or data.get("provider", "local") not in {"local", "github"}:
         raise ValueError("Invalid ecosystem identity or provider")
-    if data.get("provider") == "github" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", data.get("owner", "")):
+    if data.get("provider") == "github" and not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", data.get("owner", "")
+    ):
         raise ValueError("GitHub requires an owner")
-    if "distribution" in data and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_-][A-Za-z0-9_.-]*", data["distribution"]):
+    if "distribution" in data and not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_-][A-Za-z0-9_.-]*", data["distribution"]
+    ):
         raise ValueError("Invalid distribution source")
     if data.get("discovery", "explicit") not in {"explicit", "organization"}:
         raise ValueError("Unknown repository discovery mode")
@@ -108,6 +115,8 @@ def contract(root: Path, policy: Record) -> Record:
 def compatible(version: str, limits: Record) -> bool:
     """Compare an installed version against every constraint."""
     value = Version(version)
-    return (value >= Version(limits["minimum"])
-            and ("maximum" not in limits or value <= Version(limits["maximum"]))
-            and ("exact" not in limits or value == Version(limits["exact"])))
+    return (
+        value >= Version(limits["minimum"])
+        and ("maximum" not in limits or value <= Version(limits["maximum"]))
+        and ("exact" not in limits or value == Version(limits["exact"]))
+    )

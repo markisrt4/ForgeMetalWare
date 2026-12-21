@@ -104,7 +104,9 @@ def main(root: Path, arguments: list[str]) -> int:
     """Audit a checkout or registered local siblings and report drift."""
     parser = argparse.ArgumentParser(prog="forge-ci consumer")
     parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
-    parser.add_argument("--shared", action="store_true", help="Preview or sync the shared platform contract")
+    parser.add_argument(
+        "--shared", action="store_true", help="Preview or sync the shared platform contract"
+    )
     parser.add_argument("--ecosystem", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -131,8 +133,11 @@ def main(root: Path, arguments: list[str]) -> int:
                 from forge_core.ecosystem import contract, profile
                 from forge_core.platform import diagnostics, resolve, snapshot
 
-                changes = migrate(checkout, apply=args.action == "sync" and not args.dry_run,
-                                  diff=args.action == "diff")
+                changes = migrate(
+                    checkout,
+                    apply=args.action == "sync" and not args.dry_run,
+                    diff=args.action == "diff",
+                )
                 if args.action != "sync":
                     for item in diagnostics(checkout)["legacy"]:
                         changes[item] = "legacy installation, review before removal"
@@ -166,8 +171,11 @@ def setup(root: Path) -> int:
         raise ValueError("Invalid consumer extras")
     if config["language"] in ("python", "mixed") and config.get("profile") != "application":
         python = os.environ.get("FORGE_PROJECT_PYTHON")
-        command = ([python, "-I", "-m", "forge_ci", "setup"] if python
-                   else [str(root / ".venv-quality/bin/forge-ci"), "setup"])
+        command = (
+            [python, "-I", "-m", "forge_ci", "setup"]
+            if python
+            else [str(root / ".venv-quality/bin/forge-ci"), "setup"]
+        )
         for extra in extras:
             command.extend(["--extra", extra])
         subprocess.run(command, cwd=root, check=True)
@@ -198,17 +206,28 @@ def shared_files(root: Path) -> dict[str, str]:
         native = (root / "CMakeLists.txt").is_file()
         python = (root / "pyproject.toml").is_file()
         language = "mixed" if python and native else "cpp" if native else "python"
-        if native and not python and re.search(
-            r"(?i)\bLANGUAGES\s+C\s*\)", (root / "CMakeLists.txt").read_text()
+        if (
+            native
+            and not python
+            and re.search(r"(?i)\bLANGUAGES\s+C\s*\)", (root / "CMakeLists.txt").read_text())
         ):
             language = "c"
     source = "src" if (root / "src").is_dir() else "."
-    template = consumer_files("src", "interfaces", "standalone/platform", "0.12.2",
-                              language=language, native_root=source, quality_extras=[])
+    template = consumer_files(
+        "src",
+        "interfaces",
+        "standalone/platform",
+        "0.12.2",
+        language=language,
+        native_root=source,
+        quality_extras=[],
+    )
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")/.."\n'
     files = {
         "forge.toml": '[platform]\nminimum = "0.12.2"\nchannel = "stable"\n',
-        "forge-ci.toml": template["forge-ci.toml"].replace('module_root = "src"', f'module_root = "{source}"'),
+        "forge-ci.toml": template["forge-ci.toml"].replace(
+            'module_root = "src"', f'module_root = "{source}"'
+        ),
         "ci/forge": shell + 'exec forge-ci "$@"\n',
         "ci/dev_check.sh": shell + 'exec forge-ci validate "$@"\n',
         "ci/setup_quality_env.sh": shell + 'exec forge init --provision "$@"\n',
@@ -237,9 +256,14 @@ def migrate(root: Path, *, apply: bool = False, diff: bool = False) -> dict[str,
                     result[name] = "missing executable bit"
                 continue
         if diff:
-            result[name] = "".join(difflib.unified_diff(
-                path.read_text().splitlines(True) if path.exists() else [],
-                text.splitlines(True), name, name + ".proposed"))
+            result[name] = "".join(
+                difflib.unified_diff(
+                    path.read_text().splitlines(True) if path.exists() else [],
+                    text.splitlines(True),
+                    name,
+                    name + ".proposed",
+                )
+            )
         elif path.exists():
             result[name] = "divergent, preserved"
         elif apply:
