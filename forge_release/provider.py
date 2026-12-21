@@ -126,6 +126,10 @@ class GitHub:
     def repositories(self, owner: str) -> list[Record]:
         return pages(f"orgs/{quote(owner, safe='')}/repos")
 
+    def branches(self) -> list[Record]:
+        """List remote heads without touching the checkout."""
+        return pages(self.base + "/branches")
+
     def identity(self) -> Record:
         record = dict(request(self.base))
         if record["full_name"] != self.repository:

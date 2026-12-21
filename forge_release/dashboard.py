@@ -6,6 +6,7 @@ import queue
 import select
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -25,6 +26,7 @@ from forge_release.console import execute, options
 from forge_release.evidence import require_local
 from forge_release.operations import gate
 from forge_release.provider import GitHub
+from forge_release.selection import dispatch_menu, select_target
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
 LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
@@ -246,11 +248,12 @@ class ReleaseView(LiveReport):
         nav = self.navigation
         content = Text(no_wrap=True, overflow="ellipsis")
         content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
-        content.append(f"{self.args.branch or 'Current branch'}\n", style="dim")
+        content.append(f"{self.args.branch or 'All branches'}\n", style="dim")
         for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
             content.append(label + " ", style="reverse cyan" if index == nav.index else "dim")
         content.append("\n\n")
-        count = max(1, height - 10)
+        run_view = VIEWS[nav.index] in {"status", "jobs", "logs"}
+        count = max(1, height - (13 if run_view else 12))
         selected = min(nav.offset, max(0, len(self.lines) - 1))
         start = max(0, selected - count + 1)
         for index, line in enumerate(self.lines[start : start + count], start):
@@ -280,10 +283,10 @@ class ReleaseView(LiveReport):
                 style=("bold " + style).strip() if index == selected else style,
             )
         content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
-        if VIEWS[nav.index] in {"status", "jobs", "logs"}:
-            content.append("Enter Jobs  L Logs\n", style="cyan")
-        if VIEWS[nav.index] == "status":
-            content.append("a Actions\n", style="cyan")
+        if run_view:
+            actions = "  a Actions" if VIEWS[nav.index] == "status" else ""
+            content.append(f"Enter Jobs  L Logs{actions}\n", style="cyan")
+        content.append("p Repo  b Branch  d Dispatch\n", style="cyan")
         content.append("r Refresh  c Copy  q Quit  : Cmd", style="cyan")
         return Panel(
             content,
@@ -341,7 +344,9 @@ class ReleaseView(LiveReport):
 
     def open_run(self, target: str) -> None:
         """Drill into the selected run without changing hosted state."""
-        if VIEWS[self.navigation.index] == "status" and self.rows:
+        if VIEWS[self.navigation.index] == "status":
+            if self.loading or not self.rows:
+                return
             row = self.rows[min(self.navigation.offset, len(self.rows) - 1)]
             self.selected_run = int(row["id"])
         if self.selected_run is not None:
@@ -392,6 +397,29 @@ def dashboard(args: argparse.Namespace) -> int:
                     view = ReleaseView(args)
                     view.navigation.index = VIEWS.index("status")
                     view.load()
+            elif key in {"p", "b", "d"}:
+                view.close()
+                try:
+                    if key == "d":
+                        dispatch_menu(args)
+                    else:
+                        select_target(args, key)
+                except (EOFError, KeyboardInterrupt):
+                    pass
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    sqlite3.Error,
+                    subprocess.SubprocessError,
+                ) as exc:
+                    print(sanitize(str(exc)))
+                    input("Enter to return ")
+                view = ReleaseView(args)
+                if key == "d":
+                    view.navigation.index = VIEWS.index("status")
+                view.load()
             elif key == ":":
                 view.close()
                 try:

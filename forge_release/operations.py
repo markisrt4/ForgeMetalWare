@@ -16,11 +16,15 @@ from forge_release.evidence import database, fingerprint, record, require_local,
 from forge_release.provider import Provider, dispatch_inputs
 
 
+class ApprovalRequired(ValueError):
+    """The caller must review and approve this exact operation."""
+
+
 def approval(args: argparse.Namespace, request: Record) -> str:
     """Display the exact challenge before any consequential action."""
     token = f"{args.action}:{args.repository}:{fingerprint(request)}"
     if args.approve != token:
-        raise ValueError(
+        raise ApprovalRequired(
             f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}"
         )
     return token
