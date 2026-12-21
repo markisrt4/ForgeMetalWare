@@ -93,13 +93,13 @@ def submit_workflow(
         inputs["expected_sha"] = sha
     values = dispatch_inputs(rules, inputs)
     remote = provider.identity()
-    operation = dict(
-        branch=args.branch,
-        revision=sha,
-        workflow=args.workflow,
-        definition=schema["definition_sha"],
-        inputs=fingerprint(values),
-    )
+    operation = {
+        "branch": args.branch,
+        "revision": sha,
+        "workflow": args.workflow,
+        "definition": schema["definition_sha"],
+        "inputs": fingerprint(values),
+    }
     if authorized_job is None:
         approval(args, operation)
     elif (
@@ -182,10 +182,10 @@ def monitor(
                     if complete
                     else "pending"
                 )
-                report = dict(
-                    state=state,
-                    elapsed=int(time.monotonic() - start),
-                    runs=[
+                report = {
+                    "state": state,
+                    "elapsed": int(time.monotonic() - start),
+                    "runs": [
                         {
                             k: r.get(k)
                             for k in (
@@ -200,7 +200,7 @@ def monitor(
                         }
                         for r in observations
                     ],
-                )
+                }
                 record("monitor", repo, report)
                 if complete or time.monotonic() - start >= timeout:
                     return report
