@@ -59,9 +59,9 @@ def install(directory: Path, number: str, digest: str, offline: bool) -> Path:
             subprocess.run([python, "-I", "-m", "pip", "install", *options, str(work / wheel)],
                            env=env, stdout=sys.stderr, check=True)
             subprocess.run([python, "-I", "-c",
-                            "import sys,forge_core.platform,forge_release.cli,forge_ci.cli;"
+                            ("import sys,forge_core.platform,forge_release.cli,forge_ci.cli;"
                             "from importlib.metadata import version;"
-                            "sys.exit(version('forge-ci') != sys.argv[1])", number], check=True)
+                            "sys.exit(version('forge-ci') != sys.argv[1])"), number], check=True)
             subprocess.run([python, "-I", "-m", "pip", "check"], check=True, env=env, stdout=sys.stderr)
             revision = directory / "REVISION"
             with closing(database()) as db, db:
@@ -146,8 +146,8 @@ def launch(name: str, args: list[str]) -> int:
 
         before = revision()
         status = subprocess.call([str(script), *args], env=env)
-        record("validation-run", str(root), dict(revision=before, final_revision=revision(),
-               version=receipt["version"], manifest=receipt["digest"], exit_code=status))
+        record("validation-run", str(root), {"revision": before, "final_revision": revision(),
+               "version": receipt["version"], "manifest": receipt["digest"], "exit_code": status})
         return status
     os.execve(script, [str(script), *args], env)
 
