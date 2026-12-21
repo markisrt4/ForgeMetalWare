@@ -77,7 +77,7 @@ def test_dispatch_menu(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
 def test_contextual_run_actions() -> None:
     """Bind actions to the displayed run and exclude unsafe retries."""
     args = options(["dashboard", "--repo", "org/app", "--profile", "example"])
-    row = dict(id=17, status="queued", head_sha=SHA, path="build.yml")
+    row = {"id": 17, "status": "queued", "head_sha": SHA, "path": "build.yml"}
     assert "cancel" in run_actions(row)
     assert "rerun" not in run_actions(row)
     row.update(status="completed", conclusion="failure")
