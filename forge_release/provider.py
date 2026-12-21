@@ -79,7 +79,7 @@ def pages(endpoint: str, key: str = "") -> list[Record]:
         response = request(f"{endpoint}{separator}per_page=100&page={index}")
         batch = response[key] if key else response
         if not isinstance(batch, list):
-            raise ValueError("Invalid provider response")
+            raise TypeError("Invalid provider response")
         result.extend(batch)
         if len(batch) < 100:
             return result
@@ -148,7 +148,7 @@ class GitHub:
         except yaml.YAMLError as exc:
             raise ValueError("Cannot parse workflow definition") from exc
         if not isinstance(document, dict):
-            raise ValueError("Expected a workflow definition")
+            raise TypeError("Expected a workflow definition")
         triggers = document.get("on", {})
         if isinstance(triggers, str):
             triggers = [triggers]
@@ -169,7 +169,7 @@ class GitHub:
         response = request(f"{endpoint}{separator}per_page=20&page=1")
         rows = response["workflow_runs"]
         if not isinstance(rows, list):
-            raise ValueError("Invalid workflow run response")
+            raise TypeError("Invalid workflow run response")
         return [row for row in rows if not revision or row["head_sha"] == revision][:20]
 
     def run(self, number: int) -> Record:
