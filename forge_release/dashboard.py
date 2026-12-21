@@ -258,7 +258,7 @@ class ReleaseView(LiveReport):
         def worker() -> None:
             try:
                 data = read_view(args, name)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate background worker failures
                 data = {"error": sanitize(str(exc))}
             self.results.put((generation, data))
 
