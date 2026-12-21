@@ -234,7 +234,8 @@ def console(arguments: list[str]) -> int:
         print(output)
         if args.clipboard:
             copy(output.encode())
-        return {"failed": 1, "pending": 2, "unknown": 2, "conflict": 2}.get(result.get("state"), 0)
+        state = result.get("state")
+        return {"failed": 1, "pending": 2, "unknown": 2, "conflict": 2}.get(state, 0) if isinstance(state, str) else 0
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, subprocess.SubprocessError) as exc:
