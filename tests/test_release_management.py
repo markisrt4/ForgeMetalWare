@@ -87,9 +87,9 @@ def test_wrong_revision() -> None:
     with pytest.raises(ValueError):
         gate(provider, 1, REPO, SHA, "main", "test.yml")
     scope = f"{REPO}@{SHA}"
-    record("validation", scope, dict(revision=SHA, repository=REPO, tooling=tooling(), state="verified"))
+    record("validation", scope, {"revision": SHA, "repository": REPO, "tooling": tooling(), "state": "verified"})
     assert require_local(REPO, SHA)["state"] == "verified"
-    record("validation", scope, dict(revision=SHA, repository=REPO, tooling={}, state="verified"))
+    record("validation", scope, {"revision": SHA, "repository": REPO, "tooling": {}, "state": "verified"})
     with pytest.raises(ValueError):
         require_local(REPO, SHA)
 
