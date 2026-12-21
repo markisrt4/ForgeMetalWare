@@ -60,6 +60,57 @@ def run_lines(rows: list[Record]) -> list[str]:
     ]
 
 
+def run_actions(row: Record) -> list[str]:
+    """Offer only operations appropriate to the observed workflow state."""
+    actions = ["jobs", "logs", "artifacts", "watch"]
+    if row.get("status") in {"queued", "in_progress", "waiting", "pending", "requested"}:
+        actions.append("cancel")
+    if (
+        row.get("status") == "completed"
+        and row.get("conclusion") == "failure"
+        and not str(row.get("path", "")).endswith(("package-release.yml", "resume-release.yml"))
+    ):
+        actions.append("rerun")
+    return actions
+
+
+def run_command(args: argparse.Namespace, row: Record, action: str) -> list[str]:
+    """Bind a contextual command to the selected repository and run."""
+    if action not in run_actions(row):
+        raise ValueError("Action unavailable for selected run")
+    command = [action, "--repository", args.repository, "--run", str(int(row["id"]))]
+    if args.profile:
+        command.extend(["--profile", args.profile])
+    if row.get("head_sha"):
+        command.extend(["--revision", row["head_sha"]])
+    return command
+
+
+def action_menu(args: argparse.Namespace, row: Record) -> None:
+    """Preview commands and require the existing CLI approval challenge."""
+    actions = run_actions(row)
+    print(f"Workflow #{row['id']}")
+    for index, action in enumerate(actions, 1):
+        print(f"{index}. {action}")
+    choice = input("Action number (Enter to return): ").strip()
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(actions):
+        return
+    action = actions[int(choice) - 1]
+    command = run_command(args, row, action)
+    executable = str(Path(sys.executable).with_name("forge-release"))
+    print(shlex.join(["forge-release", *command]))
+    if action in {"cancel", "rerun"}:
+        if input("Request approval challenge? [y/N] ").lower() != "y":
+            return
+        subprocess.run([executable, *command], check=False)
+        token = input("Approval token (Enter to abort): ").strip()
+        if not token:
+            return
+        command.extend(["--approve", token])
+    subprocess.run([executable, *command], check=False)
+    input("Enter to return ")
+
+
 @dataclass
 class Navigation:
     """Keep selection independent of provider calls."""
@@ -214,7 +265,9 @@ class ReleaseView(LiveReport):
                     else ""
                 )
             )
-            if line.endswith(": VERIFIED"):
+            if line.endswith(": FAILURE"):
+                style = "red"
+            elif line.endswith(": VERIFIED"):
                 style = "green"
             elif line.endswith((": UNKNOWN", ": NOT VERIFIED", ": NO POLICY")):
                 style = "dim"
@@ -229,6 +282,8 @@ class ReleaseView(LiveReport):
         content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
         if VIEWS[nav.index] in {"status", "jobs", "logs"}:
             content.append("Enter Jobs  L Logs\n", style="cyan")
+        if VIEWS[nav.index] == "status":
+            content.append("a Actions\n", style="cyan")
         content.append("r Refresh  c Copy  q Quit  : Cmd", style="cyan")
         return Panel(
             content,
@@ -326,6 +381,17 @@ def dashboard(args: argparse.Namespace) -> int:
                 copy("\n".join(view.lines).encode())
             elif key in {"\r", "\n", "L"}:
                 view.open_run("logs" if key == "L" else "jobs")
+            elif key.lower() == "a" and VIEWS[view.navigation.index] == "status":
+                if view.rows and not view.loading:
+                    row = view.rows[min(view.navigation.offset, len(view.rows) - 1)]
+                    view.close()
+                    try:
+                        action_menu(args, row)
+                    except (EOFError, KeyboardInterrupt, OSError, ValueError):
+                        pass
+                    view = ReleaseView(args)
+                    view.navigation.index = VIEWS.index("status")
+                    view.load()
             elif key == ":":
                 view.close()
                 try:
