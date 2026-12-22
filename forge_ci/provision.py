@@ -45,6 +45,7 @@ def configured_arguments(settings: object, *, termux: bool) -> list[str]:
         raise ValueError("Invalid checkout import")
     requirements = settings.get("requirements")
     alternate = settings.get("termux_requirements", requirements)
+    validated: list[list[str]] = []
     for values in (requirements, alternate):
         if (
             not isinstance(values, list)
@@ -52,10 +53,11 @@ def configured_arguments(settings: object, *, termux: bool) -> list[str]:
             or any(not isinstance(value, str) or not value for value in values)
         ):
             raise ValueError("Invalid provisioning requirements")
+        validated.append([str(value) for value in values])
     arguments = ["--constraints", constraints] if constraints else []
     for name in native:
         arguments.extend(["--native", name])
-    return [*arguments, "--", *(alternate if termux else requirements)]
+    return [*arguments, "--", *validated[int(termux)]]
 
 
 def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) -> None:
