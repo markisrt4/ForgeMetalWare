@@ -59,18 +59,16 @@ def test_dispatch_menu(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
             assert request.workflow == "build.yml"
             assert request.input == ["mode=fast"]
             if not request.approve:
-                raise ApprovalRequired("review")
+                raise ApprovalRequired("review", "approved")
             assert request.approve == "approved"
             return {"state": state, "run_id": 42}
         assert request.run == [42]
         return {}
 
     monkeypatch.setattr(selection, "execute", execute)
-    monkeypatch.setattr("builtins.input", Mock(side_effect=["1", "fast", "", "approved", "y", ""]))
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["1", "fast", "", "y", ""]))
     selection.dispatch_menu(args)
-    assert actions == ["workflows", "dispatch", "dispatch"] + (
-        ["watch"] if state == "confirmed" else []
-    )
+    assert actions == ["workflows", "dispatch", "dispatch"]
     assert args.run == ([42] if state == "confirmed" else [])
 
 
