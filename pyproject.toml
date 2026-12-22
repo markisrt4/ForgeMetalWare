@@ -24,10 +24,10 @@ forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
 
 [tool.setuptools]
-packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design", "forge_design.tokens"]
+packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_core.profiles", "forge_release", "forge_design", "forge_design.tokens"]
 
 [tool.setuptools.package-data]
-forge_core = ["profiles/*.toml"]
+"forge_core.profiles" = ["*.toml"]
 forge_design = ["tokens/*.json"]
 forge_ci = ["preflight.cmake"]
 forge_ci_engine = ["install_quality_doxygen.sh"]
