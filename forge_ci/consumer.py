@@ -173,8 +173,10 @@ def setup(root: Path) -> int:
     if config["language"] in ("python", "mixed") and config.get("profile") != "application":
         manifest = root / "pyproject.toml"
         if manifest.is_file():
-            available = tomllib.loads(manifest.read_text()).get("project", {}).get(
-                "optional-dependencies", {}
+            available = (
+                tomllib.loads(manifest.read_text())
+                .get("project", {})
+                .get("optional-dependencies", {})
             )
             if set(extras) - available.keys():
                 raise ValueError(
