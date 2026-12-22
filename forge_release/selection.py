@@ -102,16 +102,16 @@ def dispatch_menu(args: argparse.Namespace) -> None:
     try:
         result = execute(request)
     except ApprovalRequired as exc:
-        print(sanitize(str(exc)))
-        request.approve = input("Approval token (Enter to abort): ").strip()
-        if not request.approve:
+        if not exc.token:
+            raise
+        print(sanitize(str(exc).split(" and supply --approve ", 1)[0]))
+        if input("Start this workflow? [y/N] ").strip().lower() != "y":
             return
+        request.approve = exc.token
         result = execute(request)
     print(sanitize(str(result)))
     args.run, args.workflow = [], ""
     if result["state"] == "confirmed" and result.get("run_id"):
         args.run = [result["run_id"]]
-        if input("Watch run? [y/N] ").lower() == "y":
-            request.action, request.run = "watch", args.run
-            print(sanitize(str(execute(request))))
-    input("Enter to return ")
+    else:
+        input("Enter to return ")
