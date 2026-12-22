@@ -1,0 +1,49 @@
+name: Shared Forge quality
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install pinned quality environment
+        env:
+          QUALITY_SKIP_DOXYGEN: ${{ matrix.python-version != '3.13' && '1' || '0' }}
+        run: bash scripts/setup_quality_env.sh
+      - name: Shared static validation
+        run: ci/forge static
+      - name: Unit tests
+        run: ci/forge test -- --junitxml=test-results.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-python-${{ matrix.python-version }}
+          path: test-results.xml
+          if-no-files-found: ignore
+      - name: Generate documentation
+        if: matrix.python-version == '3.13'
+        run: bash scripts/dev_check.sh --docs
+      - name: Build distributions
+        run: ci/forge build
+      - name: Upload distributions
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributions-python-${{ matrix.python-version }}
+          path: dist/
