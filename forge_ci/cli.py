@@ -608,6 +608,7 @@ def _main(
                 "schema_version",
                 "language",
                 "doxygen_root",
+                "consumer",
                 "documentation",
                 "environment",
                 "testing",
