@@ -151,7 +151,14 @@ def setup(root: Path) -> int:
     config = tomllib.loads((root / "forge-ci.toml").read_text())
     extras = validate_settings(root, config)
     consumer = config.get("consumer", {})
-    if config["language"] in ("python", "mixed") and config.get("profile") != "application":
+    if "provision" in consumer:
+        from forge_ci.provision import configured_setup
+
+        configured_setup(
+            root, consumer["provision"],
+            doxygen=config.get("documentation", {}).get("doxygen_generate", False),
+        )
+    elif config["language"] in ("python", "mixed") and config.get("profile") != "application":
         python = os.environ.get("FORGE_PROJECT_PYTHON")
         command = (
             [python, "-I", "-m", "forge_ci", "setup"]
@@ -192,7 +199,7 @@ def setup(root: Path) -> int:
 
 def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
     """Accept explicit argument vectors only, without shell interpolation."""
-    if not isinstance(settings, dict) or settings.keys() - {"extras", "setup", "validate"}:
+    if not isinstance(settings, dict) or settings.keys() - {"extras", "setup", "validate", "provision"}:
         raise ValueError("Invalid consumer settings")
     commands = settings.get(phase, [])
     if not isinstance(commands, list) or any(
@@ -241,6 +248,10 @@ def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
     for phase in ("setup", "validate"):
         hooks(config.get("consumer", {}), phase)
     consumer = config.get("consumer", {})
+    if "provision" in consumer:
+        from forge_ci.provision import configured_arguments
+
+        configured_arguments(consumer["provision"], termux=False)
     extras = consumer.get("extras", [])
     if not isinstance(extras, list) or any(
         not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
