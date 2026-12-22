@@ -129,3 +129,25 @@ def test_shared_consumer_native_extras(user: Path, monkeypatch: pytest.MonkeyPat
     assert native.args[0][-1] == "pillow"
     assert install.args[0][-2:] == ["--extra", "radar"]
     assert str(native.args[0][4]) in install.kwargs["env"]["PIP_CONSTRAINT"]
+
+
+def test_shared_consumer_requires_explicit_extras(
+    user: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Do not silently omit optional feature dependencies during provisioning."""
+    from forge_ci.consumer import setup
+
+    config = user / "forge-ci.toml"
+    config.write_text('language = "python"\nprofile = "library"\n')
+    (user / "pyproject.toml").write_text(
+        '[project]\n[project.optional-dependencies]\nradar = ["Pillow>=12"]\n'
+    )
+    runner = Mock()
+    monkeypatch.setattr("forge_ci.consumer.subprocess.run", runner)
+    with pytest.raises(ValueError, match="Available: radar"):
+        setup(user)
+    runner.assert_not_called()
+    config.write_text(config.read_text() + '\n[consumer]\nextras = ["unknown"]\n')
+    with pytest.raises(ValueError, match="Unknown consumer extras"):
+        setup(user)
+    runner.assert_not_called()
