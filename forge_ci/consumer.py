@@ -200,7 +200,12 @@ def setup(root: Path) -> int:
 
 def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
     """Accept explicit argument vectors only, without shell interpolation."""
-    if not isinstance(settings, dict) or settings.keys() - {"extras", "setup", "validate", "provision"}:
+    if not isinstance(settings, dict) or settings.keys() - {
+        "extras",
+        "setup",
+        "validate",
+        "provision",
+    }:
         raise ValueError("Invalid consumer settings")
     commands = settings.get(phase, [])
     if not isinstance(commands, list) or any(

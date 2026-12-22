@@ -46,8 +46,10 @@ def configured_arguments(settings: object, *, termux: bool) -> list[str]:
     requirements = settings.get("requirements")
     alternate = settings.get("termux_requirements", requirements)
     for values in (requirements, alternate):
-        if not isinstance(values, list) or not values or any(
-            not isinstance(value, str) or not value for value in values
+        if (
+            not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, str) or not value for value in values)
         ):
             raise ValueError("Invalid provisioning requirements")
     arguments = ["--constraints", constraints] if constraints else []
