@@ -70,22 +70,28 @@ def fit_report(data: bytes, limit: int) -> bytes:
         return f"\n[Report truncated: {count} lines omitted, {size} bytes omitted]\n".encode()
 
     remaining = limit - len(marker(len(lines), len(data)))
+    if remaining < 0:
+        return marker(len(lines), len(data))[: max(0, limit)]
     selected: dict[int, bytes] = {}
     partial = False
+    retained_bytes = 0
     for index in sorted(range(len(lines)), key=priorities.__getitem__):
         if len(lines[index]) <= remaining:
             selected[index] = lines[index]
             remaining -= len(lines[index])
+            retained_bytes += len(lines[index])
         elif priorities[index] == 1 and not partial and remaining >= 128:
             excerpt = lines[index][: remaining // 2].decode(errors="ignore").encode()
             selected[index] = excerpt + "…\n".encode()
             remaining -= len(selected[index])
             partial = True
+            retained_bytes += len(excerpt)
     body = b"".join(selected[index] for index in sorted(selected))
     if not body:
         # Even a single oversized line can carry useful diagnostic text.
         first = priorities.index(min(priorities))
         body = lines[first][:remaining].decode(errors="ignore").encode()
-    omitted = len(lines) - (len(selected) or 1)
-    omitted_bytes = len(data) - len(body) + (len("…\n".encode()) if partial else 0)
+        retained_bytes = len(body)
+    omitted = len(lines) - len(selected) + int(partial)
+    omitted_bytes = len(data) - retained_bytes
     return body + marker(omitted, omitted_bytes)
