@@ -10,14 +10,10 @@ from forge_ci import revisions, termux_compat
 
 @pytest.mark.parametrize("verified", [True, False])
 @pytest.mark.parametrize("version", [">=12", ">=13"])
-def test_native_provenance(
-    monkeypatch: pytest.MonkeyPatch, verified: bool, version: str
-) -> None:
+def test_native_provenance(monkeypatch: pytest.MonkeyPatch, verified: bool, version: str) -> None:
     dist = Mock()
     dist.version = "12.0"
-    dist.read_text.return_value = (
-        '{"url":"file:///native/pillow","dir_info":{}}'
-    )
+    dist.read_text.return_value = '{"url":"file:///native/pillow","dir_info":{}}'
     monkeypatch.setattr(revisions.metadata, "distribution", lambda name: dist)
     monkeypatch.setattr(revisions.sys, "platform", "android")
     monkeypatch.setattr(termux_compat, "native_tag_mismatch", lambda line: verified)
