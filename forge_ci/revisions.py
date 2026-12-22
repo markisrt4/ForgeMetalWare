@@ -469,9 +469,7 @@ def reconcile_requirements(
     targets: list[str] = []
     for dep, status in statuses:
         targets.append(
-            f"{dep.name}=={status.version}"
-            if status.provenance == "termux-native"
-            else dep.target
+            f"{dep.name}=={status.version}" if status.provenance == "termux-native" else dep.target
         )
     if not targets:
         return True
