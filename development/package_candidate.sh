@@ -25,6 +25,9 @@ python -m venv "$work/installed"
     "$work/installed/bin/python" -I -c 'import forge_ci, forge_ci_engine.check_docstrings'
     "$work/installed/bin/forge" --help
     "$work/installed/bin/forge-ci" --help
+    mkdir consumer
+    "$work/installed/bin/forge-ci" --repo "$work/consumer" consumer sync --shared
+    "$work/installed/bin/forge-ci" --repo "$work/consumer" consumer audit --shared --json
     "$work/installed/bin/forge-audit" --help
     "$work/installed/bin/forge-release" --help
     "$work/installed/bin/python" -I -c 'from importlib.resources import files; assert files("forge_ci").joinpath("preflight.cmake").is_file()'

@@ -169,7 +169,10 @@ def launch(name: str, args: list[str]) -> int:
         if arg.startswith("--repo="):
             root = Path(arg.partition("=")[2]).resolve()
     limits = requirements()
-    if name != "forge":
+    command = [arg for arg in args if arg != "--quiet"]
+    index = 2 if command[:1] == ["--repo"] else 0
+    consumer = name == "forge-ci" and command[index : index + 1] == ["consumer"]
+    if name != "forge" and not consumer:
         chosen = None
         if (
             name == "forge-release"
@@ -178,11 +181,9 @@ def launch(name: str, args: list[str]) -> int:
         ):
             chosen = args[args.index("--profile") + 1]
         limits = contract(root, profile(chosen))
-    if os.getenv("FORGE_CHANNEL") and name != "forge":
+    if os.getenv("FORGE_CHANNEL") and name != "forge" and not consumer:
         limits = requirements(limits, {"channel": os.environ["FORGE_CHANNEL"]})
-    if name == "forge-ci" and (args[:1] == ["consumer"] or args[2:3] == ["consumer"]):
-        limits = requirements()
-    state = snapshot()
+    state = snapshot(readonly=True) if consumer else snapshot()
     if name == "forge" and "stable" not in state["channels"]:
         return main(args)
     receipt = resolve(state, limits)
@@ -212,7 +213,7 @@ def launch(name: str, args: list[str]) -> int:
         ):
             raise ValueError("Use forge init --provision to isolate project dependencies")
     script = runtime / "bin" / name
-    if name == "forge-ci" and "validate" in args:
+    if name == "forge-ci" and not consumer and "validate" in args:
         from forge_release.evidence import record
 
         def revision() -> str:
@@ -293,8 +294,12 @@ def main(arguments: list[str] | None = None) -> int:
             if args.action == "init":
                 from forge_ci.consumer import migrate
 
-                report["migration"] = migrate(root, apply=not args.dry_run)
-                if args.provision and not args.dry_run:
+                report["migration"] = migrate(root, apply=not args.dry_run, policy=policy)
+                if not args.dry_run and any(
+                    value != "created" for value in report["migration"].values()
+                ):
+                    report["error"] = "Review consumer drift before provisioning"
+                elif args.provision and not args.dry_run:
                     provision(root, Path(resolve(state, limits)["directory"]))
             else:
                 try:

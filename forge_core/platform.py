@@ -43,9 +43,17 @@ def database() -> sqlite3.Connection:
     return connection
 
 
-def snapshot() -> Record:
+def snapshot(*, readonly: bool = False) -> Record:
     """Read all pointers and receipts in a single SQLite snapshot."""
-    with closing(database()) as db:
+    if readonly:
+        path = location() / "platform.sqlite3"
+        if not path.is_file():
+            return {"channels": {}, "versions": {}}
+        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+        connection.row_factory = sqlite3.Row
+    else:
+        connection = database()
+    with closing(connection) as db:
         db.execute("BEGIN")
         return {
             "channels": {r["name"]: r["active"] for r in db.execute("SELECT * FROM channel")},

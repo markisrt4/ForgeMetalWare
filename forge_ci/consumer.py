@@ -2,31 +2,28 @@
 
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 import tomllib
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 from forge_ci.onboarding_templates import consumer_files
+from forge_ci.policy import POLICY_VERSION, validation_stages
 from forge_ci.registry import valid_repository
+from forge_core.ecosystem import compatible, contract, profile
+from forge_core.platform import tool_version
 
 
 def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     """Only create absent managed files, preserving all existing customizations."""
-    for name in (
-        "ci",
-        "scripts",
-        ".github",
-        ".github/workflows",
-        "ci/forge.lock",
-        "forge-ci.toml",
-        "forge-ci-exceptions.toml",
-    ):
-        if (root / name).is_symlink():
-            raise ValueError(f"Unsafe path {name}")
+    safe_inputs(root, "ci/forge.lock", "forge-ci.toml")
     config = root / "forge-ci.toml"
     settings = tomllib.loads(config.read_text()) if config.exists() else {}
     lock = root / "ci/forge.lock"
@@ -34,16 +31,25 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     version = pin.get("version", args.version)
     repository = pin.get("repository", args.distribution)
     manifest = pin.get("manifest", args.manifest_sha256)
-    if not all(isinstance(item, str) for item in (version or "", repository or "", manifest or "")):
+    if not all(item is None or isinstance(item, str) for item in (version, repository, manifest)):
         raise ValueError("Invalid consumer lock types")
     pinned = bool(version and repository and manifest)
     if pinned and (not valid_repository(repository) or not re.fullmatch("[0-9a-f]{64}", manifest)):
         raise ValueError("Invalid distribution or manifest pin")
+    if lock.exists() and any(
+        value is not None and pin.get(key) != value
+        for key, value in (
+            ("version", args.version),
+            ("repository", args.distribution),
+            ("manifest", args.manifest_sha256),
+        )
+    ):
+        raise ValueError("Lock differs from supplied trusted pins")
+    if lock.exists() and not pinned:
+        raise ValueError("Incomplete lock")
     if lock.exists() and set(pin) != {"version", "repository", "manifest"}:
         raise ValueError("Incomplete or unsupported consumer lock")
-    if config.exists():
-        hooks(settings.get("consumer", {}), "validate")
-        hooks(settings.get("consumer", {}), "setup")
+
     language = settings.get("language", "python")
     files = consumer_files(
         "src",
@@ -55,45 +61,14 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         manifest=manifest or "",
     )
     files.pop("Doxyfile", None)
-    changes = {}
-    for name, expected in files.items():
-        path = root / name
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            changes[name] = "unsafe"
-            continue
-        if name == "ci/forge.lock" and not pinned:
-            changes[name] = "requires version, distribution and trusted manifest SHA256"
-            continue
-        if name in ("forge-ci.toml", "forge-ci-exceptions.toml", "ci/forge.lock") and path.exists():
-            tomllib.loads(path.read_text())
-            if name == "forge-ci.toml" and settings.get("schema_version") != 1:
-                changes[name] = "invalid schema"
-            continue
-        if name == "forge-ci.toml" and not path.exists():
-            changes[name] = "onboard first with explicit project settings"
-            continue
-        if path.exists() and path.read_bytes() == expected.encode():
-            if name.startswith(("ci/", "scripts/")) and not path.stat().st_mode & 0o111:
-                changes[name] = "missing executable bit"
-            continue
-        if args.action == "diff":
-            before = path.read_text() if path.exists() else ""
-            changes[name] = "".join(
-                difflib.unified_diff(
-                    before.splitlines(True), expected.splitlines(True), name, name + ".proposed"
-                )
-            )
-        elif path.exists():
-            changes[name] = "divergent, preserved"
-        elif args.action == "sync" and not args.dry_run and pinned and config.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("x") as stream:
-                stream.write(expected)
-            if name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock":
-                path.chmod(0o755)
-            changes[name] = "created"
-        else:
-            changes[name] = "missing"
+    changes = compare(
+        root,
+        files,
+        shared=False,
+        apply=args.action == "sync" and not args.dry_run and pinned and config.exists(),
+        diff=args.action == "diff",
+        pinned=pinned,
+    )
     if args.action == "verify" and pinned and lock.exists():
         from forge_release.onboarding_release import verify_release
 
@@ -105,7 +80,9 @@ def main(root: Path, arguments: list[str]) -> int:
     """Audit a checkout or registered local siblings and report drift."""
     parser = argparse.ArgumentParser(prog="forge-ci consumer")
     parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--locked", action="store_true")
+    modes.add_argument(
         "--shared", action="store_true", help="Preview or sync the shared platform contract"
     )
     parser.add_argument("--ecosystem", action="store_true")
@@ -119,7 +96,13 @@ def main(root: Path, arguments: list[str]) -> int:
         parser.error("--ecosystem only supports audit")
     roots = [root]
     if args.ecosystem:
-        registry = tomllib.loads((root / "repositories.toml").read_text())
+        try:
+            safe_inputs(root, "repositories.toml")
+            registry = tomllib.loads((root / "repositories.toml").read_text())
+            if not isinstance(registry.get("repositories"), dict):
+                raise TypeError("Missing repositories table")
+        except (OSError, ValueError, TypeError) as error:
+            parser.error(str(error))
         roots = [
             root.parent / name
             for name in registry["repositories"]
@@ -130,26 +113,28 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            if args.shared or (checkout / "forge.toml").exists():
-                from forge_core.ecosystem import contract, profile
-                from forge_core.platform import diagnostics, resolve, snapshot
-
+            if args.shared or (not args.locked and (checkout / "forge.toml").exists()):
+                if any(
+                    value is not None
+                    for value in (args.version, args.distribution, args.manifest_sha256)
+                ):
+                    raise ValueError("Shared mode cannot consume legacy lock arguments")
                 changes = migrate(
                     checkout,
                     apply=args.action == "sync" and not args.dry_run,
                     diff=args.action == "diff",
                 )
-                if args.action != "sync":
-                    for item in diagnostics(checkout)["legacy"]:
-                        changes[item] = "legacy installation, review before removal"
-                try:
-                    resolve(snapshot(), contract(checkout, profile()))
-                except ValueError as exc:
-                    changes["platform"] = str(exc)
-                report[checkout.name] = changes
             else:
-                report[checkout.name] = review(checkout, args)
-        except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
+                changes = review(checkout, args)
+            report[checkout.name] = changes
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            subprocess.SubprocessError,
+        ) as exc:
             report[checkout.name] = {"error": str(exc)}
     if args.json:
         print(json.dumps(report, indent=2))
@@ -164,30 +149,9 @@ def main(root: Path, arguments: list[str]) -> int:
 def setup(root: Path) -> int:
     """Provision configured extras and project-specific prerequisites."""
     config = tomllib.loads((root / "forge-ci.toml").read_text())
+    extras = validate_settings(root, config)
     consumer = config.get("consumer", {})
-    extras = consumer.get("extras", [])
-    if not isinstance(extras, list) or any(
-        not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
-    ):
-        raise ValueError("Invalid consumer extras")
     if config["language"] in ("python", "mixed") and config.get("profile") != "application":
-        manifest = root / "pyproject.toml"
-        if manifest.is_file():
-            available = (
-                tomllib.loads(manifest.read_text())
-                .get("project", {})
-                .get("optional-dependencies", {})
-            )
-            if set(extras) - available.keys():
-                raise ValueError(
-                    "Unknown consumer extras: " + ", ".join(sorted(set(extras) - available.keys()))
-                )
-            if available and "extras" not in consumer:
-                raise ValueError(
-                    "Select [consumer] extras explicitly in forge-ci.toml "
-                    "(use [] for base dependencies only). Available: "
-                    + ", ".join(sorted(available))
-                )
         python = os.environ.get("FORGE_PROJECT_PYTHON")
         command = (
             [python, "-I", "-m", "forge_ci", "setup"]
@@ -255,66 +219,213 @@ def shared_files(root: Path) -> dict[str, str]:
         ):
             language = "c"
     source = "src" if (root / "src").is_dir() else "."
-    template = consumer_files(
-        "src",
-        "interfaces",
-        "standalone/platform",
-        "0.12.2",
-        language=language,
-        native_root=source,
-        quality_extras=[],
+    return consumer_files(
+        source, "interfaces", shared=True, language=language, native_root=source, quality_extras=[]
     )
-    shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")/.."\n'
-    files = {
-        "forge.toml": '[platform]\nminimum = "0.12.2"\nchannel = "stable"\n',
-        "forge-ci.toml": template["forge-ci.toml"].replace(
-            'module_root = "src"', f'module_root = "{source}"'
-        ),
-        "ci/forge": shell + 'exec forge-ci "$@"\n',
-        "ci/dev_check.sh": shell + 'exec forge-ci validate "$@"\n',
-        "ci/setup_quality_env.sh": shell + 'exec forge init --provision "$@"\n',
-        "ci/open_pr.sh": shell + 'exec forge-ci open-pr "$@"\n',
-    }
-    if "Doxyfile" in template:
-        files["Doxyfile"] = template["Doxyfile"]
-    return files
 
 
-def migrate(root: Path, *, apply: bool = False, diff: bool = False) -> dict[str, str]:
+def migrate(
+    root: Path, *, apply: bool = False, diff: bool = False, policy: dict[str, Any] | None = None
+) -> dict[str, str]:
     """Only add missing files. Divergent wrappers require deliberate migration."""
-    for name in ("ci", "forge-ci.toml", "forge.toml", "CMakeLists.txt"):
-        if (root / name).is_symlink():
-            raise ValueError(f"Unsafe migration path {name}")
-    result = {}
-    for name, text in shared_files(root).items():
+    safe_inputs(root, "forge-ci.toml", "forge.toml", "CMakeLists.txt")
+    return compare(root, shared_files(root), shared=True, apply=apply, diff=diff, policy=policy)
+
+
+def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
+    """Share setup prerequisites with the offline audit."""
+    if config.get("language") not in ("python", "mixed", "cpp", "c"):
+        raise ValueError("Invalid consumer schema or language")
+    if config.get("profile", "library") not in ("library", "application"):
+        raise ValueError("Invalid consumer profile")
+    for phase in ("setup", "validate"):
+        hooks(config.get("consumer", {}), phase)
+    consumer = config.get("consumer", {})
+    extras = consumer.get("extras", [])
+    if not isinstance(extras, list) or any(
+        not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
+    ):
+        raise ValueError("Invalid consumer extras")
+    if config["language"] in ("python", "mixed") and config.get("profile") != "application":
+        manifest = root / "pyproject.toml"
+        if manifest.is_file():
+            available = (
+                tomllib.loads(manifest.read_text())
+                .get("project", {})
+                .get("optional-dependencies", {})
+            )
+            if set(extras) - available.keys():
+                raise ValueError(
+                    "Unknown consumer extras: " + ", ".join(sorted(set(extras) - available.keys()))
+                )
+            if available and "extras" not in consumer:
+                raise ValueError(
+                    "Select [consumer] extras explicitly in forge-ci.toml "
+                    "(use [] for base dependencies only). Available: "
+                    + ", ".join(sorted(available))
+                )
+    return extras
+
+
+def canonical_manifest(files: dict[str, str], shared: bool) -> dict[str, Any]:
+    """Derive the inventory exclusively from the trusted release renderer."""
+    return {
+        "schema": 1,
+        "release": tool_version(),
+        "mode": "shared" if shared else "locked",
+        "files": {
+            name: {
+                "sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "mode": 0o755 if name.startswith(("ci/", "scripts/")) else 0o644,
+            }
+            for name, text in files.items()
+            if name
+            not in {
+                "forge.toml",
+                "forge-ci.toml",
+                "forge-ci-exceptions.toml",
+                "Doxyfile",
+                "ci/forge.lock",
+            }
+        },
+        "retired": [
+            "ci/forge.lock",
+            "scripts/install_forge_ci.sh",
+            "scripts/install_quality_doxygen.sh",
+            "ci/install_quality_doxygen.sh",
+        ]
+        if shared
+        else ["forge.toml"],
+    }
+
+
+def exceptions(root: Path, policy: dict[str, Any]) -> dict[str, str]:
+    """Only trusted profile maintainers can exempt an exact alias revision."""
+    allowed = {}
+    for entry in policy.get("repositories", {}).get(root.name, {}).get("consumer_exceptions", []):
+        name = entry["path"]
+        if (
+            name not in {"ci/dev_check.sh", "ci/open_pr.sh", "ci/setup_quality_env.sh"}
+            or name in allowed
+            or not entry["owner"].strip()
+            or not entry["reason"].strip()
+            or entry["release"] != tool_version()
+            or not re.fullmatch("[0-9a-f]{64}", entry["sha256"])
+            or date.fromisoformat(str(entry["expires"])) < datetime.now(UTC).date()
+        ):
+            raise ValueError(f"Invalid or expired consumer exception for {name}")
+        allowed[name] = entry["sha256"]
+    return allowed
+
+
+def compare(
+    root: Path,
+    files: dict[str, str],
+    *,
+    shared: bool,
+    apply: bool,
+    diff: bool,
+    pinned: bool = True,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Inspect managed bytes and project policy without executing checkout code."""
+    manifest = canonical_manifest(files, shared)
+    if shared:
+        packaged = json.loads(Path(__file__).with_name("consumer-manifest.json").read_bytes())
+        if packaged != manifest:
+            raise ValueError("Shared manifest does not match the executing release and templates")
+    if policy is None:
+        policy = profile() if shared else {}
+    allowed = exceptions(root, policy) if shared else {}
+    changes: dict[str, str] = {}
+    safe_inputs(root, *files, *manifest["retired"], "pyproject.toml")
+    for name in manifest["retired"]:
+        if (root / name).exists():
+            changes[name] = "retired path, preserved"
+    for name, text in files.items():
         path = root / name
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise ValueError(f"Unsafe migration path {name}")
+        expected = manifest["files"].get(name)
+        if name == "ci/forge.lock" and not pinned:
+            changes[name] = "requires version, distribution and trusted manifest SHA256"
+            continue
+        if not shared and name == "forge-ci.toml" and not path.exists():
+            changes[name] = "onboard first with explicit project settings"
+            continue
         if path.exists():
-            if not name.startswith("ci/"):
+            if name == "ci/forge.lock" and stat.S_IMODE(path.stat().st_mode) & 0o111:
+                changes[name] = "lock must not be executable"
+            if not expected:
+                try:
+                    if name == "forge.toml":
+                        if not compatible(manifest["release"], contract(root, policy)):
+                            changes[name] = "incompatible platform release"
+                    elif name == "forge-ci.toml":
+                        settings = tomllib.loads(path.read_text())
+                        validate_settings(root, settings)
+                        check_policy(settings)
+                    elif name.endswith(".toml"):
+                        tomllib.loads(path.read_text())
+                except (ValueError, TypeError, KeyError, AttributeError) as error:
+                    changes[name] = f"invalid configuration: {error}"
                 continue
-            if path.read_bytes() == text.encode():
-                if not os.access(path, os.X_OK):
-                    result[name] = "missing executable bit"
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+            mode = stat.S_IMODE(path.stat().st_mode)
+            if mode != expected["mode"]:
+                changes[name] = f"mode {mode:04o}, expected {expected['mode']:04o}"
+            if actual in (expected["sha256"], allowed.get(name)):
                 continue
+            changes[name] = (
+                changes.get(name, "")
+                + f" divergent, preserved ({manifest['release']} expected {expected['sha256']}, got {actual})"
+            )
+        else:
+            changes[name] = "missing"
         if diff:
-            result[name] = "".join(
+            before = path.read_bytes().decode(errors="replace") if path.exists() else ""
+            changes[name] += "\n" + "".join(
                 difflib.unified_diff(
-                    path.read_text().splitlines(True) if path.exists() else [],
-                    text.splitlines(True),
-                    name,
-                    name + ".proposed",
+                    before.splitlines(True), text.splitlines(True), name, name + ".proposed"
                 )
             )
-        elif path.exists():
-            result[name] = "divergent, preserved"
-        elif apply:
+    if apply and not diff and all(value == "missing" for value in changes.values()):
+        for name in changes:
+            path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("x") as stream:
-                stream.write(text)
-            if name.startswith("ci/"):
-                path.chmod(0o755)
-            result[name] = "created"
-        else:
-            result[name] = "missing"
-    return result
+            with path.open("xb") as stream:
+                stream.write(files[name].encode())
+            if name in manifest["files"]:
+                path.chmod(manifest["files"][name]["mode"])
+            changes[name] = "created"
+    return changes
+
+
+def safe_inputs(root: Path, *names: str) -> None:
+    """Check each directory before following a file path."""
+    if root.is_symlink():
+        raise ValueError("Unsafe checkout")
+    for name in names:
+        path = root / name
+        for parent in reversed(path.relative_to(root).parents):
+            directory = root / parent
+            if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+                raise ValueError(f"Unsafe directory {parent}")
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f"Unsafe file {name}")
+
+
+def check_policy(settings: dict[str, Any]) -> None:
+    """Allow project-owned extensions without accepting weaker mandatory stages."""
+    if type(settings.get("schema_version")) is not int or settings["schema_version"] != 1:
+        raise ValueError("Invalid schema")
+    version = settings.get("policy_version", 0)
+    if type(version) is not int or version not in (0, POLICY_VERSION):
+        raise ValueError("Unknown policy version")
+    quality = settings.get("quality", {})
+    if not isinstance(quality, dict):
+        raise TypeError("Invalid quality policy")
+    if settings["language"] in ("python", "mixed"):
+        validation_stages(
+            quality,
+            strict=version == POLICY_VERSION,
+            application=settings.get("profile") == "application",
+        )
