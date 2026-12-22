@@ -1342,6 +1342,7 @@ def _main(
             plain=args.plain or args.verbose or args.live_tests or hosted,
             stages=[stage_name(command) for command in plan],
             title=f"{root.name} | {args.action}",
+            provisioning=args.action in {"setup", "setup-tools"},
         )
         stack.callback(renderer.close)
         for command in plan:

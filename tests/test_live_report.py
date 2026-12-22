@@ -138,3 +138,53 @@ def test_dashboard_rotation_preserves_progress():
         console.print(report.dashboard())
         assert "48%" in stream.getvalue()
         assert len(stream.getvalue().splitlines()) < height
+
+
+@pytest.mark.parametrize(
+    ("line", "operation", "dependency"),
+    [
+        ("Collecting attrs>=23", "Resolving", "attrs>=23"),
+        ("Downloading attrs.whl (42 kB)", "Downloading", "attrs.whl"),
+        ("Building wheel for attrs (pyproject.toml)", "Compiling", "attrs"),
+        ("Installing collected packages: attrs, rich", "Installing", "attrs, rich"),
+        ("Verifying attrs", "Verifying", "attrs"),
+    ],
+)
+def test_provision_activity(line: str, operation: str, dependency: str) -> None:
+    """Recognize fragmented installer output without inferring cache misses."""
+    report = LiveReport(plain=True, provisioning=True)
+    report.stage(StageEvent("pip", "RUN"))
+    report.capture_activity(line[:4].encode())
+    report.capture_activity(line[4:].encode() + b"\n")
+    task = report.provision
+    assert task is not None
+    assert (task.operation, task.dependency) == (operation, dependency)
+    assert task.hits == task.misses == 0
+
+
+def test_provision_dashboard() -> None:
+    """Keep observed cache events and compiler diagnostics visible during output bursts."""
+    from unittest.mock import patch
+
+    with patch("forge_core.live_report.time.monotonic", return_value=10) as clock:
+        report = LiveReport(plain=True, provisioning=True)
+        report.stage(StageEvent("pip", "RUN"))
+        report.capture_activity(b"Using cached attrs.whl\r")
+        report.capture_activity(b"\nCache miss: native\n")
+        clock.return_value = 13
+        report.capture_activity(b"Building wheel for native\n")
+        report.capture_activity(b"foo.c:3: fatal error: missing.h\n" + b"more output\n" * 8)
+        clock.return_value = 17
+        stream = StringIO()
+        Console(file=stream, width=60, color_system=None).print(report.dashboard())
+        text = stream.getvalue()
+        assert "Compiling native" in text
+        assert "Operation 4.0s | Total 7.0s" in text
+        assert "Cache hits 1 | misses 1" in text
+        assert "missing.h" in text and "more output" in text
+        assert "%" not in text
+        report.stage(StageEvent("pip", "FAIL"))
+        report.stage(StageEvent("Tool preflight", "RUN"))
+        assert report.provision is not None
+        assert report.provision.operation == "Verifying"
+        assert not report.provision.failure and not report.provision.dependency
