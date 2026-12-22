@@ -171,6 +171,21 @@ def setup(root: Path) -> int:
     ):
         raise ValueError("Invalid consumer extras")
     if config["language"] in ("python", "mixed") and config.get("profile") != "application":
+        manifest = root / "pyproject.toml"
+        if manifest.is_file():
+            available = tomllib.loads(manifest.read_text()).get("project", {}).get(
+                "optional-dependencies", {}
+            )
+            if set(extras) - available.keys():
+                raise ValueError(
+                    "Unknown consumer extras: " + ", ".join(sorted(set(extras) - available.keys()))
+                )
+            if available and "extras" not in consumer:
+                raise ValueError(
+                    "Select [consumer] extras explicitly in forge-ci.toml "
+                    "(use [] for base dependencies only). Available: "
+                    + ", ".join(sorted(available))
+                )
         python = os.environ.get("FORGE_PROJECT_PYTHON")
         command = (
             [python, "-I", "-m", "forge_ci", "setup"]
