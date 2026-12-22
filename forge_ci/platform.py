@@ -127,7 +127,8 @@ def provision(root: Path, runtime: Path) -> None:
     shared = next(runtime.glob("lib/python*/site-packages"))
     (site / "forgemetalware.pth").write_text(str(shared) + "\n")
     config = root / "forge-ci.toml"
-    language = tomllib.loads(config.read_text()).get("language", "python")
+    settings = tomllib.loads(config.read_text())
+    language = settings.get("language", "python")
     env = dict(
         os.environ,
         FORGE_CI_PYTHON=str(python),
@@ -135,7 +136,14 @@ def provision(root: Path, runtime: Path) -> None:
         PIP_CACHE_DIR=str(location("cache") / "pip"),
         PATH=os.pathsep.join((str(python.parent), os.environ.get("PATH", os.defpath))),
     )
-    if language in {"mixed", "python"}:
+    from forge_ci.policy import POLICY_VERSION
+
+    setup_installs_tools = (
+        language == "python"
+        and settings.get("profile", "library") == "library"
+        and settings.get("policy_version") == POLICY_VERSION
+    )
+    if language in {"mixed", "python"} and not setup_installs_tools:
         subprocess.run(
             [str(runtime / "bin/forge-ci"), "--repo", str(root), "setup-tools"],
             cwd=root,
