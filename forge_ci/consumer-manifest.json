@@ -18,6 +18,11 @@
     }
   },
   "mode": "shared",
+  "optional": [
+    "ci/dev_check.sh",
+    "ci/open_pr.sh",
+    "ci/setup_quality_env.sh"
+  ],
   "release": "0.12.3",
   "retired": [
     "ci/forge.lock",

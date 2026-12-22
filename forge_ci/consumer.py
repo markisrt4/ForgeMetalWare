@@ -288,6 +288,9 @@ def canonical_manifest(files: dict[str, str], shared: bool) -> dict[str, Any]:
                 "ci/forge.lock",
             }
         },
+        "optional": ["ci/dev_check.sh", "ci/open_pr.sh", "ci/setup_quality_env.sh"]
+        if shared
+        else [],
         "retired": [
             "ci/forge.lock",
             "scripts/install_forge_ci.sh",
@@ -379,6 +382,8 @@ def compare(
                 + f" divergent, preserved ({manifest['release']} expected {expected['sha256']}, got {actual})"
             )
         else:
+            if name in manifest["optional"]:
+                continue
             changes[name] = "missing"
         if diff:
             before = path.read_bytes().decode(errors="replace") if path.exists() else ""

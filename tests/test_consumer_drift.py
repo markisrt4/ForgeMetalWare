@@ -33,7 +33,9 @@ def test_clean(repo: Path) -> None:
     assert not snapshot(readonly=True)["channels"]
     assert consumer.main(repo, ["audit", "--shared", "--json"]) == 0
     assert before == inventory(repo.parent)
-    assert "exec ci/forge validate" in (repo / "ci/dev_check.sh").read_text()
+    assert (repo / "ci/forge").is_file()
+    for name in ("ci/dev_check.sh", "ci/open_pr.sh", "ci/setup_quality_env.sh"):
+        assert not (repo / name).exists()
 
 
 @pytest.mark.parametrize("kind", ["tampered", "missing", "mode", "mixed", "installer", "crlf"])
@@ -64,6 +66,18 @@ def test_drift(repo: Path, kind: str) -> None:
         assert before == inventory(repo.parent)
 
 
+def test_optional_alias(repo: Path) -> None:
+    """Existing canonical aliases remain valid but are never recreated."""
+    name = "ci/dev_check.sh"
+    path = repo / name
+    path.write_text(consumer.shared_files(repo)[name])
+    path.chmod(0o755)
+    assert not consumer.migrate(repo)
+    path.unlink()
+    assert not consumer.migrate(repo, apply=True)
+    assert not path.exists()
+
+
 def test_custom(repo: Path) -> None:
     """Custom hooks remain data even when they name a nonexistent program."""
     config = repo / "forge-ci.toml"
@@ -72,6 +86,7 @@ def test_custom(repo: Path) -> None:
     assert not consumer.migrate(repo)
     alias = repo / "ci/open_pr.sh"
     alias.write_text("custom")
+    alias.chmod(0o755)
     assert "custom" in consumer.migrate(repo, diff=True)["ci/open_pr.sh"]
     consumer.migrate(repo, apply=True)
     assert alias.read_text() == "custom"
@@ -99,6 +114,7 @@ def test_exempt(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An exemption never covers another revision, mode or the main launcher."""
     path = repo / "ci/dev_check.sh"
     path.write_text("custom")
+    path.chmod(0o755)
     exception = {
         "path": "ci/dev_check.sh",
         "owner": "build",
