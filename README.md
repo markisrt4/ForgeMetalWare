@@ -1,7 +1,11 @@
 # ForgeMetalWare
 
+ForgeMetalWare is the development, validation, security audit and release management platform.
+Its source repository is [markisrt4/ForgeMetalWare](https://github.com/markisrt4/ForgeMetalWare).
+The independent public distribution repository remains [markisrt4/forge-ci-dist](https://github.com/markisrt4/forge-ci-dist).
+
 Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
-The distribution remains `forge-ci`. See the [shared installation and release guide](docs/releases/0.12.2.md)
+The Python distribution remains `forge-ci`. The `forge` command manages shared platform installations; `forge-ci` validates projects, `forge-audit` audits security, and `forge-release` manages releases. See the [shared installation and release guide](docs/releases/0.12.2.md)
 for standalone setup, channel selection, migration and the release dashboard.
 
 M.R. TechForge is one optional ecosystem profile.
@@ -404,7 +408,7 @@ continues to disable persistence. Clipboard delivery does not affect gate status
 
 ## ForgeMetalWare development
 
-The installed package exposes forge-ci, forge-audit and forge-release.
+The installed package exposes `forge`, `forge-ci`, `forge-audit`, `forge-release` and `forge-clipboard`.
 See the [0.11.0 candidate checklist](docs/releases/0.11.0.md) for validation,
 privacy boundaries and release authorization. The published 0.10.4 assets
 remain unchanged.
