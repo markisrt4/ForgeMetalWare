@@ -14,7 +14,7 @@ def test_engine_release_policy() -> None:
     quality = config["quality"]
     assert not missing_stages(quality["stages"])
     packages = set(project["tool"]["setuptools"]["packages"])
-    assert packages == set(quality["module_roots"]) | {"forge_design.tokens"}
+    assert packages == set(quality["module_roots"]) | {"forge_design.tokens", "forge_core.profiles"}
     assert "forge_design" in quality["module_roots"]
     assert not list((root / "forge_design/tokens").rglob("*.py"))
     docs = config["documentation"]
