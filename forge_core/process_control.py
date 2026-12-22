@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from typing import Any
 
 
@@ -49,7 +50,7 @@ def cancel_process(process: subprocess.Popen[Any], *, grace: float = 5.0) -> Non
     except KeyboardInterrupt:
         pass
     finally:
-        signal_process(process, signal.SIGKILL)
+        signal_process(process, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
         process.wait()
 
 
@@ -58,6 +59,7 @@ def run_owned(
     *,
     timeout: float | None = None,
     check: bool = False,
+    on_cancel: Callable[[], None] | None = None,
     input: str | bytes | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
@@ -73,10 +75,14 @@ def run_owned(
         try:
             stdout, stderr = process.communicate(input=input, timeout=timeout)
         except KeyboardInterrupt:
-            cancel_process(process)
+            try:
+                if on_cancel is not None:
+                    on_cancel()
+            finally:
+                cancel_process(process)
             raise
         except BaseException:
-            signal_process(process, signal.SIGKILL)
+            signal_process(process, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
             process.wait()
             raise
 

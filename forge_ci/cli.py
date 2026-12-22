@@ -1494,13 +1494,26 @@ def _main(
                                 renderer.output(chunk)
                         result = process.wait()
                     except KeyboardInterrupt:
-                        renderer.cancel()
-                        message = "Cancelling validation..."
-                        renderer.output((message + "\n").encode())
-                        log.write((message + "\n").encode())
-                        log.flush()
                         timer.cancel()
-                        cancel_process(process)
+                        try:
+                            renderer.cancel()
+                            message = "Cancelling validation..."
+                            renderer.output((message + "\n").encode())
+                            log.write((message + "\n").encode())
+                            log.flush()
+                        finally:
+                            cancel_process(process)
+                        if args.action in {"setup", "setup-tools"} and os.name == "posix":
+                            # Retain shutdown diagnostics without waiting on inherited pipes.
+                            try:
+                                fd = process.stdout.fileno()
+                                os.set_blocking(fd, False)
+                                while chunk := os.read(fd, 65536):
+                                    log.write(chunk)
+                            except BlockingIOError:
+                                pass
+                            except OSError as exc:
+                                print(f"Shutdown log unavailable: {exc}", file=sys.stderr)
                         raise
                     except BaseException:
                         if process.poll() is None:

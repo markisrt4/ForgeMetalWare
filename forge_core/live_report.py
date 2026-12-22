@@ -58,11 +58,13 @@ class ProvisionActivity:
     operation: str = "Preparing"
     dependency: str = ""
     started: float = 0.0
+    finished: float | None = None
+    stage_name: str = ""
     hits: int = 0
     misses: int = 0
     failure: str = ""
 
-    def begin(self, stage: str) -> None:
+    def begin(self, stage: str, now: float) -> None:
         """Reset stage context while keeping observed cache totals."""
         self.operation = {
             "pip": "Resolving",
@@ -71,7 +73,15 @@ class ProvisionActivity:
         }.get(stage, "Verifying")
         self.dependency = ""
         self.failure = ""
-        self.started = time.monotonic()
+        self.stage_name = stage
+        self.started = now
+        self.finished = None
+
+    def update(self, operation: str, dependency: str) -> None:
+        """Keep the clock running across repeated installer messages."""
+        if (operation, dependency) != (self.operation, self.dependency):
+            self.operation, self.dependency = operation, dependency
+            self.started = time.monotonic()
 
     def observe(self, line: str) -> None:
         """Interpret completed lines once, including carriage-return updates."""
@@ -82,17 +92,15 @@ class ProvisionActivity:
             if not self.failure or "fatal error:" in line.lower():
                 self.failure = line
             return
-        if re.match(r"Using cached\b|Cache hit\b", line, re.I):
+        if re.match(r"Using cached\s+\S|Cache hit(?:$|:| for )", line, re.I):
             self.hits += 1
-        elif re.match(r"Cache miss\b", line, re.I):
+        elif re.match(r"Cache miss(?:$|:| for )", line, re.I):
             self.misses += 1
 
         if line.startswith("Installing collected packages:"):
             packages = line.partition(":")[2].strip()
             if packages:
-                self.operation = "Installing"
-                self.dependency = packages
-                self.started = time.monotonic()
+                self.update("Installing", packages)
             return
 
         for operation, pattern in (
@@ -105,9 +113,7 @@ class ProvisionActivity:
             match = re.match(rf"(?:{pattern})\s+([^\s,]+)", line, re.I)
             if match:
                 dependency = match[1].split("?")[0].rsplit("/", 1)[-1]
-                if (operation, dependency) != (self.operation, self.dependency):
-                    self.operation, self.dependency = operation, dependency
-                    self.started = time.monotonic()
+                self.update(operation, dependency)
                 break
 
 
@@ -134,6 +140,7 @@ class LiveReport:
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=6)
         self.pending_cr = False
+        self.last_redraw = ""
         self.partial = ""
         self.cancelling = False
         self.pytest_percent: int | None = None
@@ -144,6 +151,10 @@ class LiveReport:
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
+        ):
+            return
+        if provisioning and (
+            not sys.stdout.isatty() or not sys.stderr.isatty() or os.getenv("TERM") == "dumb"
         ):
             return
         if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
@@ -159,9 +170,13 @@ class LiveReport:
                 screen=bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android",
             )
             self.live.start()
-            self.enable_keys()
+            if not provisioning:
+                self.enable_keys()
+        except KeyboardInterrupt:
+            self.close()
+            raise
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            self.live = None
+            self.close()
             print(
                 f"Forge CI TUI unavailable: {exc}. Run forge-ci doctor.",
                 file=sys.stderr,
@@ -233,16 +248,18 @@ class LiveReport:
         )
         width, height = self.live.console.size if self.live is not None else (100, 40)
         narrow = width < 64 or height < 15
-        duration = time.monotonic() - self.started
+        now = time.monotonic()
+        duration = now - self.started
         if self.provision is not None:
             task = self.provision
-            stage_name = next(
-                (event.name for event in events if event.outcome == "RUN"), self.title
-            )
-            elapsed = time.monotonic() - (task.started or self.started)
+            end = task.finished if task.finished is not None else now
+            stage_name = task.stage_name or self.title
+            elapsed = max(0.0, end - task.started) if task.stage_name else 0.0
+            stage_elapsed = max(0.0, end - self.stage_started)
             status = f"{task.operation} {task.dependency or stage_name}"
             rows = [
                 rich_text("Cancelling..." if self.cancelling else status, style=progress_style),
+                rich_text(f"Stage {stage_elapsed:.1f}s | {stage_name}"),
                 rich_text(f"Operation {elapsed:.1f}s | Total {duration:.1f}s"),
             ]
             if task.hits or task.misses:
@@ -420,16 +437,27 @@ class LiveReport:
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
         if self.provision is not None:
+            self.partial += self.decoder.decode(b"", final=True)
+            self.decoder.reset()
             if self.partial:
-                if not self.pending_cr:
+                if not self.pending_cr and self.partial != self.last_redraw:
                     self.provision.observe(self.partial)
                 self.activity.append(self.partial)
-                self.partial = ""
-                self.pending_cr = False
+            self.partial = self.last_redraw = ""
+            self.pending_cr = False
             if event.outcome == "RUN":
-                self.provision.begin(event.name)
+                self.activity.clear()
+            elif event.name == self.provision.stage_name and self.provision.finished is None:
+                self.provision.finished = time.monotonic()
+                event = StageEvent(
+                    event.name,
+                    event.outcome,
+                    event.elapsed or self.provision.finished - self.stage_started,
+                )
         if event.outcome == "RUN":
             self.stage_started = time.monotonic()
+            if self.provision is not None:
+                self.provision.begin(event.name, self.stage_started)
             self.pytest_percent = None
             self.pytest_active = False
             self.pytest_failed = False
@@ -457,7 +485,11 @@ class LiveReport:
             if self.provision is not None and (
                 character == "\r" or (character == "\n" and not self.pending_cr)
             ):
-                self.provision.observe(self.partial)
+                if self.partial != self.last_redraw:
+                    self.provision.observe(self.partial)
+                self.last_redraw = self.partial if character == "\r" else ""
+            if character == "\n":
+                self.last_redraw = ""
             if self.pending_cr and character != "\n":
                 self.partial = ""
             self.pending_cr = character == "\r"

@@ -102,9 +102,11 @@ def run_followed(
     try:
         result = runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     finally:
-        log.flush()
-        finished.set()
-        follower.join()
+        try:
+            log.flush()
+        finally:
+            finished.set()
+            follower.join()
         log.seek(0, os.SEEK_END)
     if errors:
         raise OSError("Diagnostic log streaming failed") from errors[0]

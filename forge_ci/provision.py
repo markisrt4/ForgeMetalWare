@@ -39,8 +39,11 @@ def main() -> int:
     environment["PATH"] = (
         str(Path(sys.executable).parent) + os.pathsep + environment.get("PATH", "")
     )
-    interactive = sys.stdout.isatty() and sys.stderr.isatty() and os.getenv("TERM") != "dumb"
-    renderer = LiveReport(plain=not interactive, provisioning=True)
+    try:
+        renderer = LiveReport(provisioning=True)
+    except KeyboardInterrupt:
+        return 130
+    message = ""
     log_path = None
 
     def run(stage: str, arguments: list[str]) -> None:
@@ -55,7 +58,19 @@ def main() -> int:
         log.write(f"\n===== {stage} =====\n".encode())
         log.flush()
         try:
-            run_followed(log.file, renderer, run_owned, arguments, env=environment, check=True)
+            run_followed(
+                log.file,
+                renderer,
+                run_owned,
+                arguments,
+                env=environment,
+                check=True,
+                on_cancel=renderer.cancel,
+            )
+        except KeyboardInterrupt:
+            renderer.stage(StageEvent(stage, "CANCELLED"))
+            log.write(b"\nProvisioning cancelled by user.\n")
+            raise
         except (OSError, subprocess.CalledProcessError):
             renderer.stage(StageEvent(stage, "FAIL"))
             raise
@@ -107,15 +122,25 @@ def main() -> int:
             run("pip", [*command, *requirements])
             for module in ("forge_ci.dependencies", "forge_ci.verify_tools"):
                 run(module, [sys.executable, "-I", "-m", module])
+    except KeyboardInterrupt:
+        message = "Provisioning cancelled by user."
+        return 130
     except (OSError, subprocess.CalledProcessError) as exc:
-        renderer.close()
+        message = f"Provisioning failed: {exc}"
         if renderer.provision and log_path:
-            detail = renderer.provision.failure or "\n".join(renderer.recent_lines())
-            print(detail, file=sys.stderr)
-        print(f"Provisioning failed: {exc}", file=sys.stderr)
+            task = renderer.provision
+            if isinstance(exc, subprocess.CalledProcessError):
+                message = f"Provisioning failed with exit code {exc.returncode}."
+            lines = renderer.recent_lines()
+            if task.failure and task.failure not in lines:
+                lines.insert(0, task.failure)
+            if task.stage_name:
+                message = f"Stage: {task.stage_name}\n" + "\n".join([*lines, message])
         return 1
     finally:
         renderer.close()
+        if message:
+            print(message, file=sys.stderr)
         if log_path:
             print(f"Diagnostic log: {log_path}", file=sys.stderr)
     return 0
