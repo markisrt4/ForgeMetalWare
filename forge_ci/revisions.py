@@ -326,6 +326,12 @@ def inspect(dep: Dependency) -> Status:
         status.result = "invalid-metadata"
     except subprocess.SubprocessError:
         status.result = "unverifiable"
+    if not dep.source and not status.editable and sys.platform == "android":
+        from forge_ci.termux_compat import native_tag_mismatch
+
+        if native_tag_mismatch(f"{dep.name} {status.version} is not supported on this platform"):
+            status.provenance = "termux-native"
+            status.result = compare_version(status, dep)
     return status
 
 
@@ -333,7 +339,7 @@ def repair_policy(dep: Dependency, status: Status) -> str:
     """Classify repair eligibility using installed provenance and the declared target."""
     if status.result in {"matching", "optional-missing"}:
         return "none"
-    if status.result == "invalid-metadata":
+    if status.result == "invalid-metadata" or status.provenance == "termux-native":
         return "manual"
     if status.editable or status.provenance == "local":
         if dep.source.startswith("file:") and local_path(dep.source).is_dir():
@@ -461,8 +467,12 @@ def reconcile_requirements(
 ) -> bool:
     """Resolve declared requirements together, preserving exact source pins."""
     targets: list[str] = []
-    for dep, _ in statuses:
-        targets.append(dep.target)
+    for dep, status in statuses:
+        targets.append(
+            f"{dep.name}=={status.version}"
+            if status.provenance == "termux-native"
+            else dep.target
+        )
     if not targets:
         return True
     command = [
@@ -489,9 +499,12 @@ def reconcile_requirements(
     if dry_run:
         return True
     verified = True
-    for dep, _ in statuses:
+    for dep, previous in statuses:
         status = inspect(dep)
-        if status.result != "matching":
+        if status.result != "matching" or (
+            previous.provenance == "termux-native"
+            and (status.provenance != previous.provenance or status.version != previous.version)
+        ):
             print(
                 f"{dep.name}: verification after installation failed ({status.result}).",
                 file=sys.stderr,
