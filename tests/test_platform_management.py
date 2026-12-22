@@ -101,3 +101,31 @@ def test_preview(user: Path, marker: str, language: str) -> None:
     migrate(user, apply=True)
     assert custom.read_text() == "custom hook"
     assert not (user / ".venv").exists()
+
+
+def test_shared_consumer_native_extras(user: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the existing native adapter before installing selected Termux extras."""
+    from forge_ci.consumer import setup
+
+    (user / "forge-ci.toml").write_text(
+        'language = "python"\nprofile = "library"\n[consumer]\nextras = ["radar"]\n'
+    )
+    (user / "pyproject.toml").write_text(
+        '[project]\n[project.optional-dependencies]\nradar = ["Pillow>=12"]\n'
+    )
+    monkeypatch.setenv("FORGE_PROJECT_PYTHON", "/project/bin/python")
+    monkeypatch.setattr("forge_ci.environment.is_termux", lambda: True)
+    runner = Mock()
+    monkeypatch.setattr("forge_ci.consumer.subprocess.run", runner)
+    assert setup(user) == 0
+    assert runner.call_count == 2
+    native, install = runner.call_args_list
+    assert native.args[0][:4] == [
+        "/project/bin/python",
+        "-I",
+        "-m",
+        "forge_ci.native_packages",
+    ]
+    assert native.args[0][-1] == "pillow"
+    assert install.args[0][-2:] == ["--extra", "radar"]
+    assert str(native.args[0][4]) in install.kwargs["env"]["PIP_CONSTRAINT"]
