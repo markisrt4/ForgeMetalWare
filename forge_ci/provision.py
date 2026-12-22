@@ -18,15 +18,21 @@ from forge_ci.native_packages import PACKAGES
 def configured_arguments(settings: object, *, termux: bool) -> list[str]:
     """Validate declarative provisioning arguments without executing project code."""
     if not isinstance(settings, dict) or settings.keys() - {
-        "constraints", "native", "requirements", "termux_requirements", "checkout_import",
+        "constraints",
+        "native",
+        "requirements",
+        "termux_requirements",
+        "checkout_import",
     }:
         raise ValueError("Invalid consumer provisioning settings")
     constraints = settings.get("constraints")
     native = settings.get("native", [])
     module = settings.get("checkout_import")
     if constraints is not None and (
-        not isinstance(constraints, str) or not constraints
-        or Path(constraints).is_absolute() or ".." in Path(constraints).parts
+        not isinstance(constraints, str)
+        or not constraints
+        or Path(constraints).is_absolute()
+        or ".." in Path(constraints).parts
     ):
         raise ValueError("Invalid provisioning constraints path")
     if not isinstance(native, list) or any(
@@ -58,24 +64,34 @@ def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) 
     if module := settings.get("checkout_import"):
         subprocess.run(
             [
-                python, "-I", "-c",
-                "import importlib, pathlib, sys; "
-                "p = pathlib.Path(importlib.import_module(sys.argv[1]).__file__).resolve(); "
-                "print(p); "
-                "sys.exit(0 if p.is_relative_to(pathlib.Path('src').resolve()) else 1)",
+                python,
+                "-I",
+                "-c",
+                (
+                    "import importlib, pathlib, sys; "
+                    "p = pathlib.Path(importlib.import_module(sys.argv[1]).__file__).resolve(); "
+                    "print(p); "
+                    "sys.exit(0 if p.is_relative_to(pathlib.Path('src').resolve()) else 1)"
+                ),
                 str(module),
             ],
             cwd=root,
             check=True,
         )
     if (
-        doxygen and os.environ.get("QUALITY_SKIP_DOXYGEN") != "1"
-        and sys.platform == "linux" and os.uname().machine == "x86_64" and not is_termux()
+        doxygen
+        and os.environ.get("QUALITY_SKIP_DOXYGEN") != "1"
+        and sys.platform == "linux"
+        and os.uname().machine == "x86_64"
+        and not is_termux()
     ):
         subprocess.run(
             ["bash", str(files("forge_ci_engine").joinpath("install_quality_doxygen.sh")), "."],
             cwd=root,
-            env={**os.environ, "PATH": str(Path(python).parent) + os.pathsep + os.environ.get("PATH", "")},
+            env={
+                **os.environ,
+                "PATH": str(Path(python).parent) + os.pathsep + os.environ.get("PATH", ""),
+            },
             check=True,
         )
 

@@ -155,7 +155,8 @@ def setup(root: Path) -> int:
         from forge_ci.provision import configured_setup
 
         configured_setup(
-            root, consumer["provision"],
+            root,
+            consumer["provision"],
             doxygen=config.get("documentation", {}).get("doxygen_generate", False),
         )
     elif config["language"] in ("python", "mixed") and config.get("profile") != "application":

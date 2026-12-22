@@ -15,19 +15,28 @@ def test_platform_requirements() -> None:
         "checkout_import": "musicforge",
     }
     assert configured_arguments(settings, termux=False) == [
-        "--constraints", "requirements/quality-constraints.txt",
-        "--native", "numpy", "--", "--upgrade", "-e", ".[dev,quality]",
+        "--constraints",
+        "requirements/quality-constraints.txt",
+        "--native",
+        "numpy",
+        "--",
+        "--upgrade",
+        "-e",
+        ".[dev,quality]",
     ]
     assert configured_arguments(settings, termux=True)[-1] == ".[dev,quality-termux]"
 
 
-@pytest.mark.parametrize("settings", [
-    {},
-    {"requirements": ["."], "constraints": "../outside"},
-    {"requirements": ["."], "native": ["unknown"]},
-    {"requirements": ["."], "checkout_import": "invalid;code"},
-    {"requirements": ["."], "termux_requirements": []},
-])
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {},
+        {"requirements": ["."], "constraints": "../outside"},
+        {"requirements": ["."], "native": ["unknown"]},
+        {"requirements": ["."], "checkout_import": "invalid;code"},
+        {"requirements": ["."], "termux_requirements": []},
+    ],
+)
 def test_invalid_settings(settings: object) -> None:
     """Reject malformed declarations before provisioning."""
     with pytest.raises(ValueError):
