@@ -1,7 +1,7 @@
 name = "M.R. TechForge"
 provider = "github"
 owner = "markisrt4"
-distribution = "markisrt4/forge-ci"
+distribution = "markisrt4/ForgeMetalWare"
 registry = "repositories.toml"
 [platform]
 minimum = "0.12.2"
