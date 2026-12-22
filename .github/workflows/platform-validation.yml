@@ -82,8 +82,9 @@ jobs:
         working-directory: consumer
         run: |
           set -euo pipefail
+          forge-ci consumer audit --shared --json
           forge init --provision
-          forge-ci validate --profile full
+          ci/forge validate --profile full
       - uses: actions/upload-artifact@v6
         if: always()
         with:
