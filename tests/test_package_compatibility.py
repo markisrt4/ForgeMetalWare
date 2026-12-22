@@ -32,8 +32,9 @@ def test_dependency_entrypoint_failure(monkeypatch):
 
 def test_packaging_uses_shared_compatibility():
     script = (ROOT / "development/package_candidate.sh").read_text()
-    assert "python -m forge_ci.python_adapter --strict " in script
-    assert "python -m forge_ci.termux_compat" in script
+    assert "forge-ci validate --profile release --no-cache-results" in script
+    assert '"$work/installed/bin/python" -I -m forge_ci.termux_compat' in script
+    assert '\npython -m pip install "${wheels[0]}"' not in script
     assert "python -m mypy " not in script
     assert "python -m pip check" not in script
 
