@@ -17,7 +17,7 @@ PACKAGES = {"numpy": "numpy", "scipy": "scipy", "pillow": "PIL", "pyzmq": "zmq"}
 
 def native_version(dist_info: Path, name: str) -> str:
     """Read the native distribution directly instead of using venv lookup order."""
-    version = metadata.PathDistribution(dist_info).version
+    version = metadata.PathDistribution(dist_info).metadata.get("Version")
     if not isinstance(version, str) or not version:
         raise ValueError(
             f"Invalid native {name} metadata at {dist_info}. Repair the Termux package."
