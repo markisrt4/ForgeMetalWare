@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 import tomllib
-from importlib import metadata
+from importlib import metadata, util
 from pathlib import Path
 
 from forge_ci.clipboard import clipboard_command
@@ -32,6 +32,23 @@ def host_readiness() -> int:
     if missing:
         print("Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites.")
     return int(bool(missing))
+
+
+def checkout_source_drift(root: Path) -> list[str]:
+    """Compare installed engine sources with the checkout, including same-version builds."""
+    drift = []
+    for package in ("forge_ci", "forge_ci_engine", "forge_core", "forge_release"):
+        source = root / package
+        if not source.is_dir():
+            continue
+        spec = util.find_spec(package)
+        installed = Path(spec.origin).parent if spec and spec.origin else None
+        for path in sorted(source.rglob("*.py")):
+            relative = path.relative_to(source)
+            target = installed / relative if installed is not None else None
+            if target is None or not target.is_file() or target.read_bytes() != path.read_bytes():
+                drift.append(f"{package}/{relative}")
+    return drift
 
 
 def verify_checkout_version(root: Path) -> int:
@@ -63,7 +80,18 @@ def verify_checkout_version(root: Path) -> int:
     print(f"Forge CI installed version: {installed}")
 
     if installed == expected:
-        return 0
+        try:
+            drift = checkout_source_drift(root)
+        except OSError as exc:
+            print(f"Cannot compare installed engine sources: {exc}")
+            return 1
+        if not drift:
+            return 0
+        print("Installed engine source differs from checkout:")
+        for path in drift[:10]:
+            print(f"  {path}")
+        if len(drift) > 10:
+            print(f"  ... {len(drift) - 10} more files")
 
     print("Forge CI installation does not match the checkout.")
     print(f"Python: {sys.executable}")

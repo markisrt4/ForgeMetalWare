@@ -22,3 +22,13 @@ def test_constraints_drift(tmp_path: Path) -> None:
     original = fingerprint(tmp_path)
     constraints.write_text("example==2\n")
     assert fingerprint(tmp_path) != original
+
+
+def test_same_version_source_drift(tmp_path: Path) -> None:
+    """Detect stale installed source even without a version change."""
+    from forge_ci.environment_health import checkout_source_drift
+
+    package = tmp_path / "forge_ci"
+    package.mkdir()
+    (package / "cli.py").write_text("# stale source\n")
+    assert checkout_source_drift(tmp_path) == ["forge_ci/cli.py"]

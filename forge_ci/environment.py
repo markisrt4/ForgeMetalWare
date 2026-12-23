@@ -3,45 +3,23 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 
-def is_termux() -> bool:
-    """Identify Android and Termux environments with platform-managed tools."""
-    return (
-        sys.platform == "android"
-        or bool(os.environ.get("TERMUX_VERSION"))
-        or os.environ.get("PREFIX", "").endswith("/com.termux/files/usr")
-    )
+from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
-
-def platform_tool(name: str) -> str | None:
-    """Prefer the selected environment for tools also supplied by the platform."""
-    directory = Path(sys.executable).parent
-    candidates: tuple[str, ...] = (name,)
-    if name in {"clang", "clang++", "clang-format", "clang-tidy"}:
-        candidates = (f"{name}-18", name)
-    for candidate in candidates:
-        tool = shutil.which(candidate, path=str(directory)) or shutil.which(candidate)
-        if tool is not None:
-            return os.path.abspath(tool)
-    return None
-
-
-def ruff_executable() -> str:
-    """Use the selected environment's Ruff, with a Termux package fallback."""
-    name = "ruff.exe" if os.name == "nt" else "ruff"
-    if is_termux():
-        prefix = os.environ.get("PREFIX")
-        if prefix:
-            return str(Path(prefix).absolute() / "bin" / name)
-        tool = platform_tool(name)
-        if tool is not None:
-            return tool
-    return str(Path(sys.executable).with_name(name).absolute())
+__all__ = [
+    "activated_environment",
+    "in_host_runtime",
+    "is_termux",
+    "platform_tool",
+    "provision",
+    "quality_python",
+    "ruff_executable",
+    "selected_python",
+]
 
 
 def quality_python(root: Path) -> Path:

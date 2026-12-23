@@ -4,6 +4,8 @@ import os
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
+from importlib import metadata
 from pathlib import Path
 
 
@@ -42,20 +44,31 @@ def ruff_executable() -> str:
     return str(Path(sys.executable).with_name(name).absolute())
 
 
+@lru_cache(maxsize=8)
+def native_version(path: str, identity: tuple[int, ...]) -> str:
+    """Reuse an executable observation only while its file identity is unchanged."""
+    try:
+        result = subprocess.run(
+            [path, "--version"], capture_output=True, text=True, check=True, timeout=10
+        )
+        return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+
+
 def tool_versions() -> dict[str, str]:
-    """Capture actual executable versions, including native Ruff."""
-    commands = {
-        "ruff": [ruff_executable()],
-        "mypy": [sys.executable, "-I", "-m", "mypy"],
-        "pytest": [sys.executable, "-I", "-m", "pytest"],
-    }
-    versions = {}
-    for name, command in commands.items():
+    """Observe native Ruff and installed centrally managed distribution versions."""
+    path = ruff_executable()
+    try:
+        stat = Path(path).stat()
+        identity = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        ruff = native_version(path, identity)
+    except OSError:
+        ruff = "unavailable"
+    versions = {"ruff": ruff}
+    for name in ("mypy", "pytest"):
         try:
-            result = subprocess.run(
-                [*command, "--version"], capture_output=True, text=True, check=True, timeout=10
-            )
-            versions[name] = result.stdout.strip()
-        except (OSError, subprocess.SubprocessError):
+            versions[name] = f"{name} {metadata.version(name)}"
+        except metadata.PackageNotFoundError:
             versions[name] = "unavailable"
     return versions
