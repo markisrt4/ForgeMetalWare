@@ -29,6 +29,7 @@ from forge_release.provider import GitHub, Provider
 
 ACTIONS = (
     "dashboard",
+    "advanced-dashboard",
     "status",
     "workflows",
     "jobs",
@@ -339,6 +340,10 @@ def console(arguments: list[str]) -> int:
     args = options(arguments or ["dashboard"])
     try:
         if args.action == "dashboard":
+            from forge_release.simple_ui import simple_dashboard
+
+            return simple_dashboard(args)
+        if args.action == "advanced-dashboard":
             from forge_release.dashboard import dashboard
 
             return dashboard(args)
