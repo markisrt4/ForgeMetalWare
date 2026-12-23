@@ -72,7 +72,13 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         diff=args.action == "diff",
         pinned=pinned,
     )
-    changes.update(reconcile(root, apply=args.action == "sync" and not args.dry_run and pinned and config.exists(), diff=args.action == "diff"))
+    changes.update(
+        reconcile(
+            root,
+            apply=args.action == "sync" and not args.dry_run and pinned and config.exists(),
+            diff=args.action == "diff",
+        )
+    )
     if args.action == "verify" and pinned and lock.exists():
         from forge_release.onboarding_release import verify_release
 
@@ -119,7 +125,11 @@ def main(root: Path, arguments: list[str]) -> int:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
             if args.agents_only:
-                changes = reconcile(checkout, apply=args.action == "sync" and not args.dry_run, diff=args.action == "diff")
+                changes = reconcile(
+                    checkout,
+                    apply=args.action == "sync" and not args.dry_run,
+                    diff=args.action == "diff",
+                )
             elif args.shared or (not args.locked and (checkout / "forge.toml").exists()):
                 if any(
                     value is not None
@@ -150,7 +160,7 @@ def main(root: Path, arguments: list[str]) -> int:
             print(repo, "OK" if not changes else "")
             for path, detail in changes.items():
                 print(f"  {path}  {detail}")
-    return int(any(value != "created" for row in report.values() for value in row.values()))
+    return int(any(value not in {"created", "updated"} for row in report.values() for value in row.values()))
 
 
 def setup(root: Path) -> int:

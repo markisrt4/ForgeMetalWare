@@ -82,7 +82,9 @@ def environment_receipt(root: Path, python: Path) -> Record:
     """Observe the exact interpreter and executable versions used for validation."""
     output = subprocess.check_output(
         [
-            str(python), "-I", "-c",
+            str(python),
+            "-I",
+            "-c",
             "import json; from pathlib import Path; "
             "from forge_core.toolchain import tool_versions; "
             "from forge_ci_engine.environment import fingerprint; "
@@ -112,6 +114,7 @@ def validate(root: Path, repository: str) -> int:
         "repository": repository,
         "tooling": tooling(),
         "command": command,
+        "root": str(root.resolve()),
         "environment": environment_receipt(root, python),
         "state": "failed",
     }
@@ -144,8 +147,8 @@ def require_local(repository: str, sha: str) -> Record:
         raise ValueError("Missing or stale release validation. Run forge-release validate")
     try:
         python = Path(data["command"][0])
-        if data.get("environment") != environment_receipt(Path.cwd(), python):
+        if data.get("environment") != environment_receipt(Path(data["root"]), python):
             raise ValueError("Release validation environment changed; validate again")
-    except (KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError) as exc:
+    except (KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
         raise ValueError("Cannot verify release validation environment") from exc
     return data
