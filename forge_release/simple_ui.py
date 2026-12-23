@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
+from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute
 from forge_release.dashboard import git_context
@@ -26,7 +27,8 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
         if not exc.token:
             raise
         console.print(Text(f"Release {args.repository} at {args.revision[:12]}?"))
-        if input("Confirm release [y/N]: ").strip().lower() != "y":
+        answer = console.input(Text("Confirm release [y/N]: ", style=theme.PROMPT))
+        if answer.strip().lower() != "y":
             return
         request.approve = exc.token
         result = execute(request)
@@ -55,30 +57,30 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             published = tags[0] if tags else "None"
         except (OSError, ValueError, KeyError):
             releases = []
-        content = Text()
-        content.append(args.repository + "\n", style="bold")
-        content.append("Branch: ", style="dim")
-        content.append((args.branch or "Detached checkout") + "\n\n", style="yellow")
-        content.append("Published: ", style="dim")
-        content.append(published, style="green" if published.startswith("v") else "yellow")
-        content.append("    Next release: ", style="dim")
-        content.append(str(version) + "\n\n", style="bold cyan")
+        content = Text(style=theme.BODY)
+        content.append(args.repository + "\n", style=f"bold {theme.BODY}")
+        content.append("Branch: ", style=theme.SECONDARY)
+        content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
+        content.append("Published: ", style=theme.SECONDARY)
+        content.append(published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING)
+        content.append("    Next release: ", style=theme.SECONDARY)
+        content.append(str(version) + "\n\n", style=theme.PRIMARY)
         for number, label in enumerate(
             (f"Release {version}", "Monitor existing release", "Release history", "Exit"), 1
         ):
             content.append(f"  {number}  ", style="bold cyan")
-            content.append(label + "\n", style="bold green" if number == 1 else "")
+            content.append(label + "\n", style=theme.PRIMARY if number == 1 else theme.BODY)
         console.clear()
         console.print(
             Panel(
                 content,
                 title=Text("Forge Release", style="bold cyan"),
-                border_style="cyan",
+                border_style=theme.BORDER,
                 padding=(1, 2),
             )
         )
         try:
-            choice = console.input("[bold cyan]Select [1-4]: [/]").strip().lower()
+            choice = console.input(Text("Select [1-4]: ", style=theme.PROMPT)).strip().lower()
             if choice in {"4", "q", ""}:
                 return 0
             if choice == "1":
@@ -107,7 +109,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             else:
                 continue
         except (OSError, ValueError, KeyError) as exc:
-            console.print(Text(sanitize(str(exc)), style="red"))
+            console.print(Text(sanitize(str(exc)), style=theme.ERROR))
         except (EOFError, KeyboardInterrupt):
             return 0
-        input("Enter to return ")
+        console.input(Text("Enter to return ", style=theme.PROMPT))

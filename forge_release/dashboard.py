@@ -21,6 +21,7 @@ from rich.text import Text
 from forge_core.clipboard import copy
 from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
+from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
 from forge_release.operations import ApprovalRequired
@@ -187,13 +188,13 @@ class ReleaseView(LiveReport):
         width, height = shutil.get_terminal_size()
         nav = self.navigation
         content = Text(no_wrap=True, overflow="ellipsis")
-        content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
-        content.append(f"{self.args.branch or 'All branches'}\n", style="dim")
+        content.append(f"{self.args.repository or 'Local repository'}\n", style=theme.MENU_NUMBER)
+        content.append(f"{self.args.branch or 'All branches'}\n", style=theme.SECONDARY)
         content.append(
             f"Profile: {self.args.profile or os.getenv('FORGE_PROFILE', 'standalone')}\n"
         )
         for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
-            content.append(label + " ", style="reverse cyan" if index == nav.index else "dim")
+            content.append(label + " ", style=theme.SELECTED if index == nav.index else theme.SECONDARY)
         content.append("\n\n")
         run_view = VIEWS[nav.index] in {"status", "jobs", "logs"}
         count = max(1, height - (13 if run_view else 12))
@@ -201,24 +202,24 @@ class ReleaseView(LiveReport):
         start = max(0, selected - count + 1)
         for index, line in enumerate(self.lines[start : start + count], start):
             style = (
-                "green"
+                theme.SUCCESS
                 if line.startswith("SUCCESS")
                 else (
-                    "red"
+                    theme.ERROR
                     if line.startswith("FAILURE")
-                    else "cyan"
+                    else theme.NAVIGATION
                     if line.startswith(("IN_PROGRESS", "QUEUED"))
                     else ""
                 )
             )
             if line.endswith(": FAILURE"):
-                style = "red"
+                style = theme.ERROR
             elif line.endswith(": VERIFIED"):
-                style = "green"
+                style = theme.SUCCESS
             elif line.endswith((": UNKNOWN", ": NOT VERIFIED", ": NO POLICY")):
-                style = "dim"
+                style = theme.SECONDARY
             elif line.endswith((": NOT INTEGRATED", ": REQUIRED")):
-                style = "yellow"
+                style = theme.WARNING
             if line.startswith("revision: ") and len(line) == 50:
                 line = line[:18]
             content.append(
@@ -228,17 +229,17 @@ class ReleaseView(LiveReport):
         if self.last_refresh:
             age = int(time.monotonic() - self.last_refresh)
             status = "Last successful refresh" if not self.refresh_error else "Stale data"
-            content.append(f"\n{status}: {age}s ago\n", style="dim")
-        content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
+            content.append(f"\n{status}: {age}s ago\n", style=theme.SECONDARY)
+        content.append("\n←/→ Tabs  ↑/↓ Select\n", style=theme.NAVIGATION)
         if run_view:
             actions = "  a Actions" if VIEWS[nav.index] == "status" else ""
-            content.append(f"Enter Jobs  L Logs{actions}\n", style="cyan")
-        content.append("R Release  w Resume monitoring\n", style="bold cyan")
-        content.append("r Refresh  c Copy  q Quit", style="cyan")
+            content.append(f"Enter Jobs  L Logs{actions}\n", style=theme.NAVIGATION)
+        content.append("R Release  w Resume monitoring\n", style=theme.MENU_NUMBER)
+        content.append("r Refresh  c Copy  q Quit", style=theme.NAVIGATION)
         return Panel(
             content,
             title="Forge Release",
-            border_style="cyan",
+            border_style=theme.BORDER,
             subtitle="Refreshing..." if self.loading else LABELS[nav.index],
         )
 
