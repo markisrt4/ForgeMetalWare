@@ -25,7 +25,15 @@ if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == */com.termux/files/usr ]]; th
         apt-cache show keychain >/dev/null || { echo "Keychain unavailable" >&2; exit 1; }
         packages+=(keychain)
     fi
-    pkg install -y "${packages[@]}"
+    missing=()
+    for package in "${packages[@]}"; do
+        if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
+            missing+=("$package")
+        fi
+    done
+    if (( ${#missing[@]} )); then
+        pkg install -y "${missing[@]}"
+    fi
     if (( gui )); then
         echo "GUI provisioning requires a separately configured Termux X11 environment."
     fi

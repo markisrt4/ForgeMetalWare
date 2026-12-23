@@ -12,6 +12,7 @@ from pathlib import Path
 from forge_ci.clipboard import clipboard_command
 from forge_ci.environment import is_termux
 from forge_ci_engine.environment import fingerprint
+from forge_core.toolchain import tool_versions
 
 
 def host_readiness() -> int:
@@ -100,6 +101,8 @@ def main() -> int:
     else:
         print("No provisioning baseline; run forge-ci setup-tools.")
     print(f"Python: {sys.executable}")
+    for name, version in tool_versions().items():
+        print(f"Tool {name}: {version}")
     print(f"Environment fingerprint: {digest}")
     return 0
 

@@ -7,6 +7,8 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
+from forge_core.toolchain import tool_versions
+
 
 def fingerprint(root: Path) -> str:
     """Hash installed distributions and repository configuration."""
@@ -38,6 +40,7 @@ def fingerprint(root: Path) -> str:
         "python": sys.version,
         "prefix": sys.prefix,
         "packages": packages,
+        "tools": tool_versions(),
         "configuration": configuration,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
