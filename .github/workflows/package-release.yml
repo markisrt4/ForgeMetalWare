@@ -12,6 +12,10 @@ on:
       manifest_sha256:
         type: string
         required: false
+      hosted_candidate:
+        description: Build and verify the approved source on the hosted runner
+        type: boolean
+        default: false
       publish:
         description: Publish a versioned GitHub release
         type: boolean
@@ -44,16 +48,22 @@ jobs:
           name: forge-ci-wheel-${{ github.sha }}
           path: dist
       - name: Bind CLI approval to the exact revision and assets
-        if: inputs.request_id != '' || inputs.expected_sha != '' || inputs.manifest_sha256 != ''
+        if: inputs.hosted_candidate || inputs.request_id != '' || inputs.expected_sha != '' || inputs.manifest_sha256 != ''
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           MANIFEST: ${{ inputs.manifest_sha256 }}
           REQUEST: ${{ inputs.request_id }}
+          HOSTED_CANDIDATE: ${{ inputs.hosted_candidate }}
         run: |
           set -euo pipefail
           [[ "$REQUEST" =~ ^[0-9a-f-]{36}$ ]]
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
-          test "$MANIFEST" = "$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)"
+          if [[ "$HOSTED_CANDIDATE" == true ]]; then
+            test -z "$MANIFEST"
+            (cd dist && sha256sum -c SHA256SUMS)
+          else
+            test "$MANIFEST" = "$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)"
+          fi
       - name: Check distribution credentials
         env:
           GH_TOKEN: ${{ secrets.FORGE_RELEASE_TOKEN }}
