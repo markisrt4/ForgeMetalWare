@@ -10,6 +10,7 @@ description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
 
 [project.optional-dependencies]
+incremental = ["pytest-testmon==2.4.2"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
@@ -49,6 +50,8 @@ files = [
     "forge_ci_engine/telemetry.py",
     "forge_ci_engine/environment.py",
     "forge_ci_engine/stage_cache.py",
+    "forge_ci_engine/incremental.py",
+    "forge_ci_engine/testmon_adapter.py",
     "forge_ci_engine/inputs.py",
     "forge_ci_engine/history.py",
     "forge_ci_engine/selection.py",

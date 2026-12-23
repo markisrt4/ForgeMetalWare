@@ -7,7 +7,12 @@ from pathlib import Path
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
     parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
-    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
+    parser.add_argument(
+        "--profile",
+        choices=["quick", "smart", "full", "release"],
+        default="smart",
+        help="Quick and Smart select affected Python tests when testmon is available. Full and Release run fresh.",
+    )
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--changed-tests", action="store_true")
@@ -19,7 +24,11 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--force", action="store_true")
-    parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
+    parser.add_argument(
+        "--cache",
+        choices=["inspect", "clear", "preview"],
+        help="Inspect or clear local stage evidence with validate, or preview selection with test.",
+    )
     workers = parser.add_mutually_exclusive_group()
     workers.add_argument("--workers")
     workers.add_argument("--serial", dest="workers", action="store_const", const="1")

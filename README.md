@@ -8,6 +8,8 @@ Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
 The Python distribution remains `forge-ci`. The `forge` command manages shared platform installations; `forge-ci` validates projects, `forge-audit` audits security, and `forge-release` manages releases. See the [shared installation and release guide](docs/releases/0.12.2.md)
 for standalone setup, channel selection, migration and the release dashboard.
 
+See [incremental Python testing](docs/incremental-python-testing.md) for Quick and Smart validation.
+
 M.R. TechForge is one optional ecosystem profile.
 See [Operate a centralized Forge CI repository](docs/centralized-ci.md) for local and hosted onboarding and optional VPS deployment.
 

@@ -197,8 +197,8 @@ def _main(
             or _publication
         ):
             parser.error("Skipping tests requires local development validation")
-        args.skip_tests = True
-        print("SKIP unit tests: development only, not certification")
+        if args.skip_tests:
+            print("SKIP unit tests: development only, not certification")
     if args.cache == "preview":
         if (
             args.action != "test"
@@ -216,6 +216,10 @@ def _main(
         if args.push or hosted or complete or args.action != "validate":
             parser.error("Cache management requires local validate")
         cache_store = StageCache(args.repo.resolve(), dict(os.environ))
+        if args.cache == "clear":
+            from forge_ci_engine.incremental import reset
+
+            reset(cache_store.directory)
         for entry in cache_store.directory.glob("*.json"):
             print(entry.name)
             if args.cache == "clear":
@@ -553,7 +557,11 @@ def _main(
                                     root,
                                     roots,
                                     variants,
-                                    "static" if args.static_only or args.skip_tests else "validate",
+                                    "static"
+                                    if args.static_only
+                                    or args.skip_tests
+                                    or args.profile == "quick"
+                                    else "validate",
                                     smart=not (
                                         complete
                                         or hosted
@@ -774,6 +782,8 @@ def _main(
         testing = config.get("testing", {})
         if not isinstance(testing, dict) or testing.keys() - {
             "parallel",
+            "incremental",
+            "always_run",
             "exclusive",
             "distribution",
             "max_workers",
@@ -786,6 +796,13 @@ def _main(
             "gui",
         }:
             parser.error("Invalid testing configuration")
+        always_run = testing.get("always_run", [])
+        if not isinstance(always_run, list) or not all(
+            isinstance(p, str) and p for p in always_run
+        ):
+            parser.error("testing.always_run requires a list of pytest node patterns")
+        if not isinstance(testing.get("incremental", True), bool):
+            parser.error("testing.incremental requires a boolean")
         gui = GuiConfig.parse(testing["gui"]) if "gui" in testing else None
         discovery = testing.get("discovery", "default")
         if discovery not in ("default", "colocated"):
@@ -947,6 +964,8 @@ def _main(
         and (not application or "build" in stages)
     ):
         verify_command.append("--require-build")
+    from forge_ci_engine.incremental import MANIFEST, VERSION, PytestRun, available
+
     revision_command = [sys.executable, "-I", "-m", "forge_ci.revisions"]
     if args.action == "doctor":
         plan = [verify_command, [sys.executable, "-I", "-m", "forge_ci.dependencies"]]
@@ -960,6 +979,8 @@ def _main(
             if not (android and tool == "ruff")
         ]
         pins.append("rich>=13")
+        if testing.get("incremental"):
+            pins.append(f"pytest-testmon=={VERSION}")
         if not application or "build" in stages:
             pins.append("build>=1.2")
         plan = [
@@ -1011,6 +1032,8 @@ def _main(
                 if not (android and tool == "ruff")
             ]
             pins.append("rich>=13")
+            if testing.get("incremental"):
+                pins.append(f"pytest-testmon=={VERSION}")
             pins.append("build>=1.2")
             plan.insert(0, [sys.executable, "-m", "pip", "install", *pins])
             plan.append(verify_command)
@@ -1161,7 +1184,7 @@ def _main(
                 parser.error(str(exc))
             if complete or testing.get("parallel"):
                 command[3:3] = ["-p", "forge_ci_engine.telemetry"]
-                if args.profile == "release":
+                if complete:
                     command.insert(3, "--forge-release-validation")
             command[3:3] = options
             if args.explain_plan or options:
@@ -1277,18 +1300,25 @@ def _main(
         or publication is not None
     ):
         cache = StageCache(root, environment)
+
     if args.cache == "preview":
         if cache is None or gui is not None:
             parser.error("Stage cache unavailable for this configuration")
         for candidate in plan:
             if candidate[:3] == [sys.executable, "-m", "pytest"]:
-                preview_key = cache.key(candidate, testing.get("local_timeout", 0))
+                preview_key = cache.key(candidate, testing.get("local_timeout", 0), entries={})
                 if preview_key is None:
                     parser.error("Cannot fingerprint working tree")
-                preview_state = (
-                    "hit" if cache.lookup("pytest", preview_key) else cache.explain("pytest")
+                enabled = (
+                    available()
+                    and testing.get("incremental", True)
+                    and not environment.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")
                 )
-                print(f"pytest preview {preview_key[:12]}: {preview_state} (no tests run)")
+                stored = (cache.directory / MANIFEST).is_file()
+                decision = (
+                    "dependency selection at collection" if enabled and stored else "fresh suite"
+                )
+                print(f"pytest preview {preview_key[:12]}: {decision} (no tests run)")
                 print(
                     " ".join(f"{category}={value[:12]}" for category, value in cache.parts.items())
                 )
@@ -1387,11 +1417,7 @@ def _main(
             )
             cache_command = executable_command.copy()
             cache_key = None
-            if (
-                cache is not None
-                and cache_stage in {"mypy", "pytest"}
-                and not (cache_stage == "pytest" and (gui is not None or args.live_tests))
-            ):
+            if cache is not None and cache_stage == "mypy":
                 lookup_started = time.monotonic()
                 cache_key = cache.key(cache_command, deadline)
                 if args.explain_plan:
@@ -1426,11 +1452,38 @@ def _main(
                 and os.environ.get("TERM") != "dumb"
                 and cache_stage == "pytest"
             )
+            pytest_run = None
+            stage_environment = environment
             if cache_stage == "pytest":
                 executable_command = executable_command.copy()
+                stage_environment = environment.copy()
+                pytest_run = PytestRun(
+                    StageCache(root, environment.copy()), events, cache_command, deadline
+                )
+                incremental = testing.get("incremental", True) and not (
+                    complete
+                    or args.force
+                    or args.no_cache_results
+                    or hosted
+                    or forwarded
+                    or args.changed_tests
+                    or publication is not None
+                    or args.push
+                    or args.suite
+                    or gui is not None
+                    or args.live_tests
+                )
+                pytest_run.prepare(executable_command, stage_environment, incremental, always_run)
+                if pytest_run.key:
+                    observation = None
                 events.unlink(missing_ok=True)
-                environment[EVENTS_PATH] = str(events)
-                executable_command[3:3] = ["-p", "forge_ci.pytest_events"]
+                stage_environment[EVENTS_PATH] = str(events)
+                executable_command[3:3] = [
+                    "-p",
+                    "forge_ci.pytest_events",
+                    "-p",
+                    "forge_ci_engine.testmon_adapter",
+                ]
             if live_tests:
                 executable_command = [
                     *executable_command[:3],
@@ -1453,7 +1506,9 @@ def _main(
                     log.write((message + "\n").encode())
                     log.flush()
                 with (
-                    display_environment(test_gui, environment, android=android) as test_environment,
+                    display_environment(
+                        test_gui, stage_environment, android=android
+                    ) as test_environment,
                     subprocess.Popen(
                         executable_command,
                         cwd=root,
@@ -1578,6 +1633,13 @@ def _main(
                 status = 1
                 results.append((name, "FAIL", time.monotonic() - started, 127))
                 blocked = args.fail_fast or prerequisite(command, args.action)
+            if pytest_run is not None:
+                summary = pytest_run.finish(
+                    results[-1][1] == "PASS" and results[-1][3] == 0, results[-1][2]
+                )
+                renderer.output((summary + "\n").encode())
+                log.write((summary + "\n").encode())
+                log.flush()
             renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
             if (
                 results[-1][1] in {"WARN", "FAIL", "CANCELLED"}
