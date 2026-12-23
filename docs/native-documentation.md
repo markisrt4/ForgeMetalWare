@@ -64,3 +64,41 @@ checks the fingerprint on each build, including when no compilation is needed.
 It writes under the CMake binary directory. Leave the module unset for normal
 consumer builds. Keep the include out of installed package configuration.
 Neither Python nor Doxygen is a link or runtime dependency.
+
+## Generate C++ documentation scaffolding
+
+Run these from a C++ or mixed checkout with clang++ on PATH. The default
+operation prints a unified diff. Only `--apply` writes files.
+
+```sh
+forge-ci docs-generate --dry-run
+forge-ci docs-generate --file include/widget.hpp --file src/widget.cpp
+forge-ci docs-generate --changed-only --apply
+forge-ci docs
+```
+
+Selection is limited to tracked C++ sources and headers under native source
+roots. Changed-only selects working tree differences from HEAD, including
+staged edits. File filters intersect that selection. Source files use their
+CMake compilation database entry when available. For headers requiring project
+flags, supply an associated translation unit explicitly.
+
+```sh
+forge-ci docs-generate --file include/widget.hpp --context src/widget.cpp \
+  --database build/forge-ci/compile_commands.json
+```
+
+Without a compilation context the parser uses C++17 and the configured roots
+as include paths. Clang must parse the complete selection before any writes.
+The generator skips macro expansions, included declarations, implicit nodes,
+function bodies and declarations without a safe source range. Split shared
+declaration ranges before retrying. Review generated changes in Git.
+
+The generator keeps existing summaries and tags and derives simple hints from
+names and types. Each new field, including a member's brief description, has
+a blocking marker. For example, a generated field might read
+`@param index index (int). FORGE_DOC_REQUIRED`. Replace the hint and marker
+with a meaningful description such as `@param index Zero-based sample index.`
+Both profiles and the CMake gate reject unresolved markers. Diagnostics identify
+the source line, symbol and field. Running the generator again preserves the
+scaffolding and any descriptions you have completed.

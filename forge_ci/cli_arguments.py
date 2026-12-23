@@ -6,7 +6,10 @@ from pathlib import Path
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
-    parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
+    parser = argparse.ArgumentParser(
+        description="ForgeMetalWare repository quality gates",
+        epilog="Use docs-generate --help to preview or apply C++ documentation scaffolding.",
+    )
     parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")

@@ -106,6 +106,11 @@ def _main(
         finally:
             sys.argv = original_args
     action_index = 2 if arguments[:1] == ["--repo"] else 0
+    if arguments[action_index : action_index + 1] == ["docs-generate"]:
+        from forge_ci.native_doc_generation import main as generate_docs
+
+        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
+        return generate_docs(root, arguments[action_index + 1 :])
     if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
         from forge_ci import consumer
 

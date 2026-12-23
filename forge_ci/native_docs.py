@@ -11,7 +11,9 @@ import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from forge_ci.cpp_naming import TOKEN
 from forge_ci.environment import platform_tool
+from forge_ci.native_doc_generation import REQUIRED
 from forge_ci.native_adapter import sources
 from forge_ci.native_diagnostics import progress, run_logged
 from forge_core.process_control import run_owned
@@ -65,10 +67,46 @@ def _missing(node: ET.Element, kind: str) -> list[str]:
     return missing
 
 
-def _inventory(directory: Path, root: Path, profile: str) -> list[str]:
+def _placeholders(
+    root: Path, files: list[Path], symbols: dict[str, list[tuple[int, str]]]
+) -> list[str]:
+    """Report unresolved source fields even for private or Doxygen-hidden declarations."""
+    issues = []
+    for path in files:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if REQUIRED not in text:
+            continue
+        relative = str(path.relative_to(root))
+        declarations = sorted(symbols.get(relative, []))
+        for token in TOKEN.finditer(text):
+            comment = token.group()
+            if REQUIRED not in comment or not comment.startswith(("/**", "/*!", "///", "//!")):
+                continue
+            first = text.count("\n", 0, token.start()) + 1
+            last = first + comment.count("\n")
+            trailing = comment.startswith(("///<", "//!<", "/**<", "/*!<"))
+            candidates = [name for line, name in declarations if line >= last]
+            if trailing:
+                candidates = [name for line, name in declarations if line <= first][::-1]
+            symbol = candidates[0] if candidates else "<unresolved declaration>"
+            field = "@brief"
+            for line, part in enumerate(comment.splitlines(), first):
+                for match in re.finditer(
+                    r"[@\\](?:(?:t?param)(?:\[[^]]+\])?\s+\w+|brief|returns?|retval)\b|FORGE_DOC_REQUIRED",
+                    part,
+                ):
+                    if match.group() == REQUIRED:
+                        issues.append(f"{relative}:{line}: {symbol}: {field}: replace {REQUIRED}")
+                    else:
+                        field = match.group()
+    return issues
+
+
+def _inventory(directory: Path, root: Path, profile: str, files: list[Path]) -> list[str]:
     """Inspect each declaration once even when file and namespace entries overlap."""
     issues = []
     seen: set[str] = set()
+    symbols: dict[str, list[tuple[int, str]]] = {}
     for item in ET.parse(directory / "index.xml").findall("compound"):
         kind = item.attrib["kind"]
         if kind not in {"file", "namespace", "class", "struct", "union", "interface"}:
@@ -81,6 +119,17 @@ def _inventory(directory: Path, root: Path, profile: str) -> list[str]:
         if compound is None:
             raise ValueError(f"Missing Doxygen compound definition: {ref}")
         for node in [compound, *compound.findall("sectiondef/memberdef")]:
+            location = node.find("location")
+            file = location.get("file", "") if location is not None else ""
+            relative = file.removeprefix(str(root) + "/")
+            line = location.get("line", "?") if location is not None else "?"
+            name = (
+                node.findtext("qualifiedname")
+                or node.findtext("name")
+                or node.findtext("compoundname")
+            )
+            if node.attrib["kind"] not in {"namespace", "file"} and name and line.isdigit():
+                symbols.setdefault(relative, []).append((int(line), name))
             if profile == "development" and (
                 node.get("prot") == "private" or compound.get("prot") == "private"
             ):
@@ -91,18 +140,8 @@ def _inventory(directory: Path, root: Path, profile: str) -> list[str]:
             seen.add(node.attrib["id"])
             missing = _missing(node, category)
             if missing:
-                location = node.find("location")
-                file = location.get("file", "") if location is not None else ""
-                line = location.get("line", "?") if location is not None else "?"
-                name = (
-                    node.findtext("qualifiedname")
-                    or node.findtext("name")
-                    or node.findtext("compoundname")
-                )
-                issues.append(
-                    f"{file.removeprefix(str(root) + '/')}:{line}: {name}: document {', '.join(missing)}"
-                )
-    return issues
+                issues.append(f"{relative}:{line}: {name}: document {', '.join(missing)}")
+    return issues + _placeholders(root, files, symbols)
 
 
 def documentation(
@@ -225,7 +264,7 @@ def documentation(
             progress("Doxygen inventory failed. Check the configuration and source roots.")
             return scan_status
         try:
-            issues = _inventory(scan / "xml", root, profile)
+            issues = _inventory(scan / "xml", root, profile, files)
         except ET.ParseError as exc:
             raise ValueError("Malformed Doxygen XML inventory") from exc
         for issue in issues:
