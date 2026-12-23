@@ -18,10 +18,10 @@ from urllib.parse import urlsplit
 from rich.panel import Panel
 from rich.text import Text
 
+from forge_core import theme
 from forge_core.clipboard import copy
 from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
-from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
 from forge_release.operations import ApprovalRequired
