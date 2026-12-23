@@ -383,7 +383,7 @@ def _main(
         from forge_ci.consumer import hooks
 
         consumer_settings = config.pop("consumer", {})
-        checks = hooks(consumer_settings, "validate")
+        validation_hooks = hooks(consumer_settings, "validate")
         display = config.pop("display", {})
         if (
             not isinstance(display, dict)
@@ -572,7 +572,7 @@ def _main(
                                 lambda: documentation(root, roots, native_docs["config"]),
                             )
                         )
-                    for index, hook in enumerate(checks, 1):
+                    for index, hook in enumerate(validation_hooks, 1):
 
                         def run_hook(command: list[str] = hook) -> int:
                             from forge_ci.native_diagnostics import run_logged
@@ -667,7 +667,9 @@ def _main(
                 or not script.is_file()
             ):
                 parser.error("Architecture scripts must be Python files inside ci/")
-            architecture.append([sys.executable, str(script), *check[1:]])
+            command = [sys.executable, str(script), *check[1:]]
+            if command not in architecture:
+                architecture.append(command)
         size: list[list[str]] = []
         module_root = quality.get("module_root")
         module_roots = quality.get("module_roots")
@@ -1224,7 +1226,15 @@ def _main(
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     if args.action in {"validate", "fix"} and not correction_only:
-        plan.extend(checks)
+        # Keep consumer hooks after the built-in stages. Compare only custom checks.
+        registered = architecture.copy()
+        for hook in validation_hooks:
+            argv = hook[1:] if hook[0] in {"python", "python3", sys.executable} else hook
+            if argv and argv[0].endswith(".py") and (root / argv[0]).is_file():
+                hook = [sys.executable, str((root / argv[0]).resolve()), *argv[1:]]
+            if hook not in registered:
+                registered.append(hook)
+                plan.append(hook)
     publication = _publication
     if args.push:
         try:

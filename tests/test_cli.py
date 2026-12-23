@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark
 
 from forge_ci import dependencies
 from forge_ci.cli import commands
@@ -568,3 +568,52 @@ def test_quick_omits_package_by_default(tmp_path: Path, monkeypatch: MonkeyPatch
     assert not (tmp_path / "built").exists()
     subprocess.run([*command, "--with-build"], check=True)
     assert (tmp_path / "built").is_file()
+
+
+@mark.parametrize("publication", [False, True])
+def test_validation_architecture_runs_once(tmp_path: Path, publication: bool) -> None:
+    """Keep distinct arguments and consumer hooks without launching scripts directly."""
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / "forge-ci.toml").write_text(
+        'schema_version = 1\nlanguage = "python"\n'
+        '[quality]\nstages = ["test"]\n'
+        'architecture_checks = [["ci/probe.py"], ["ci/./probe.py"], '
+        '["ci/probe.py", "--check", "two words"]]\n'
+        '[consumer]\nvalidate = [["ci/probe.py"], ["python", "ci/probe.py", "hook"]]\n',
+        encoding="utf-8",
+    )
+    script = tmp_path / "ci" / "probe.py"
+    script.parent.mkdir()
+    script.write_text(
+        "import sys\n"
+        'with open("calls", "a") as out:\n'
+        '    print(sys.executable, repr(sys.argv[1:]), file=out)\n'
+        'if "--check" in sys.argv:\n'
+        '    raise SystemExit("inventory mismatch")\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o644)
+    launcher = [sys.executable, "-m", "forge_ci"]
+    if publication:
+        # Exercise the shared publication plan without correcting or publishing anything.
+        launcher = [
+            sys.executable,
+            "-c",
+            "from unittest.mock import Mock; from forge_ci import cli; "
+            "cli.commands = lambda *args, **kwargs: []; "
+            "raise SystemExit(cli.main(_publication=Mock()))",
+        ]
+    action = "fix" if publication else "validate"
+    result = subprocess.run(
+        [*launcher, "--repo", str(tmp_path), action, "--static-only", "--plain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "inventory mismatch" in result.stdout
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        f"{sys.executable} []",
+        f"{sys.executable} ['--check', 'two words']",
+        f"{sys.executable} ['hook']",
+    ]
