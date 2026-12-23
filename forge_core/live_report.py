@@ -13,6 +13,8 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Any
 
+from forge_core.provision_activity import ProvisionActivity
+
 
 @dataclass(frozen=True)
 class StageEvent:
@@ -61,6 +63,7 @@ class LiveReport:
         stages: list[str] | None = None,
         title: str = "Validation",
         show_pytest: bool = True,
+        provisioning: bool = False,
     ) -> None:
         self.live: Any = None
         self.input_fd: int | None = None
@@ -68,10 +71,12 @@ class LiveReport:
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.title = title
         self.show_pytest = show_pytest
+        self.provision = ProvisionActivity() if provisioning else None
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
         self.activity: deque[str] = deque(maxlen=6)
         self.pending_cr = False
+        self.last_redraw = ""
         self.partial = ""
         self.cancelling = False
         self.pytest_percent: int | None = None
@@ -82,6 +87,10 @@ class LiveReport:
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
+        ):
+            return
+        if provisioning and (
+            not sys.stdout.isatty() or not sys.stderr.isatty() or os.getenv("TERM") == "dumb"
         ):
             return
         if not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
@@ -97,9 +106,13 @@ class LiveReport:
                 screen=bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android",
             )
             self.live.start()
-            self.enable_keys()
+            if not provisioning:
+                self.enable_keys()
+        except KeyboardInterrupt:
+            self.close()
+            raise
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
-            self.live = None
+            self.close()
             print(
                 f"Forge CI TUI unavailable: {exc}. Run forge-ci doctor.",
                 file=sys.stderr,
@@ -171,7 +184,34 @@ class LiveReport:
         )
         width, height = self.live.console.size if self.live is not None else (100, 40)
         narrow = width < 64 or height < 15
-        duration = time.monotonic() - self.started
+        now = time.monotonic()
+        duration = now - self.started
+        if self.provision is not None:
+            task = self.provision
+            end = task.finished if task.finished is not None else now
+            stage_name = task.stage_name or self.title
+            elapsed = max(0.0, end - task.started) if task.stage_name else 0.0
+            stage_elapsed = max(0.0, end - self.stage_started)
+            status = f"{task.operation} {task.dependency or stage_name}"
+            rows = [
+                rich_text("Cancelling..." if self.cancelling else status, style=progress_style),
+                rich_text(f"Stage {stage_elapsed:.1f}s | {stage_name}"),
+                rich_text(f"Operation {elapsed:.1f}s | Total {duration:.1f}s"),
+            ]
+            if task.hits or task.misses:
+                rows.append(rich_text(f"Cache hits {task.hits} | misses {task.misses}"))
+            if task.failure:
+                rows.append(rich_text(task.failure, style="bold red"))
+            available = min(6, height - len(rows) - 4)
+            if available > 0:
+                recent = self.recent_lines()[-available:]
+                rows.extend(rich_text(line, style="dim") for line in recent)
+            for row in rows:
+                row.no_wrap = True
+                row.overflow = "ellipsis"
+            if height < 6 or width < 24:
+                return rows[0]
+            return panel(group(*rows), title="Provisioning", border_style=progress_style)
         heading = rich_text(
             f"{completed}/{total}  {percent}%  {duration:.1f}s"
             if narrow
@@ -332,8 +372,28 @@ class LiveReport:
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
+        if self.provision is not None:
+            self.partial += self.decoder.decode(b"", final=True)
+            self.decoder.reset()
+            if self.partial:
+                if not self.pending_cr and self.partial != self.last_redraw:
+                    self.provision.observe(self.partial)
+                self.activity.append(self.partial)
+            self.partial = self.last_redraw = ""
+            self.pending_cr = False
+            if event.outcome == "RUN":
+                self.activity.clear()
+            elif event.name == self.provision.stage_name and self.provision.finished is None:
+                self.provision.finished = time.monotonic()
+                event = StageEvent(
+                    event.name,
+                    event.outcome,
+                    event.elapsed or self.provision.finished - self.stage_started,
+                )
         if event.outcome == "RUN":
             self.stage_started = time.monotonic()
+            if self.provision is not None:
+                self.provision.begin(event.name, self.stage_started)
             self.pytest_percent = None
             self.pytest_active = False
             self.pytest_failed = False
@@ -358,6 +418,14 @@ class LiveReport:
     def capture_activity(self, chunk: bytes) -> None:
         """Assemble logical lines across arbitrary subprocess read boundaries."""
         for character in self.decoder.decode(chunk):
+            if self.provision is not None and (
+                character == "\r" or (character == "\n" and not self.pending_cr)
+            ):
+                if self.partial != self.last_redraw:
+                    self.provision.observe(self.partial)
+                self.last_redraw = self.partial if character == "\r" else ""
+            if character == "\n":
+                self.last_redraw = ""
             if self.pending_cr and character != "\n":
                 self.partial = ""
             self.pending_cr = character == "\r"
@@ -366,7 +434,10 @@ class LiveReport:
                 self.activity.append(self.partial)
                 self.partial = ""
             elif not self.pending_cr:
-                self.partial = (self.partial + character)[-160:]
+                if self.provision is None:
+                    self.partial = (self.partial + character)[-160:]
+                elif len(self.partial) < 512:
+                    self.partial += character
 
         self.observe_pytest(self.partial)
 

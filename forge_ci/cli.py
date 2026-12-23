@@ -43,10 +43,9 @@ from forge_ci.policy import (
     DEFAULT_LOG_RETENTION,
     DEFAULT_MODULE_LIMIT,
     DEFAULT_TEST_TIMEOUT,
-    MANDATORY_STAGES,
     POLICY_VERSION,
     TOOL_VERSIONS,
-    missing_stages,
+    validation_stages,
 )
 from forge_ci.publish import Publication, identity, record_corrections, resumable
 from forge_ci.publish import status as git_status
@@ -109,7 +108,7 @@ def _main(
     if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
         from forge_ci import consumer
 
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
+        root = Path(arguments[1]).absolute() if action_index else Path.cwd()
         if arguments[action_index] == "consumer-setup":
             return consumer.setup(root)
         return consumer.main(root, arguments[action_index + 1 :])
@@ -381,10 +380,10 @@ def _main(
                 with config_path.open("rb") as stream:
                     config = tomllib.load(stream)
         config = dict(config)
-        from forge_ci.consumer import hooks
+        from forge_ci.consumer import hooks, python_validation_hooks
 
         consumer_settings = config.pop("consumer", {})
-        checks = hooks(consumer_settings, "validate")
+        validation_hooks = hooks(consumer_settings, "validate")
         display = config.pop("display", {})
         if (
             not isinstance(display, dict)
@@ -573,7 +572,7 @@ def _main(
                                 lambda: documentation(root, roots, native_docs["config"]),
                             )
                         )
-                    for index, hook in enumerate(checks, 1):
+                    for index, hook in enumerate(validation_hooks, 1):
 
                         def run_hook(command: list[str] = hook) -> int:
                             from forge_ci.native_diagnostics import run_logged
@@ -645,25 +644,10 @@ def _main(
             parser.error("Invalid quality.formatting")
         if args.profile == "release" and not strict:
             parser.error("Release validation requires mandatory policy")
-        stages = quality.get(
-            "stages",
-            [stage for stage in MANDATORY_STAGES if not (application and stage == "build")]
-            if strict
-            else ["check", "types", "test", "docs", "size"],
-        )
-        if (
-            not isinstance(stages, list)
-            or not stages
-            or any(
-                not isinstance(stage, str)
-                or stage not in {"check", "types", "test", "docs", "size", "build"}
-                for stage in stages
-            )
-            or len(set(stages)) != len(stages)
-        ):
-            parser.error("Invalid quality stages")
-        if strict and missing_stages(stages, application=application):
-            parser.error("Policy requires all mandatory validation stages")
+        try:
+            stages = validation_stages(quality, strict=strict, application=application)
+        except ValueError as error:
+            parser.error(str(error))
         architecture: list[list[str]] = []
         checks = quality.get("architecture_checks", [])
         if not isinstance(checks, list):
@@ -683,7 +667,9 @@ def _main(
                 or not script.is_file()
             ):
                 parser.error("Architecture scripts must be Python files inside ci/")
-            architecture.append([sys.executable, str(script), *check[1:]])
+            command = [sys.executable, str(script), *check[1:]]
+            if command not in architecture:
+                architecture.append(command)
         size: list[list[str]] = []
         module_root = quality.get("module_root")
         module_roots = quality.get("module_roots")
@@ -1240,7 +1226,7 @@ def _main(
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     if args.action in {"validate", "fix"} and not correction_only:
-        plan.extend(checks)
+        plan.extend(python_validation_hooks(root, architecture, validation_hooks))
     publication = _publication
     if args.push:
         try:
@@ -1342,6 +1328,7 @@ def _main(
             plain=args.plain or args.verbose or args.live_tests or hosted,
             stages=[stage_name(command) for command in plan],
             title=f"{root.name} | {args.action}",
+            provisioning=args.action in {"setup", "setup-tools"},
         )
         stack.callback(renderer.close)
         for command in plan:
@@ -1493,13 +1480,26 @@ def _main(
                                 renderer.output(chunk)
                         result = process.wait()
                     except KeyboardInterrupt:
-                        renderer.cancel()
-                        message = "Cancelling validation..."
-                        renderer.output((message + "\n").encode())
-                        log.write((message + "\n").encode())
-                        log.flush()
                         timer.cancel()
-                        cancel_process(process)
+                        try:
+                            renderer.cancel()
+                            message = "Cancelling validation..."
+                            renderer.output((message + "\n").encode())
+                            log.write((message + "\n").encode())
+                            log.flush()
+                        finally:
+                            cancel_process(process)
+                        if args.action in {"setup", "setup-tools"} and os.name == "posix":
+                            # Retain shutdown diagnostics without waiting on inherited pipes.
+                            try:
+                                fd = process.stdout.fileno()
+                                os.set_blocking(fd, False)
+                                while chunk := os.read(fd, 65536):
+                                    log.write(chunk)
+                            except BlockingIOError:
+                                pass
+                            except OSError as exc:
+                                print(f"Shutdown log unavailable: {exc}", file=sys.stderr)
                         raise
                     except BaseException:
                         if process.poll() is None:

@@ -1,6 +1,6 @@
 """Shared Python quality policy and tool version requirements."""
 
-from typing import Final
+from typing import Any, Final
 
 POLICY_VERSION: Final = 1
 TOOL_VERSIONS: Final = {
@@ -30,3 +30,23 @@ def missing_stages(stages: list[str], *, application: bool = False) -> tuple[str
         for stage in MANDATORY_STAGES
         if stage not in stages and not (application and stage == "build")
     )
+
+
+def validation_stages(quality: dict[str, Any], *, strict: bool, application: bool) -> list[str]:
+    """Resolve and validate the same stages for execution and consumer review."""
+    stages = quality.get(
+        "stages",
+        [stage for stage in MANDATORY_STAGES if not (application and stage == "build")]
+        if strict
+        else ["check", "types", "test", "docs", "size"],
+    )
+    if (
+        not isinstance(stages, list)
+        or not stages
+        or any(not isinstance(stage, str) or stage not in MANDATORY_STAGES for stage in stages)
+        or len(set(stages)) != len(stages)
+    ):
+        raise ValueError("Invalid quality stages")
+    if strict and missing_stages(stages, application=application):
+        raise ValueError("Policy requires all mandatory validation stages")
+    return stages

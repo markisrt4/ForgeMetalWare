@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.2"
+version = "0.12.3"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
@@ -29,7 +29,7 @@ packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_c
 [tool.setuptools.package-data]
 "forge_core.profiles" = ["*.toml"]
 forge_design = ["tokens/*.json"]
-forge_ci = ["preflight.cmake"]
+forge_ci = ["preflight.cmake","consumer-manifest.json"]
 forge_ci_engine = ["install_quality_doxygen.sh"]
 
 [tool.ruff]

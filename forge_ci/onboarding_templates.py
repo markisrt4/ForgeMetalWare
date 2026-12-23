@@ -3,15 +3,17 @@
 import json
 import re
 
+from forge_ci.policy import DEFAULT_MODULE_LIMIT, MANDATORY_STAGES, POLICY_VERSION
 from forge_ci.registry import valid_repository
 
 
 def consumer_files(
     module_root: str,
     docs: str,
-    distribution: str,
-    version: str,
+    distribution: str = "",
+    version: str = "",
     *,
+    shared: bool = False,
     manifest: str = "",
     language: str = "python",
     quality_extras: list[str] | None = None,
@@ -19,24 +21,32 @@ def consumer_files(
     cmake_directory: str = ".",
 ) -> dict[str, str]:
     """Render configuration and a checksum-verifying pinned installer."""
-    if not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+    if shared and (distribution or version or manifest):
+        raise ValueError("Cannot combine shared and locked provisioning")
+    if not shared and (
+        not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version)
+    ):
         raise ValueError("Invalid distribution repository or release version")
-    if not re.fullmatch(
-        r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
-        module_root,
-    ) or docs not in {"interfaces", "docstrings"}:
+    if (
+        not (shared and module_root == ".")
+        and not re.fullmatch(
+            r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
+            module_root,
+        )
+        or docs not in {"interfaces", "docstrings"}
+    ):
         raise ValueError("Invalid consumer static policy")
     root = json.dumps(module_root)
     doc_root = f"doxygen_root = {root}\n" if docs == "docstrings" else ""
     doc_requirements = "doxygen_docstrings = true\ninterface_contracts = true\n"
     config = (
-        'schema_version = 1\npolicy_version = 1\nlanguage = "python"\n'
+        f'schema_version = 1\npolicy_version = {POLICY_VERSION}\nlanguage = "python"\n'
         'profile = "library"\n'
         f"{doc_root}\n[documentation]\n{doc_requirements}"
         "markdown_links = true\nmermaid_legends = true\n"
         'mermaid_legend_class = "forge-diagram-legend"\n'
-        f"\n[quality]\nmodule_root = {root}\nmax_module_lines = 500\n"
-        'stages = ["check", "types", "docs", "size", "test", "build"]\n'
+        f"\n[quality]\nmodule_root = {root}\nmax_module_lines = {DEFAULT_MODULE_LIMIT}\n"
+        f"stages = {json.dumps(MANDATORY_STAGES)}\n"
         "\n[diagnostics]\npersist_logs = true\nclipboard_on_failure = true\n"
     )
     if language not in {"python", "c", "cpp", "mixed"}:
@@ -64,6 +74,41 @@ def consumer_files(
     if manifest and not re.fullmatch("[0-9a-f]{64}", manifest):
         raise ValueError("Invalid release manifest digest")
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "${BASH_SOURCE[0]}")/.."\n'
+    extras = ["dev", "quality"] if quality_extras is None else quality_extras
+    if any(name not in {"dev", "quality"} for name in extras):
+        raise ValueError("Unsupported automatic quality extra")
+    config += "\n[consumer]\nextras = " + json.dumps(extras) + "\n"
+    launcher = (
+        'exec forge-ci "$@"\n'
+        if shared
+        else (
+            'unset PYTHONHOME PYTHONPATH\nexport PATH="$PWD/.venv-quality/bin:$PATH"\n'
+            'exec .venv-quality/bin/forge-ci "$@"\n'
+        )
+    )
+    setup = (
+        'exec forge init --provision "$@"\n'
+        if shared
+        else ('bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n')
+    )
+    files = {
+        "forge-ci.toml": config,
+        "ci/forge": shell + launcher,
+        "ci/dev_check.sh": shell + 'exec ci/forge validate "$@"\n',
+        "ci/open_pr.sh": shell + 'exec ci/forge open-pr "$@"\n',
+        "ci/setup_quality_env.sh": shell + setup,
+    }
+    if language != "python":
+        files["Doxyfile"] = (
+            "PROJECT_NAME = Consumer\n"
+            "GENERATE_HTML = NO\n"
+            "GENERATE_LATEX = NO\n"
+            "GENERATE_XML = NO\n"
+            "QUIET = YES\n"
+        )
+    if shared:
+        files["forge.toml"] = '[platform]\nminimum = "0.12.2"\nchannel = "stable"\n'
+        return files
     installer = (
         shell
         + r"""pin=$(python -I - <<'PYTHON'
@@ -118,10 +163,6 @@ jobs:
       - name: Shared quality gate
         run: bash ci/dev_check.sh --profile full
 """
-    extras = ["dev", "quality"] if quality_extras is None else quality_extras
-    if any(name not in {"dev", "quality"} for name in extras):
-        raise ValueError("Unsupported automatic quality extra")
-    config += "\n[consumer]\nextras = " + json.dumps(extras) + "\n"
     if language != "python":
         workflow = workflow.replace(
             "      - name: Provision quality environment",
@@ -131,30 +172,14 @@ jobs:
             "gcc g++ cmake make doxygen ccache\n"
             "      - name: Provision quality environment",
         )
-    files = {
-        "ci/forge.lock": (
-            f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
-        ),
-        "ci/forge": shell
-        + (
-            'unset PYTHONHOME PYTHONPATH\nexport PATH="$PWD/.venv-quality/bin:$PATH"\n'
-            'exec .venv-quality/bin/forge-ci "$@"\n'
-        ),
-        "ci/dev_check.sh": shell + 'exec ci/forge validate "$@"\n',
-        "ci/setup_quality_env.sh": shell
-        + ('bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n'),
-        "ci/open_pr.sh": shell + 'exec ci/forge open-pr "$@"\n',
-        "forge-ci-exceptions.toml": "# Reviewed module exceptions\n",
-        "forge-ci.toml": config,
-        "scripts/install_forge_ci.sh": installer,
-        ".github/workflows/forge-quality.yml": workflow,
-    }
-    if language != "python":
-        files["Doxyfile"] = (
-            "PROJECT_NAME = Consumer\n"
-            "GENERATE_HTML = NO\n"
-            "GENERATE_LATEX = NO\n"
-            "GENERATE_XML = NO\n"
-            "QUIET = YES\n"
-        )
+    files.update(
+        {
+            "ci/forge.lock": (
+                f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
+            ),
+            "forge-ci-exceptions.toml": "# Reviewed module exceptions\n",
+            "scripts/install_forge_ci.sh": installer,
+            ".github/workflows/forge-quality.yml": workflow,
+        }
+    )
     return files

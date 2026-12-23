@@ -9,9 +9,11 @@ import stat
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+
+from forge_core.diagnostics import fit_report
 
 
 def scope(root: Path) -> tuple[Path, str]:
@@ -81,13 +83,12 @@ class DiagnosticStore:
         if not payload:
             return
         now = time.time()
-        if len(payload) > 262144:
-            payload = payload[:262144] + b"\n[Report truncated; consult full execution log.]\n"
         # Execution metadata changes on every run; deduplicate the diagnostic
         # body without treating different commits as equivalent.
         identity = re.sub(rb"(?m)^Diagnostic log: .*\n", b"", payload)
         identity = re.sub(rb"(?m)(?<=\s)\d+\.\d+s(?=\s|$)", b"<duration>", identity)
         digest = hashlib.sha256(identity).hexdigest()
+        payload = fit_report(payload, 262144)
         with self.connect() as connection:
             connection.execute("DELETE FROM reports WHERE created < ?", (now - 30 * 86400,))
             connection.execute(
@@ -141,7 +142,7 @@ class DiagnosticStore:
             connection.execute("DELETE FROM issues WHERE branch=?", (self.branch,))
             connection.execute("DELETE FROM reports WHERE branch = ?", (self.branch,))
 
-    def history(self) -> dict[str, object]:
+    def history(self) -> dict[str, list[dict[str, object]]]:
         """Return execution and issue timelines for this branch."""
         with self.connect() as db:
             db.row_factory = sqlite3.Row
@@ -162,3 +163,54 @@ class DiagnosticStore:
                     )
                 ],
             }
+
+
+def history_json(store: DiagnosticStore, reports: list[bytes], limit: int) -> bytes:
+    """Budget serialized records, including escaping, separators and final newline."""
+
+    def encode(value: object) -> bytes:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+
+    history = store.history()
+    records: dict[str, Sequence[object]] = {
+        "reports": [report.decode(errors="replace") for report in reports],
+        "issues": history["issues"],
+        "executions": history["executions"],
+    }
+    result = {"branch": store.branch, **records}
+    complete = encode(result) + b"\n"
+    if len(complete) <= limit:
+        return complete
+
+    kept: dict[str, list[object]] = {name: [] for name in records}
+    omitted = {name: len(items) for name, items in records.items()}
+    output = {"branch": store.branch, **kept, "truncated": True, "omitted": omitted}
+    remaining = limit - len(encode(output)) - 1
+    if remaining < 0:
+        del output["branch"]
+        omitted["branch"] = 1
+        remaining = limit - len(encode(output)) - 1
+
+    for name, items in records.items():
+        order = list(reversed(range(len(items))))
+        if name == "reports":
+            order.sort(key=lambda i: b"Overall result: PASSED\n" in reports[i])
+        chosen: list[tuple[int, object]] = []
+        for index in order:
+            item = items[index]
+            cost = len(encode(item)) + bool(chosen)
+            if cost > remaining and isinstance(item, str) and not chosen:
+                raw = item.encode()
+                budget = remaining - 2
+                while budget >= 128:
+                    item = fit_report(raw, budget).decode()
+                    cost = len(encode(item))
+                    if cost <= remaining:
+                        break
+                    budget = min(budget - 32, budget * remaining // cost)
+            if cost <= remaining:
+                chosen.append((index, item))
+                remaining -= cost
+                omitted[name] -= 1
+        kept[name].extend(item for _, item in sorted(chosen, key=lambda pair: pair[0]))
+    return encode(output) + b"\n"

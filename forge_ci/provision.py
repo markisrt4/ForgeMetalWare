@@ -4,16 +4,108 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from importlib.resources import files
 from pathlib import Path
 
+from forge_ci.environment import is_termux
 from forge_ci.native_packages import PACKAGES
+
+
+def configured_arguments(settings: object, *, termux: bool) -> list[str]:
+    """Validate declarative provisioning arguments without executing project code."""
+    if not isinstance(settings, dict) or settings.keys() - {
+        "constraints",
+        "native",
+        "requirements",
+        "termux_requirements",
+        "checkout_import",
+    }:
+        raise ValueError("Invalid consumer provisioning settings")
+    constraints = settings.get("constraints")
+    native = settings.get("native", [])
+    module = settings.get("checkout_import")
+    if constraints is not None and (
+        not isinstance(constraints, str)
+        or not constraints
+        or Path(constraints).is_absolute()
+        or ".." in Path(constraints).parts
+    ):
+        raise ValueError("Invalid provisioning constraints path")
+    if not isinstance(native, list) or any(
+        not isinstance(name, str) or name not in PACKAGES for name in native
+    ):
+        raise ValueError("Invalid native provisioning packages")
+    if module is not None and (
+        not isinstance(module, str) or not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", module)
+    ):
+        raise ValueError("Invalid checkout import")
+    requirements = settings.get("requirements")
+    alternate = settings.get("termux_requirements", requirements)
+    validated: list[list[str]] = []
+    for values in (requirements, alternate):
+        if (
+            not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, str) or not value for value in values)
+        ):
+            raise ValueError("Invalid provisioning requirements")
+        validated.append([str(value) for value in values])
+    arguments = ["--constraints", constraints] if constraints else []
+    for name in native:
+        arguments.extend(["--native", name])
+    return [*arguments, "--", *validated[int(termux)]]
+
+
+def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) -> None:
+    """Run the existing provisioner in the selected project interpreter."""
+    python = os.environ.get("FORGE_PROJECT_PYTHON", str(root / ".venv-quality/bin/python"))
+    arguments = configured_arguments(settings, termux=is_termux())
+    subprocess.run([python, "-I", "-m", "forge_ci.provision", *arguments], cwd=root, check=True)
+    if module := settings.get("checkout_import"):
+        subprocess.run(
+            [
+                python,
+                "-I",
+                "-c",
+                (
+                    "import importlib, pathlib, sys; "
+                    "p = pathlib.Path(importlib.import_module(sys.argv[1]).__file__).resolve(); "
+                    "print(p); "
+                    "sys.exit(0 if p.is_relative_to(pathlib.Path('src').resolve()) else 1)"
+                ),
+                str(module),
+            ],
+            cwd=root,
+            check=True,
+        )
+    if (
+        doxygen
+        and os.environ.get("QUALITY_SKIP_DOXYGEN") != "1"
+        and sys.platform == "linux"
+        and os.uname().machine == "x86_64"
+        and not is_termux()
+    ):
+        subprocess.run(
+            ["bash", str(files("forge_ci_engine").joinpath("install_quality_doxygen.sh")), "."],
+            cwd=root,
+            env={
+                **os.environ,
+                "PATH": str(Path(python).parent) + os.pathsep + os.environ.get("PATH", ""),
+            },
+            check=True,
+        )
 
 
 def main() -> int:
     """Install project dependencies while preserving native Termux packages."""
+    from contextlib import ExitStack
+
+    from forge_core.live_report import LiveReport, StageEvent
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--constraints", type=Path)
     parser.add_argument("--native", action="append", choices=sorted(PACKAGES), default=[])
@@ -36,7 +128,53 @@ def main() -> int:
         str(Path(sys.executable).parent) + os.pathsep + environment.get("PATH", "")
     )
     try:
-        with tempfile.TemporaryDirectory(prefix="forge-provision-") as directory:
+        renderer = LiveReport(provisioning=True)
+    except KeyboardInterrupt:
+        return 130
+    message = ""
+    log_path = None
+
+    def run(stage: str, arguments: list[str]) -> None:
+        if log is None:
+            subprocess.run(arguments, env=environment, check=True)
+            return
+
+        from forge_ci.native_diagnostics import run_followed
+        from forge_core.process_control import run_owned
+
+        renderer.stage(StageEvent(stage, "RUN"))
+        log.write(f"\n===== {stage} =====\n".encode())
+        log.flush()
+        try:
+            run_followed(
+                log.file,
+                renderer,
+                run_owned,
+                arguments,
+                env=environment,
+                check=True,
+                on_cancel=renderer.cancel,
+            )
+        except KeyboardInterrupt:
+            renderer.stage(StageEvent(stage, "CANCELLED"))
+            log.write(b"\nProvisioning cancelled by user.\n")
+            raise
+        except (OSError, subprocess.CalledProcessError):
+            renderer.stage(StageEvent(stage, "FAIL"))
+            raise
+        renderer.stage(StageEvent(stage, "PASS"))
+
+    try:
+        with ExitStack() as stack:
+            log = None
+            if renderer.live is not None:
+                log = stack.enter_context(
+                    tempfile.NamedTemporaryFile(
+                        prefix="forge-provision-", suffix=".log", delete=False
+                    )
+                )
+                log_path = log.name
+            directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="forge-provision-"))
             command = [sys.executable, "-m", "pip", "--isolated", "install"]
             constraints = args.constraints
             if android and (args.native or args.drop_constraint):
@@ -56,7 +194,8 @@ def main() -> int:
                     encoding="utf-8",
                 )
                 if args.native:
-                    subprocess.run(
+                    run(
+                        "Native packages",
                         [
                             sys.executable,
                             "-I",
@@ -65,17 +204,33 @@ def main() -> int:
                             str(constraints),
                             *args.native,
                         ],
-                        env=environment,
-                        check=True,
                     )
             if constraints is not None:
                 command.extend(["-c", str(constraints)])
-            subprocess.run([*command, *requirements], env=environment, check=True)
+            run("pip", [*command, *requirements])
             for module in ("forge_ci.dependencies", "forge_ci.verify_tools"):
-                subprocess.run([sys.executable, "-I", "-m", module], env=environment, check=True)
+                run(module, [sys.executable, "-I", "-m", module])
+    except KeyboardInterrupt:
+        message = "Provisioning cancelled by user."
+        return 130
     except (OSError, subprocess.CalledProcessError) as exc:
-        print(f"Provisioning failed: {exc}", file=sys.stderr)
+        message = f"Provisioning failed: {exc}"
+        if renderer.provision and log_path:
+            task = renderer.provision
+            if isinstance(exc, subprocess.CalledProcessError):
+                message = f"Provisioning failed with exit code {exc.returncode}."
+            lines = renderer.recent_lines()
+            if task.failure and task.failure not in lines:
+                lines.insert(0, task.failure)
+            if task.stage_name:
+                message = f"Stage: {task.stage_name}\n" + "\n".join([*lines, message])
         return 1
+    finally:
+        renderer.close()
+        if message:
+            print(message, file=sys.stderr)
+        if log_path:
+            print(f"Diagnostic log: {log_path}", file=sys.stderr)
     return 0
 
 

@@ -245,3 +245,60 @@ def test_full_report_preserves_diagnostics_once(tmp_path, monkeypatch):
     report = quality_report(tmp_path, log, [], summary, None)
     assert report.count(summary.encode()) == 1
     assert b"failed assertion" in report
+
+
+def test_retained_failure_survives_both_limits(tmp_path, monkeypatch):
+    from forge_ci.clipboard import bounded_report
+    from forge_core.diagnostic_store import DiagnosticStore
+
+    monkeypatch.setenv("FORGE_CLIPBOARD_MAX_BYTES", "1024")
+    store = DiagnosticStore(tmp_path)
+    noise = "building café\n".encode() * 12000
+    header = b"Commit: abc123\nDiagnostic log: /tmp/run.log\nOverall result: FAILED\n"
+    trace = b'Traceback (most recent call last):\n  File "task.py", line 4\nValueError: bad id\n'
+    store.append(header + noise + trace + noise)
+    retained = store.render(last=True)
+    result = bounded_report(retained)
+    assert len(result) <= 1024 < len(retained)
+    assert header in result and trace in result
+    assert "lines omitted" in result.decode()
+    assert store.render(last=True) == retained
+
+
+def test_json_budget_counts_escaped_records(tmp_path, monkeypatch, capsysbinary):
+    import json
+
+    from forge_ci.clipboard import main
+    from forge_core.diagnostic_store import DiagnosticStore
+
+    store = DiagnosticStore(tmp_path)
+    for index in range(12):
+        store.append(f"Overall result: PASSED\n{index}\n".encode() + b"x" * 500)
+    store.append('Overall result: FAILED\nERROR: "café"\n'.encode() + b"\\" * 3000)
+    monkeypatch.setattr("sys.argv", ["forge-clipboard", "--json", "--max-bytes", "1024"])
+    monkeypatch.chdir(tmp_path)
+    assert main() == 0
+    output = capsysbinary.readouterr().out
+    assert len(output) <= 1024
+    assert output.startswith(b'{"branch":')
+    result = json.loads(output)
+    assert result["truncated"]
+    assert result["omitted"]["reports"] == 13 - len(result["reports"])
+    assert 'ERROR: "café"' in result["reports"][-1]
+
+
+def test_summary_limit_and_full_recovery(tmp_path, monkeypatch, capsysbinary):
+    from forge_ci.clipboard import main
+
+    path = tmp_path / "build.log"
+    original = b"progress\n" * 500 + b"foo.cpp:42: error: missing symbol\n"
+    path.write_bytes(original)
+    argv = ["forge-clipboard", "--summary", "--max-bytes", "1024", str(path)]
+    monkeypatch.setattr("sys.argv", argv)
+    assert main() == 0
+    report = capsysbinary.readouterr().out
+    assert len(report) <= 1024
+    assert b"missing symbol" in report and b"bytes omitted" in report
+    monkeypatch.setattr("sys.argv", [*argv, "--full"])
+    assert main() == 0
+    assert capsysbinary.readouterr().out == original == path.read_bytes()

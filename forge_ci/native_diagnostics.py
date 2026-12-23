@@ -61,8 +61,18 @@ def run_logged(
     print(heading, flush=True)
     log.write((heading + "\n").encode())
     log.flush()
+    return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+
+
+def run_followed(
+    log: IO[bytes],
+    renderer: LiveReport | None,
+    runner: Callable[..., subprocess.CompletedProcess[Any]],
+    command: list[str],
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[Any]:
+    """Follow subprocess output without changing the persistent log's write offset."""
     start = log.tell()
-    renderer = _active_renderer.get()
     finished = threading.Event()
 
     def follow() -> None:
@@ -92,12 +102,14 @@ def run_logged(
     try:
         result = runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     finally:
-        log.flush()
-        finished.set()
-        follower.join()
+        try:
+            log.flush()
+        finally:
+            finished.set()
+            follower.join()
         log.seek(0, os.SEEK_END)
     if errors:
-        raise OSError("Native log streaming failed") from errors[0]
+        raise OSError("Diagnostic log streaming failed") from errors[0]
     return result
 
 

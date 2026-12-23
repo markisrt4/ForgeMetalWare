@@ -138,3 +138,106 @@ def test_dashboard_rotation_preserves_progress():
         console.print(report.dashboard())
         assert "48%" in stream.getvalue()
         assert len(stream.getvalue().splitlines()) < height
+
+
+@pytest.mark.parametrize(
+    ("line", "operation", "dependency"),
+    [
+        ("Collecting attrs>=23", "Resolving", "attrs>=23"),
+        ("Downloading attrs.whl (42 kB)", "Downloading", "attrs.whl"),
+        ("Building wheel for attrs (pyproject.toml)", "Compiling", "attrs"),
+        ("Installing collected packages: attrs, rich", "Installing", "attrs, rich"),
+        ("Verifying attrs", "Verifying", "attrs"),
+    ],
+)
+def test_provision_activity(line: str, operation: str, dependency: str) -> None:
+    """Recognize fragmented installer output without inferring cache misses."""
+    report = LiveReport(plain=True, provisioning=True)
+    report.stage(StageEvent("pip", "RUN"))
+    report.capture_activity(line[:4].encode())
+    report.capture_activity(line[4:].encode() + b"\n")
+    task = report.provision
+    assert task is not None
+    assert (task.operation, task.dependency) == (operation, dependency)
+    assert task.hits == task.misses == 0
+
+
+def test_provision_dashboard() -> None:
+    """Keep observed cache events and compiler diagnostics visible during output bursts."""
+    from unittest.mock import patch
+
+    with patch("forge_core.live_report.time.monotonic", return_value=10) as clock:
+        report = LiveReport(plain=True, provisioning=True)
+        report.stage(StageEvent("pip", "RUN"))
+        report.capture_activity(b"Using cached attrs.whl\r")
+        report.capture_activity(b"\nCache miss: native\n")
+        clock.return_value = 13
+        report.capture_activity(b"Building wheel for native\n")
+        report.capture_activity(b"foo.c:3: fatal error: missing.h\n" + b"more output\n" * 8)
+        clock.return_value = 17
+        stream = StringIO()
+        Console(file=stream, width=60, color_system=None).print(report.dashboard())
+        text = stream.getvalue()
+        assert "Compiling native" in text
+        assert "Operation 4.0s | Total 7.0s" in text
+        assert "Cache hits 1 | misses 1" in text
+        assert "missing.h" in text and "more output" in text
+        assert "%" not in text
+        report.stage(StageEvent("pip", "FAIL"))
+        report.stage(StageEvent("Tool preflight", "RUN"))
+        assert report.provision is not None
+        assert report.provision.operation == "Verifying"
+        assert not report.provision.failure and not report.provision.dependency
+
+
+def test_provision_clocks_and_stage_boundaries(monkeypatch):
+    """Distinguish stage time, repeated operation output and whole-run time."""
+    now = 0.0
+    monkeypatch.setattr("forge_core.live_report.time.monotonic", lambda: now)
+    report = LiveReport(plain=True, provisioning=True)
+    now = 2.0
+    report.stage(StageEvent("pip", "RUN"))
+    now = 5.0
+    report.capture_activity(b"Installing collected packages: attrs, rich\n")
+    now = 7.0
+    report.capture_activity(b"Installing collected packages: attrs, rich\n")
+    report.stage(StageEvent("pip", "PASS"))
+    now = 9.0
+    stream = StringIO()
+    Console(file=stream, width=80, color_system=None).print(report.dashboard())
+    assert "Stage 5.0s | pip" in stream.getvalue()
+    assert "Operation 2.0s | Total 9.0s" in stream.getvalue()
+    assert report.events[0].elapsed == 5.0
+    report.stage(StageEvent("Tool preflight", "RUN"))
+    assert report.provision and report.provision.started == now
+    assert not report.recent_lines()
+
+
+def test_provision_counts_only_cache_events():
+    """Ignore statistics, repeated redraws, downloads and already installed packages."""
+    report = LiveReport(plain=True, provisioning=True)
+    report.stage(StageEvent("pip", "RUN"))
+    report.capture_activity(b"Cache hit rate 85%\nCache miss count 12\nDownloading a.whl\n")
+    report.capture_activity(b"Requirement already satisfied: b\nUsing ca")
+    report.capture_activity(b"ched a.whl\rUsing cached a.whl\r\nCache miss: b\r")
+    report.capture_activity(b"\nCache hit: c")
+    report.stage(StageEvent("pip", "PASS"))
+    assert report.provision
+    assert (report.provision.hits, report.provision.misses) == (2, 1)
+
+
+def test_provision_start_interrupt_restores_display(monkeypatch):
+    """Stop a partially started Rich session even before the caller owns it."""
+    from unittest.mock import Mock
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True)
+    live = Mock()
+    live.start.side_effect = KeyboardInterrupt
+    monkeypatch.setattr("rich.live.Live", Mock(return_value=live))
+    with pytest.raises(KeyboardInterrupt):
+        LiveReport(provisioning=True)
+    live.stop.assert_called_once_with()
