@@ -22,9 +22,7 @@ def proposed(before: str) -> str:
     """Replace exactly one complete section or append on first adoption."""
     block = managed_policy()
     lines = before.splitlines(keepends=True)
-    marker = re.compile(
-        r"(?:<!--.*|\b(?:begin|end)\s+)forge[-_ ]*ci\s+managed\b", re.IGNORECASE
-    )
+    marker = re.compile(r"(?:<!--.*|\b(?:begin|end)\s+)forge[-_ ]*ci\s+managed\b", re.IGNORECASE)
     markers = [index for index, line in enumerate(lines) if marker.search(line)]
     if not markers:
         separator = "\n" if before and not before.endswith("\n") else ""

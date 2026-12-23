@@ -3,8 +3,9 @@
 import argparse
 from typing import Final
 
-from forge_core.documentation import DOCUMENTATION_WARNING as DOCUMENTATION_WARNING
-from forge_core.documentation import documentation_status as documentation_status
+from forge_core.documentation import DOCUMENTATION_WARNING, documentation_status
+
+__all__ = ["DOCUMENTATION_WARNING", "documentation_status"]
 
 POLICY_VERSION: Final = 1
 TOOL_VERSIONS: Final = {
