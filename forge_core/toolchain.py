@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 def is_termux() -> bool:
     """Identify Android and Termux environments with platform-managed tools."""
     return (

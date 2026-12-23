@@ -85,7 +85,8 @@ def main() -> int:
     status = verify_checkout_version(root)
     if status:
         return status
-    digest = fingerprint(root)
+    tools = tool_versions()
+    digest = fingerprint(root, tools=tools)
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
     baseline = Path(sys.prefix) / f".forge-environment-{key}.sha256"
     if args.record:
@@ -101,7 +102,7 @@ def main() -> int:
     else:
         print("No provisioning baseline; run forge-ci setup-tools.")
     print(f"Python: {sys.executable}")
-    for name, version in tool_versions().items():
+    for name, version in tools.items():
         print(f"Tool {name}: {version}")
     print(f"Environment fingerprint: {digest}")
     return 0

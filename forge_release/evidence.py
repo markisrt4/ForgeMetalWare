@@ -78,6 +78,24 @@ def checkout(root: Path) -> str:
     return git("rev-parse", "HEAD")
 
 
+def environment_receipt(root: Path, python: Path) -> Record:
+    """Observe the exact interpreter and executable versions used for validation."""
+    output = subprocess.check_output(
+        [
+            str(python), "-I", "-c",
+            "import json; from pathlib import Path; "
+            "from forge_core.toolchain import tool_versions; "
+            "from forge_ci_engine.environment import fingerprint; "
+            "tools = tool_versions(); "
+            "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools))))",
+        ],
+        cwd=root,
+        text=True,
+        timeout=60,
+    )
+    return dict(json.loads(output))
+
+
 def validate(root: Path, repository: str) -> int:
     """Only the complete local release gate may issue a passing receipt."""
     sha = checkout(root)
@@ -94,13 +112,18 @@ def validate(root: Path, repository: str) -> int:
         "repository": repository,
         "tooling": tooling(),
         "command": command,
+        "environment": environment_receipt(root, python),
         "state": "failed",
     }
     record("validation", scope, receipt)
     status = subprocess.call(
         command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
     )
-    if not status and checkout(root) == sha:
+    if (
+        not status
+        and checkout(root) == sha
+        and receipt["environment"] == environment_receipt(root, python)
+    ):
         receipt["state"] = "verified"
         record("validation", scope, receipt)
         return 0
@@ -119,4 +142,10 @@ def require_local(repository: str, sha: str) -> Record:
         or not 0 <= time.time() - data["observed"] <= 86400
     ):
         raise ValueError("Missing or stale release validation. Run forge-release validate")
+    try:
+        python = Path(data["command"][0])
+        if data.get("environment") != environment_receipt(Path.cwd(), python):
+            raise ValueError("Release validation environment changed; validate again")
+    except (KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot verify release validation environment") from exc
     return data
