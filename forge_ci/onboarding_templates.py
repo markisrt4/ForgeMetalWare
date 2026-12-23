@@ -3,6 +3,7 @@
 import json
 import re
 
+from forge_ci.agent_policy import managed_policy
 from forge_ci.registry import valid_repository
 
 
@@ -157,4 +158,5 @@ jobs:
             "GENERATE_XML = NO\n"
             "QUIET = YES\n"
         )
+    files["AGENTS.md"] = managed_policy()
     return files

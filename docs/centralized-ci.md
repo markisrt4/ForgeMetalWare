@@ -326,3 +326,21 @@ trigger GitHub Actions, so the job explicitly requests the consumer's
 read-only micro workflow. The consumer must accept the `micro-only`
 and `comparison-base` dispatch inputs. If the PR changes that workflow,
 a maintainer can request the micro check after reviewing the workflow diff.
+
+## Consumer agent instructions
+
+Edit the shared body in `forge_ci/agent_policy.md`, bump `REVISION` in
+`forge_ci/agent_policy.py` and run `forge-ci consumer sync --agents-only`
+from the ForgeMetalWare checkout using the updated CLI. Commit the generated
+root section with the source. SHA256 covers the UTF-8 body with LF line
+endings, including the final newline.
+
+From a consumer checkout use `forge-ci consumer audit --agents-only` to
+check the local package's revision, digest and content offline. Preview with
+`forge-ci consumer diff --agents-only` and explicitly apply with
+`forge-ci consumer sync --agents-only`. Keep local instructions outside
+the markers. Repair ambiguous markers manually before syncing.
+
+The regular consumer audit and sync include this section for both shared
+and pinned consumers. Onboarding creates missing instructions and leaves
+existing files for explicit synchronization.

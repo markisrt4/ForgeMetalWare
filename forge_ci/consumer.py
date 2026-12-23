@@ -10,12 +10,13 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from forge_ci.agent_policy import reconcile
 from forge_ci.onboarding_templates import consumer_files
 from forge_ci.registry import valid_repository
 
 
 def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
-    """Only create absent managed files, preserving all existing customizations."""
+    """Preserve customizations outside the managed policy."""
     for name in (
         "ci",
         "scripts",
@@ -55,7 +56,12 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         manifest=manifest or "",
     )
     files.pop("Doxyfile", None)
-    changes = {}
+    files.pop("AGENTS.md")
+    changes = reconcile(
+        root,
+        apply=args.action == "sync" and not args.dry_run and pinned and config.exists(),
+        diff=args.action == "diff",
+    )
     for name, expected in files.items():
         path = root / name
         if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -108,6 +114,7 @@ def main(root: Path, arguments: list[str]) -> int:
     parser.add_argument(
         "--shared", action="store_true", help="Preview or sync the shared platform contract"
     )
+    parser.add_argument("--agents-only", action="store_true", help="Only manage AGENTS.md")
     parser.add_argument("--ecosystem", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -130,7 +137,13 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            if args.shared or (checkout / "forge.toml").exists():
+            if args.agents_only:
+                report[checkout.name] = reconcile(
+                    checkout,
+                    apply=args.action == "sync" and not args.dry_run,
+                    diff=args.action == "diff",
+                )
+            elif args.shared or (checkout / "forge.toml").exists():
                 from forge_core.ecosystem import contract, profile
                 from forge_core.platform import diagnostics, resolve, snapshot
 
@@ -158,7 +171,8 @@ def main(root: Path, arguments: list[str]) -> int:
             print(repo, "OK" if not changes else "")
             for path, detail in changes.items():
                 print(f"  {path}  {detail}")
-    return int(any(value != "created" for row in report.values() for value in row.values()))
+    successful = {"created", "updated"}
+    return int(any(value not in successful for row in report.values() for value in row.values()))
 
 
 def setup(root: Path) -> int:
@@ -281,12 +295,13 @@ def shared_files(root: Path) -> dict[str, str]:
 
 
 def migrate(root: Path, *, apply: bool = False, diff: bool = False) -> dict[str, str]:
-    """Only add missing files. Divergent wrappers require deliberate migration."""
+    """Sync policy and add missing files. Divergent wrappers require deliberate migration."""
     for name in ("ci", "forge-ci.toml", "forge.toml", "CMakeLists.txt"):
         if (root / name).is_symlink():
             raise ValueError(f"Unsafe migration path {name}")
-    result = {}
-    for name, text in shared_files(root).items():
+    files = shared_files(root)
+    result = reconcile(root, apply=apply, diff=diff)
+    for name, text in files.items():
         path = root / name
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise ValueError(f"Unsafe migration path {name}")
