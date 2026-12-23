@@ -43,6 +43,7 @@ ACTIONS = (
     "versions",
     "releases",
     "candidate",
+    "preflight",
     "validate",
     "qualification",
     "integrate",
@@ -307,6 +308,14 @@ def execute(args: argparse.Namespace) -> Record:
     if not args.repository:
         raise ValueError("Specify --repository owner/name or select a hosted --profile")
     provider = GitHub(args.repository)
+    if args.action == "preflight":
+        from forge_release.dashboard import git_context
+        from forge_release.preflight import preflight
+
+        git_context(args)
+        if checkout(Path.cwd()) != args.revision:
+            raise ValueError("Checkout differs from requested release revision")
+        return preflight(provider, policy, args.branch, args.revision)
     if args.action == "validate":
         status = validate(Path.cwd(), args.repository)
         return {"state": "failed" if status else "verified", "tooling": tooling()}
