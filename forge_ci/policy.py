@@ -1,8 +1,10 @@
 """Shared Python quality policy and tool version requirements."""
 
 import argparse
-import re
 from typing import Final
+
+from forge_core.documentation import DOCUMENTATION_WARNING as DOCUMENTATION_WARNING
+from forge_core.documentation import documentation_status as documentation_status
 
 POLICY_VERSION: Final = 1
 TOOL_VERSIONS: Final = {
@@ -39,7 +41,6 @@ DOCUMENTATION_CHECKS = (
     "forge_ci.interface_docs",
     "forge_ci.doxygen",
 )
-DOCUMENTATION_WARNING = 3
 
 
 def validate_severity(value: object, parser: argparse.ArgumentParser) -> None:
@@ -55,15 +56,3 @@ def validate_severity(value: object, parser: argparse.ArgumentParser) -> None:
 def severity_options(settings: dict[str, str]) -> list[str]:
     """Use identical defaults for installed validators and native adapters."""
     return [settings.get(key, "warning") for key in ("documentation", "annotations")]
-
-
-def documentation_status(findings: list[str], levels: list[str]) -> int:
-    """Reserve a distinct exit code for completed checks with advisory findings."""
-    for finding in findings:
-        if re.search(r"(^|: )error:", finding, re.I):
-            return 1
-        message = finding.rsplit(": ", 1)[-1]
-        annotation = re.search(r"@|\\param|parameter|argument|return|annotation", message, re.I)
-        if levels[int(bool(annotation))] == "error":
-            return 1
-    return DOCUMENTATION_WARNING if findings else 0

@@ -404,7 +404,7 @@ def main() -> int:
         print(f"  {error}")
     print(f"\n{len(errors)} documentation error(s) found.")
     if args.severity:
-        from forge_ci.policy import documentation_status
+        from forge_core.documentation import documentation_status
 
         return documentation_status(errors, args.severity)
     return 1

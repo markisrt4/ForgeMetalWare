@@ -23,7 +23,7 @@ def proposed(before: str) -> str:
     block = managed_policy()
     lines = before.splitlines(keepends=True)
     marker = re.compile(
-        r"(?:<!--.*|\b(?:begin|end)\s+)forge[-_ ]*ci\s+managed\b", re.I
+        r"(?:<!--.*|\b(?:begin|end)\s+)forge[-_ ]*ci\s+managed\b", re.IGNORECASE
     )
     markers = [index for index, line in enumerate(lines) if marker.search(line)]
     if not markers:
@@ -54,15 +54,16 @@ def reconcile(root: Path, *, apply: bool = False, diff: bool = False) -> dict[st
         )
     elif apply:
         if exists:
-            stream = NamedTemporaryFile(dir=root, delete=False)
-            temp = Path(stream.name)
+            temp: Path | None = None
             try:
-                with stream:
+                with NamedTemporaryFile(dir=root, delete=False) as stream:
+                    temp = Path(stream.name)
                     stream.write(after.encode())
                 temp.chmod(path.stat().st_mode & 0o777)
                 temp.replace(path)
             finally:
-                temp.unlink(missing_ok=True)
+                if temp is not None:
+                    temp.unlink(missing_ok=True)
         else:
             with path.open("xb") as output:
                 output.write(after.encode())

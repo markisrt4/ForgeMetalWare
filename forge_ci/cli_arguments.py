@@ -138,11 +138,7 @@ def validation_profile(
         parser.error("Complete profiles require comprehensive validation")
     if args.skip_tests or args.profile == "quick":
         if (
-            args.action not in {"validate", "fix"}
-            or hosted
-            or args.push
-            or complete
-            or publishing
+            args.action not in {"validate", "fix"} or hosted or args.push or complete or publishing
         ):
             parser.error("Skipping tests requires local development validation")
         args.skip_tests = True
