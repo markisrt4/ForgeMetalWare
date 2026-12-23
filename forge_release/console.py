@@ -29,6 +29,7 @@ from forge_release.provider import GitHub, Provider
 
 ACTIONS = (
     "dashboard",
+    "advanced-dashboard",
     "status",
     "workflows",
     "jobs",
@@ -43,6 +44,9 @@ ACTIONS = (
     "versions",
     "releases",
     "candidate",
+    "preflight",
+    "prepare-release",
+    "release",
     "validate",
     "qualification",
     "integrate",
@@ -307,6 +311,24 @@ def execute(args: argparse.Namespace) -> Record:
     if not args.repository:
         raise ValueError("Specify --repository owner/name or select a hosted --profile")
     provider = GitHub(args.repository)
+    if args.action in {"preflight", "prepare-release", "release"}:
+        from forge_release.dashboard import git_context
+        from forge_release.preflight import preflight
+
+        git_context(args)
+        if checkout(Path.cwd()) != args.revision:
+            raise ValueError("Checkout differs from requested release revision")
+        if args.action in {"prepare-release", "release"}:
+            from forge_release.orchestrate import qualify_and_integrate
+
+            return qualify_and_integrate(provider, args, policy)
+        result = preflight(provider, policy, args.branch, args.revision)
+        from forge_release.qualification import qualification_plan
+
+        result["qualification"] = qualification_plan(
+            provider, policy, args.repository, args.branch, args.revision
+        )
+        return result
     if args.action == "validate":
         status = validate(Path.cwd(), args.repository)
         return {"state": "failed" if status else "verified", "tooling": tooling()}
@@ -318,6 +340,10 @@ def console(arguments: list[str]) -> int:
     args = options(arguments or ["dashboard"])
     try:
         if args.action == "dashboard":
+            from forge_release.simple_ui import simple_dashboard
+
+            return simple_dashboard(args)
+        if args.action == "advanced-dashboard":
             from forge_release.dashboard import dashboard
 
             return dashboard(args)

@@ -1,0 +1,47 @@
+"""Discover reusable release qualification evidence without dispatching work."""
+
+from forge_core.ecosystem import Record
+from forge_release.evidence import require_local
+from forge_release.operations import gate, workflow_schema
+from forge_release.provider import Provider
+
+
+def qualification_plan(
+    provider: Provider, policy: Record, repository: str, branch: str, revision: str
+) -> Record:
+    """Identify verified, running and missing gates in policy order."""
+    required = policy.get("policy", {}).get("qualification", [])
+    if policy.get("distribution") != repository or not required:
+        raise ValueError("Release requires an explicit qualification policy")
+    if len(set(required)) != len(required):
+        raise ValueError("Duplicate qualification workflows")
+    try:
+        require_local(repository, revision)
+        local = "verified"
+    except ValueError:
+        local = "required"
+    stages: list[Record] = []
+    for workflow in required:
+        stage: Record = {"workflow": workflow, "state": "required"}
+        for row in provider.runs(branch, revision, workflow):
+            if (
+                row.get("head_sha") != revision
+                or row.get("head_branch") != branch
+                or row.get("repository", {}).get("full_name") != repository
+                or row.get("head_repository", {}).get("full_name") != repository
+                or row.get("path") != ".github/workflows/" + workflow
+                or row.get("event") not in {"push", "workflow_dispatch"}
+            ):
+                continue
+            if row.get("status") == "completed":
+                if row.get("conclusion") != "success":
+                    continue
+                gate(provider, row["id"], repository, revision, branch, workflow)
+                stage.update(state="verified", run_id=row["id"])
+                break
+            if stage["state"] == "required":
+                stage.update(state="running", run_id=row["id"])
+        if stage["state"] == "required":
+            workflow_schema(provider, workflow, revision)
+        stages.append(stage)
+    return {"local": local, "hosted": stages}

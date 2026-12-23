@@ -19,13 +19,18 @@ from forge_release.provider import Provider, dispatch_inputs
 class ApprovalRequired(ValueError):
     """The caller must review and approve this exact operation."""
 
+    def __init__(self, message: str, token: str = "") -> None:
+        super().__init__(message)
+        self.token = token
+
 
 def approval(args: argparse.Namespace, request: Record) -> str:
     """Display the exact challenge before any consequential action."""
     token = f"{args.action}:{args.repository}:{fingerprint(request)}"
     if args.approve != token:
         raise ApprovalRequired(
-            f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}"
+            f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}",
+            token,
         )
     return token
 
