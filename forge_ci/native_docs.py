@@ -34,7 +34,9 @@ def _text(element: ET.Element, path: str) -> str:
 def _missing(node: ET.Element, kind: str) -> list[str]:
     """Check items omitted by warnings, including partially documented signatures."""
     missing = []
-    if not any(_text(node, tag) for tag in ("briefdescription", "detaileddescription", "inbodydescription")):
+    if not any(
+        _text(node, tag) for tag in ("briefdescription", "detaileddescription", "inbodydescription")
+    ):
         missing.append(kind)
     if kind != "function":
         return missing
@@ -48,10 +50,16 @@ def _missing(node: ET.Element, kind: str) -> list[str]:
         name = param.findtext("declname") or param.findtext("defname")
         if name and name not in documented and not _text(param, "briefdescription"):
             missing.append(f"@param {name}")
-    result = re.sub(r"\b(static|inline|virtual|constexpr|consteval|friend|explicit)\b", "", _text(node, "type")).strip()
-    if result and result != "void" and not (
-        _text(node, ".//simplesect[@kind='return']")
-        or _text(node, ".//parameterlist[@kind='retval']")
+    result = re.sub(
+        r"\b(static|inline|virtual|constexpr|consteval|friend|explicit)\b", "", _text(node, "type")
+    ).strip()
+    if (
+        result
+        and result != "void"
+        and not (
+            _text(node, ".//simplesect[@kind='return']")
+            or _text(node, ".//parameterlist[@kind='retval']")
+        )
     ):
         missing.append("@return")
     return missing
@@ -86,14 +94,26 @@ def _inventory(directory: Path, root: Path, profile: str) -> list[str]:
                 location = node.find("location")
                 file = location.get("file", "") if location is not None else ""
                 line = location.get("line", "?") if location is not None else "?"
-                name = node.findtext("qualifiedname") or node.findtext("name") or node.findtext("compoundname")
-                issues.append(f"{file.removeprefix(str(root) + '/')}:{line}: {name}: document {', '.join(missing)}")
+                name = (
+                    node.findtext("qualifiedname")
+                    or node.findtext("name")
+                    or node.findtext("compoundname")
+                )
+                issues.append(
+                    f"{file.removeprefix(str(root) + '/')}:{line}: {name}: document {', '.join(missing)}"
+                )
     return issues
 
 
 def documentation(
-    root: Path, roots: list[str], config: str, *, profile: str = "development",
-    html: bool = False, output: Path | None = None, cache: bool = True,
+    root: Path,
+    roots: list[str],
+    config: str,
+    *,
+    profile: str = "development",
+    html: bool = False,
+    output: Path | None = None,
+    cache: bool = True,
 ) -> int:
     """Validate all tracked declarations. Release additionally covers private API."""
     path = root / config
@@ -113,27 +133,57 @@ def documentation(
     output.mkdir(parents=True, exist_ok=True)
     content = path.read_text(encoding="utf-8")
     inputs = " ".join(f'"{file}"' for file in files)
-    settings = content + "\n\n" + "\n".join((
-        f"INPUT = {inputs}", "FILE_PATTERNS = *", "EXCLUDE =", "EXCLUDE_PATTERNS =",
-        "EXCLUDE_SYMBOLS =", "EXTRACT_ALL = NO", "EXTRACT_STATIC = YES",
-        "EXTRACT_PRIVATE = " + ("YES" if profile == "release" else "NO"),
-        "HIDE_UNDOC_MEMBERS = NO", "HIDE_UNDOC_CLASSES = NO", "QUIET = YES",
-        "WARNINGS = YES", "WARN_IF_UNDOCUMENTED = YES", "WARN_IF_DOC_ERROR = YES",
-        "WARN_IF_INCOMPLETE_DOC = YES", "WARN_NO_PARAMDOC = YES",
-        "WARN_AS_ERROR = FAIL_ON_WARNINGS", "WARN_FORMAT = \"$file:$line: $text\"",
-        f'OUTPUT_DIRECTORY = "{output}"', "HTML_OUTPUT = html",
-        "GENERATE_HTML = " + ("YES" if html else "NO"),
-        "GENERATE_LATEX = NO", "GENERATE_MAN = NO", "GENERATE_RTF = NO",
-        "GENERATE_XML = NO", "GENERATE_DOCBOOK = NO", "GENERATE_PERLMOD = NO",
-        "GENERATE_TAGFILE =", "GENERATE_HTMLHELP = NO", "GENERATE_QHP = NO",
-        "GENERATE_ECLIPSEHELP = NO", "GENERATE_DOCSET = NO",
-    )) + "\n"
+    settings = (
+        content
+        + "\n\n"
+        + "\n".join(
+            (
+                f"INPUT = {inputs}",
+                "FILE_PATTERNS = *",
+                "EXCLUDE =",
+                "EXCLUDE_PATTERNS =",
+                "EXCLUDE_SYMBOLS =",
+                "EXTRACT_ALL = NO",
+                "EXTRACT_STATIC = YES",
+                "EXTRACT_PRIVATE = " + ("YES" if profile == "release" else "NO"),
+                "HIDE_UNDOC_MEMBERS = NO",
+                "HIDE_UNDOC_CLASSES = NO",
+                "QUIET = YES",
+                "WARNINGS = YES",
+                "WARN_IF_UNDOCUMENTED = YES",
+                "WARN_IF_DOC_ERROR = YES",
+                "WARN_IF_INCOMPLETE_DOC = YES",
+                "WARN_NO_PARAMDOC = YES",
+                "WARN_AS_ERROR = FAIL_ON_WARNINGS",
+                'WARN_FORMAT = "$file:$line: $text"',
+                f'OUTPUT_DIRECTORY = "{output}"',
+                "HTML_OUTPUT = html",
+                "GENERATE_HTML = " + ("YES" if html else "NO"),
+                "GENERATE_LATEX = NO",
+                "GENERATE_MAN = NO",
+                "GENERATE_RTF = NO",
+                "GENERATE_XML = NO",
+                "GENERATE_DOCBOOK = NO",
+                "GENERATE_PERLMOD = NO",
+                "GENERATE_TAGFILE =",
+                "GENERATE_HTMLHELP = NO",
+                "GENERATE_QHP = NO",
+                "GENERATE_ECLIPSEHELP = NO",
+                "GENERATE_DOCSET = NO",
+            )
+        )
+        + "\n"
+    )
     stamp = output / f"{profile}.sha256"
     if stamp.is_symlink() or (output / "html").is_symlink():
         raise ValueError("Unsafe documentation output")
-    cache = cache and not html and not re.search(
-        r"(?m)^\s*(?:@INCLUDE|(?:INPUT_FILTER|FILTER_PATTERNS|TAGFILES|EXAMPLE_PATH|IMAGE_PATH)\s*\+?=\s*\S)|\$\(",
-        content,
+    cache = (
+        cache
+        and not html
+        and not re.search(
+            r"(?m)^\s*(?:@INCLUDE|(?:INPUT_FILTER|FILTER_PATTERNS|TAGFILES|EXAMPLE_PATH|IMAGE_PATH)\s*\+?=\s*\S)|\$\(",
+            content,
+        )
     )
     key = _fingerprint(files, settings, executable) if cache else ""
     if key and stamp.is_file() and stamp.read_text() == key:
@@ -147,8 +197,12 @@ def documentation(
         if not html:
             primary += f'GENERATE_XML = YES\nXML_OUTPUT = "{scan / "strict"}"\n'
         status = run_logged(
-            subprocess.run, [executable, "-"], input=primary,
-            text=True, cwd=root, check=False,
+            subprocess.run,
+            [executable, "-"],
+            input=primary,
+            text=True,
+            cwd=root,
+            check=False,
         ).returncode
         warnings = log.read_text(errors="replace").splitlines() if log.exists() else []
         for warning in dict.fromkeys(warnings):
@@ -160,7 +214,12 @@ def documentation(
             "WARN_AS_ERROR = NO\nWARN_LOGFILE =\n"
         )
         scan_status = run_logged(
-            subprocess.run, [executable, "-"], input=inventory, text=True, cwd=root, check=False,
+            subprocess.run,
+            [executable, "-"],
+            input=inventory,
+            text=True,
+            cwd=root,
+            check=False,
         ).returncode
         if scan_status:
             progress("Doxygen inventory failed. Check the configuration and source roots.")
@@ -172,10 +231,15 @@ def documentation(
         for issue in issues:
             progress(issue)
         if status or issues or warnings:
-            progress(f"Doxygen {profile}: {len(warnings)} diagnostic lines, {len(issues)} incomplete declarations")
+            progress(
+                f"Doxygen {profile}: {len(warnings)} diagnostic lines, {len(issues)} incomplete declarations"
+            )
             return status or 1
         if key:
-            if path.read_text(encoding="utf-8") != content or _fingerprint(sources(root, roots), settings, executable) != key:
+            if (
+                path.read_text(encoding="utf-8") != content
+                or _fingerprint(sources(root, roots), settings, executable) != key
+            ):
                 raise ValueError("Documentation inputs changed during validation. Retry.")
             candidate = scan / "success"
             candidate.write_text(key)
@@ -195,8 +259,13 @@ def main() -> int:
     try:
         native = tomllib.loads((root / "forge-ci.toml").read_text())["native"]
         policy = native.get("documentation", {})
-        return documentation(root, native["source_roots"], policy.get("config", "Doxyfile"),
-                             output=args.output.absolute(), profile=args.profile or policy.get("profile", "development"))
+        return documentation(
+            root,
+            native["source_roots"],
+            policy.get("config", "Doxyfile"),
+            output=args.output.absolute(),
+            profile=args.profile or policy.get("profile", "development"),
+        )
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 

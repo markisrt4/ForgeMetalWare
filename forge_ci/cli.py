@@ -515,7 +515,9 @@ def _main(
                     or not isinstance(native_docs.get("config"), str)
                     or native_docs.get("profile", "development") not in ("development", "release")
                 ):
-                    parser.error("Native documentation requires config and optional development or release profile")
+                    parser.error(
+                        "Native documentation requires config and optional development or release profile"
+                    )
                 doc_profile = (native_docs or {}).get("profile", "development")
                 if args.profile == "release":
                     doc_profile = "release"
@@ -579,8 +581,11 @@ def _main(
                             (
                                 "Native documentation",
                                 lambda: documentation(
-                                    root, roots, native_docs["config"],
-                                    profile=doc_profile, cache=doc_cache,
+                                    root,
+                                    roots,
+                                    native_docs["config"],
+                                    profile=doc_profile,
+                                    cache=doc_cache,
                                 ),
                             )
                         )

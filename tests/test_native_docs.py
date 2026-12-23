@@ -88,7 +88,9 @@ def test_cache_and_output(project: Path, capsys: pytest.CaptureFixture[str]) -> 
         assert validate() == 0
         assert runner.called
         runner.reset_mock()
-        with patch("forge_ci.native_docs.run_owned", return_value=subprocess.CompletedProcess([], 0, "new")):
+        with patch(
+            "forge_ci.native_docs.run_owned", return_value=subprocess.CompletedProcess([], 0, "new")
+        ):
             assert validate() == 0
         assert runner.called
     assert "cached" in capsys.readouterr().out
@@ -121,9 +123,9 @@ def test_cmake_target(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         'schema_version = 1\nlanguage = "cpp"\n[native]\nsource_roots = ["src"]\n'
     )
     (project / "CMakeLists.txt").write_text(
-        'cmake_minimum_required(VERSION 3.18)\nproject(example NONE)\n'
+        "cmake_minimum_required(VERSION 3.18)\nproject(example NONE)\n"
         f'include("{engine}/forge_ci/ForgeDocumentation.cmake")\n'
-        'add_custom_target(example ALL)\n'
+        "add_custom_target(example ALL)\n"
         f'forge_enforce_documentation(example PYTHON "{sys.executable}" PROFILE release)\n'
     )
     subprocess.run([cmake, "-S", ".", "-B", "out"], cwd=project, check=True)
