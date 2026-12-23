@@ -511,10 +511,15 @@ def _main(
                 native_docs = native.get("documentation")
                 if native_docs is not None and (
                     not isinstance(native_docs, dict)
-                    or native_docs.keys() != {"config"}
-                    or not isinstance(native_docs["config"], str)
+                    or native_docs.keys() - {"config", "profile"}
+                    or not isinstance(native_docs.get("config"), str)
+                    or native_docs.get("profile", "development") not in ("development", "release")
                 ):
-                    parser.error("Native documentation requires a config path")
+                    parser.error("Native documentation requires config and optional development or release profile")
+                doc_profile = (native_docs or {}).get("profile", "development")
+                if args.profile == "release":
+                    doc_profile = "release"
+                doc_cache = not (args.clean or args.force or args.no_cache_results)
                 if args.action == "doctor":
                     if host_readiness():
                         return 1
@@ -526,6 +531,9 @@ def _main(
                         root,
                         roots,
                         native_docs["config"] if native_docs is not None else "Doxyfile",
+                        profile=doc_profile,
+                        html=args.action == "docs-build",
+                        cache=doc_cache,
                     )
                 if args.action == "validate" or (
                     args.action == "fix" and "quality" in arguments[:separator]
@@ -570,7 +578,10 @@ def _main(
                         native_stages.append(
                             (
                                 "Native documentation",
-                                lambda: documentation(root, roots, native_docs["config"]),
+                                lambda: documentation(
+                                    root, roots, native_docs["config"],
+                                    profile=doc_profile, cache=doc_cache,
+                                ),
                             )
                         )
                     for index, hook in enumerate(checks, 1):

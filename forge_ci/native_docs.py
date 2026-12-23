@@ -1,106 +1,205 @@
-"""Generate native documentation with Doxygen's own diagnostic engine."""
+"""Enforce native documentation through Doxygen and its complete XML inventory."""
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import re
 import subprocess
 import tempfile
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
-from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_diagnostics import progress, run_logged
+from forge_core.process_control import run_owned
 
 
-def documentation(root: Path, roots: list[str], config: str) -> int:
-    """Run Doxygen against tracked native sources with strict warnings."""
+def _fingerprint(files: list[Path], settings: str, tool: str) -> str:
+    """Include content, path identity, enforcement policy and Doxygen version."""
+    version = run_owned([tool, "--version"], stdout=subprocess.PIPE, check=True, text=True)
+    digest = hashlib.sha256(f"{tool}\0{version.stdout}\0{settings}".encode())
+    for file in [Path(__file__), *files]:
+        digest.update(str(file).encode())
+        digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _text(element: ET.Element, path: str) -> str:
+    return " ".join("".join(node.itertext()).strip() for node in element.findall(path)).strip()
+
+
+def _missing(node: ET.Element, kind: str) -> list[str]:
+    """Check items omitted by warnings, including partially documented signatures."""
+    missing = []
+    if not any(_text(node, tag) for tag in ("briefdescription", "detaileddescription", "inbodydescription")):
+        missing.append(kind)
+    if kind != "function":
+        return missing
+    documented = {
+        name.text
+        for item in node.findall(".//parameterlist[@kind='param']/parameteritem")
+        if _text(item, "parameterdescription")
+        for name in item.findall("parameternamelist/parametername")
+    }
+    for param in node.findall("param"):
+        name = param.findtext("declname") or param.findtext("defname")
+        if name and name not in documented and not _text(param, "briefdescription"):
+            missing.append(f"@param {name}")
+    result = re.sub(r"\b(static|inline|virtual|constexpr|consteval|friend|explicit)\b", "", _text(node, "type")).strip()
+    if result and result != "void" and not (
+        _text(node, ".//simplesect[@kind='return']")
+        or _text(node, ".//parameterlist[@kind='retval']")
+    ):
+        missing.append("@return")
+    return missing
+
+
+def _inventory(directory: Path, root: Path, profile: str) -> list[str]:
+    """Inspect each declaration once even when file and namespace entries overlap."""
+    issues = []
+    seen: set[str] = set()
+    for item in ET.parse(directory / "index.xml").findall("compound"):
+        kind = item.attrib["kind"]
+        if kind not in {"file", "namespace", "class", "struct", "union", "interface"}:
+            continue
+        ref = item.attrib["refid"]
+        path = directory / f"{ref}.xml"
+        if path.resolve() != path or not path.is_relative_to(directory):
+            raise ValueError("Unsafe Doxygen XML reference")
+        compound = ET.parse(path).find("compounddef")
+        if compound is None:
+            raise ValueError(f"Missing Doxygen compound definition: {ref}")
+        for node in [compound, *compound.findall("sectiondef/memberdef")]:
+            if profile == "development" and (
+                node.get("prot") == "private" or compound.get("prot") == "private"
+            ):
+                continue
+            category = node.attrib["kind"]
+            if category in {"file", "namespace", "friend"} or node.attrib["id"] in seen:
+                continue
+            seen.add(node.attrib["id"])
+            missing = _missing(node, category)
+            if missing:
+                location = node.find("location")
+                file = location.get("file", "") if location is not None else ""
+                line = location.get("line", "?") if location is not None else "?"
+                name = node.findtext("qualifiedname") or node.findtext("name") or node.findtext("compoundname")
+                issues.append(f"{file.removeprefix(str(root) + '/')}:{line}: {name}: document {', '.join(missing)}")
+    return issues
+
+
+def documentation(
+    root: Path, roots: list[str], config: str, *, profile: str = "development",
+    html: bool = False, output: Path | None = None, cache: bool = True,
+) -> int:
+    """Validate all tracked declarations. Release additionally covers private API."""
     path = root / config
     if path.resolve() != path or not path.is_relative_to(root) or not path.is_file():
         raise ValueError("Doxygen configuration must be a repository-local file")
+    if profile not in {"development", "release"}:
+        raise ValueError("Expected development or release documentation profile")
     executable = platform_tool("doxygen")
     if executable is None:
-        raise ValueError("doxygen is required")
+        raise ValueError("doxygen is required for native documentation")
     files = sources(root, roots)
-    # Doxygen accepts quoted paths; reject characters that could inject directives.
-    if any(any(char in str(file) for char in ('"', "\n", "\r", "\\")) for file in files):
-        raise ValueError("Unsupported Doxygen input path")
+    output = output or root / "build/forge-ci/documentation"
+    if output.resolve() != output or output == root or root.is_relative_to(output):
+        raise ValueError("Unsafe Doxygen build directory")
+    if any(re.search(r'["\n\r\\]|\$\(', str(file)) for file in [*files, output]):
+        raise ValueError("Unsupported Doxygen input or output path")
+    output.mkdir(parents=True, exist_ok=True)
+    content = path.read_text(encoding="utf-8")
     inputs = " ".join(f'"{file}"' for file in files)
-    settings = (
-        path.read_text(encoding="utf-8")
-        + "\n"
-        + "\n".join(
-            (
-                f"INPUT = {inputs}",
-                "EXTRACT_ALL = NO",
-                "WARNINGS = YES",
-                "WARN_IF_UNDOCUMENTED = YES",
-                "WARN_IF_DOC_ERROR = YES",
-                "WARN_NO_PARAMDOC = YES",
-                "WARN_AS_ERROR = YES",
-            )
-        )
-        + "\n"
+    settings = content + "\n\n" + "\n".join((
+        f"INPUT = {inputs}", "FILE_PATTERNS = *", "EXCLUDE =", "EXCLUDE_PATTERNS =",
+        "EXCLUDE_SYMBOLS =", "EXTRACT_ALL = NO", "EXTRACT_STATIC = YES",
+        "EXTRACT_PRIVATE = " + ("YES" if profile == "release" else "NO"),
+        "HIDE_UNDOC_MEMBERS = NO", "HIDE_UNDOC_CLASSES = NO", "QUIET = YES",
+        "WARNINGS = YES", "WARN_IF_UNDOCUMENTED = YES", "WARN_IF_DOC_ERROR = YES",
+        "WARN_IF_INCOMPLETE_DOC = YES", "WARN_NO_PARAMDOC = YES",
+        "WARN_AS_ERROR = FAIL_ON_WARNINGS", "WARN_FORMAT = \"$file:$line: $text\"",
+        f'OUTPUT_DIRECTORY = "{output}"', "HTML_OUTPUT = html",
+        "GENERATE_HTML = " + ("YES" if html else "NO"),
+        "GENERATE_LATEX = NO", "GENERATE_MAN = NO", "GENERATE_RTF = NO",
+        "GENERATE_XML = NO", "GENERATE_DOCBOOK = NO", "GENERATE_PERLMOD = NO",
+        "GENERATE_TAGFILE =", "GENERATE_HTMLHELP = NO", "GENERATE_QHP = NO",
+        "GENERATE_ECLIPSEHELP = NO", "GENERATE_DOCSET = NO",
+    )) + "\n"
+    stamp = output / f"{profile}.sha256"
+    if stamp.is_symlink() or (output / "html").is_symlink():
+        raise ValueError("Unsafe documentation output")
+    cache = cache and not html and not re.search(
+        r"(?m)^\s*(?:@INCLUDE|(?:INPUT_FILTER|FILTER_PATTERNS|TAGFILES|EXAMPLE_PATH|IMAGE_PATH)\s*\+?=\s*\S)|\$\(",
+        content,
     )
-    status = run_logged(
-        subprocess.run,
-        [executable, "-"],
-        input=settings,
-        text=True,
-        cwd=root,
-        check=False,
-    ).returncode
-
-    if status:
-        return status
-    # Doxygen warnings alone can omit completely undocumented compounds.
-    # Inventory them with a separate extraction pass, without weakening warnings
-    # in the primary documentation build.
-    with tempfile.TemporaryDirectory(prefix="forge-doxygen-") as directory:
-        inventory = (
-            settings
-            + "\n".join(
-                (
-                    f'OUTPUT_DIRECTORY = "{directory}"',
-                    "XML_OUTPUT = xml",
-                    "GENERATE_XML = YES",
-                    "GENERATE_HTML = NO",
-                    "GENERATE_LATEX = NO",
-                    "GENERATE_MAN = NO",
-                    "GENERATE_RTF = NO",
-                    "GENERATE_DOCBOOK = NO",
-                    "EXTRACT_ALL = YES",
-                    "HAVE_DOT = NO",
-                    "WARN_AS_ERROR = NO",
-                )
-            )
-            + "\n"
-        )
+    key = _fingerprint(files, settings, executable) if cache else ""
+    if key and stamp.is_file() and stamp.read_text() == key:
+        progress(f"Doxygen {profile}: cached ({len(files)} files)")
+        return 0
+    stamp.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=output, prefix="scan-") as work:
+        scan = Path(work)
+        log = scan / "warnings.log"
+        primary = settings + f'WARN_LOGFILE = "{log}"\n'
+        if not html:
+            primary += f'GENERATE_XML = YES\nXML_OUTPUT = "{scan / "strict"}"\n'
         status = run_logged(
-            subprocess.run,
-            [executable, "-"],
-            input=inventory,
-            text=True,
-            cwd=root,
-            check=False,
+            subprocess.run, [executable, "-"], input=primary,
+            text=True, cwd=root, check=False,
         ).returncode
-        if status:
-            return status
-        xml_root = Path(directory) / "xml"
-        index = ET.parse(xml_root / "index.xml")
-        missing = []
-        for compound in index.findall("compound"):
-            if compound.get("kind") not in {"class", "struct", "union", "interface"}:
-                continue
-            ref = compound.attrib["refid"]
-            definition = ET.parse(xml_root / f"{ref}.xml").find("compounddef")
-            if definition is None:
-                raise ValueError(f"Missing Doxygen compound definition: {ref}")
-            if not any(
-                "".join(description.itertext()).strip()
-                for tag in ("briefdescription", "detaileddescription")
-                for description in definition.findall(tag)
-            ):
-                missing.append(compound.findtext("name", ref))
-        for name in missing:
-            print(f"Undocumented native compound: {name}")
-        return int(bool(missing))
+        warnings = log.read_text(errors="replace").splitlines() if log.exists() else []
+        for warning in dict.fromkeys(warnings):
+            if warning.strip():
+                progress(warning.removeprefix(str(root) + "/"))
+        inventory = settings + (
+            f'OUTPUT_DIRECTORY = "{scan}"\nXML_OUTPUT = xml\nGENERATE_XML = YES\n'
+            "GENERATE_HTML = NO\nEXTRACT_ALL = YES\nWARNINGS = NO\n"
+            "WARN_AS_ERROR = NO\nWARN_LOGFILE =\n"
+        )
+        scan_status = run_logged(
+            subprocess.run, [executable, "-"], input=inventory, text=True, cwd=root, check=False,
+        ).returncode
+        if scan_status:
+            progress("Doxygen inventory failed. Check the configuration and source roots.")
+            return scan_status
+        try:
+            issues = _inventory(scan / "xml", root, profile)
+        except ET.ParseError as exc:
+            raise ValueError("Malformed Doxygen XML inventory") from exc
+        for issue in issues:
+            progress(issue)
+        if status or issues or warnings:
+            progress(f"Doxygen {profile}: {len(warnings)} diagnostic lines, {len(issues)} incomplete declarations")
+            return status or 1
+        if key:
+            if path.read_text(encoding="utf-8") != content or _fingerprint(sources(root, roots), settings, executable) != key:
+                raise ValueError("Documentation inputs changed during validation. Retry.")
+            candidate = scan / "success"
+            candidate.write_text(key)
+            candidate.replace(stamp)
+    progress(f"Doxygen {profile}: validated {len(files)} files")
+    return 0
+
+
+def main() -> int:
+    """Run the same validation engine from an opt-in CMake target."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--profile", choices=("development", "release"))
+    args = parser.parse_args()
+    root = args.root.resolve()
+    try:
+        native = tomllib.loads((root / "forge-ci.toml").read_text())["native"]
+        policy = native.get("documentation", {})
+        return documentation(root, native["source_roots"], policy.get("config", "Doxyfile"),
+                             output=args.output.absolute(), profile=args.profile or policy.get("profile", "development"))
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
