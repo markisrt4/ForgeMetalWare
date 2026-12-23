@@ -100,7 +100,7 @@ def test_native_publication(tmp_path: Path, language: str, failure: str) -> None
         return int(action == failure)
 
     with (
-        patch("forge_ci.cli.Publication") as factory,
+        patch("forge_ci.native_publication.Publication") as factory,
         patch("forge_ci.cli.main", side_effect=dispatch),
     ):
         publication = factory.return_value

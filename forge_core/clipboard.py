@@ -17,6 +17,7 @@ from pathlib import Path
 from types import FrameType
 from typing import IO
 
+from forge_core.clipboard_progress import compact_pytest
 from forge_core.diagnostic_store import DiagnosticStore, history_json
 from forge_core.diagnostics import fit_report
 
@@ -196,29 +197,7 @@ def quality_report(
     for start, end in ranges:
         log.seek(start)
         section = summarize(log.read(end - start))
-        # Quiet pytest emits progress without a session header. Strip only
-        # before the diagnostic body, never from assertions or tracebacks.
-        lines = section.decode("utf-8", errors="replace").splitlines()
-        boundary = next(
-            (
-                i
-                for i, line in enumerate(lines)
-                if re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
-            ),
-            len(lines),
-        )
-        if any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
-            lines = [
-                line
-                for i, line in enumerate(lines)
-                if i >= boundary
-                or not (
-                    re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
-                    or re.match(r"^\[gw\d+\]\s+\[\s*\d+%\]\s+(?:PASSED|SKIPPED|XFAIL)\b", line)
-                    or re.match(r"^\S+\.py::", line)
-                )
-            ]
-        sections.append(("\n".join(lines) + "\n").encode())
+        sections.append(compact_pytest(section))
     return sanitize_report(header + b"\n".join(sections))
 
 

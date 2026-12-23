@@ -108,7 +108,9 @@ def test_wrong_revision(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
         gate(provider, 1, REPO, SHA, "main", "test.yml")
     scope = f"{REPO}@{SHA}"
     environment = {"fingerprint": "test", "tools": {}}
-    monkeypatch.setattr("forge_release.evidence.environment_receipt", Mock(return_value=environment))
+    monkeypatch.setattr(
+        "forge_release.evidence.environment_receipt", Mock(return_value=environment)
+    )
     record(
         "validation",
         scope,

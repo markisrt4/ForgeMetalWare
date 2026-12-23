@@ -25,9 +25,9 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
-from forge_ci.command_dispatch import dispatch
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import session, submit
+from forge_ci.command_dispatch import dispatch
 from forge_ci.environment import (
     activated_environment,
     in_host_runtime,

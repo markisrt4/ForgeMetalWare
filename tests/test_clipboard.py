@@ -302,3 +302,25 @@ def test_summary_limit_and_full_recovery(tmp_path, monkeypatch, capsysbinary):
     monkeypatch.setattr("sys.argv", [*argv, "--full"])
     assert main() == 0
     assert capsysbinary.readouterr().out == original == path.read_bytes()
+
+
+def test_compact_verbose_pytest_preserves_failures() -> None:
+    """Remove successful progress without hiding failed tests or assertion text."""
+    from forge_core.clipboard_progress import compact_pytest
+
+    log = (
+        b"+ python -m pytest -vv -n 2\n"
+        b"[gw0] [ 10%] PASSED tests/test_a.py::test_ok\n"
+        b"[gw0] [ 20%] SUBPASSED(x=1) tests/test_a.py::test_ok\n"
+        b"[gw1] [ 30%] FAILED tests/test_a.py::test_bad\n"
+        b"tests/test_a.py::test_serial FAILED [ 40%]\n"
+        b"=== FAILURES ===\n"
+        b"[gw0] [ 10%] PASSED assertion text\n"
+    )
+    assert compact_pytest(log) == (
+        b"+ python -m pytest -vv -n 2\n"
+        b"[gw1] [ 30%] FAILED tests/test_a.py::test_bad\n"
+        b"tests/test_a.py::test_serial FAILED [ 40%]\n"
+        b"=== FAILURES ===\n"
+        b"[gw0] [ 10%] PASSED assertion text\n"
+    )
