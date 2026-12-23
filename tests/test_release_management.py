@@ -100,17 +100,27 @@ def test_restart_and_approval() -> None:
     assert hosted(provider, resume, {})["state"] == "failed"
 
 
-def test_wrong_revision() -> None:
+def test_wrong_revision(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Reject successful results for another source or tooling identity."""
     provider = Mock()
     provider.run.return_value = {"head_sha": "b" * 40, "conclusion": "success"}
     with pytest.raises(ValueError):
         gate(provider, 1, REPO, SHA, "main", "test.yml")
     scope = f"{REPO}@{SHA}"
+    environment = {"fingerprint": "test", "tools": {}}
+    monkeypatch.setattr("forge_release.evidence.environment_receipt", Mock(return_value=environment))
     record(
         "validation",
         scope,
-        {"revision": SHA, "repository": REPO, "tooling": tooling(), "state": "verified"},
+        {
+            "revision": SHA,
+            "repository": REPO,
+            "tooling": tooling(),
+            "state": "verified",
+            "command": ["python"],
+            "root": str(tmp_path),
+            "environment": environment,
+        },
     )
     assert require_local(REPO, SHA)["state"] == "verified"
     record(

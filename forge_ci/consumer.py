@@ -160,7 +160,11 @@ def main(root: Path, arguments: list[str]) -> int:
             print(repo, "OK" if not changes else "")
             for path, detail in changes.items():
                 print(f"  {path}  {detail}")
-    return int(any(value not in {"created", "updated"} for row in report.values() for value in row.values()))
+    return int(
+        any(
+            value not in {"created", "updated"} for row in report.values() for value in row.values()
+        )
+    )
 
 
 def setup(root: Path) -> int:

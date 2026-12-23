@@ -44,6 +44,7 @@ def run(root: Path, *args: str, expected: int = 0) -> str:
     result = subprocess.run(
         [sys.executable, "-m", "forge_ci", "--repo", str(root), "validate", "--plain", *args],
         cwd=root,
+        check=False,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

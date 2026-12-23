@@ -90,12 +90,12 @@ def test_preflight_reports_selected_path_and_never_uses_conflicting_ruff(
     result = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 1
     assert f"got ruff 0.0.1 ({ruff})" in result.stderr
-    assert "forge-ci sync-tools" in result.stderr
+    from forge_ci.environment import is_termux
+
+    assert ("pkg policy ruff" if is_termux() else "forge-ci sync-tools") in result.stderr
     ruff.unlink()
     result = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 1
-    from forge_ci.environment import is_termux
-
     expected = ruff.parents[2] / "system" / "ruff" if is_termux() else ruff
     assert f"({expected})" in result.stderr
     assert "99.0.0" not in result.stderr

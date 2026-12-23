@@ -85,11 +85,13 @@ def environment_receipt(root: Path, python: Path) -> Record:
             str(python),
             "-I",
             "-c",
-            "import json; from pathlib import Path; "
-            "from forge_core.toolchain import tool_versions; "
-            "from forge_ci_engine.environment import fingerprint; "
-            "tools = tool_versions(); "
-            "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools))))",
+            (
+                "import json; from pathlib import Path; "
+                "from forge_core.toolchain import tool_versions; "
+                "from forge_ci_engine.environment import fingerprint; "
+                "tools = tool_versions(); "
+                "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools))))"
+            ),
         ],
         cwd=root,
         text=True,
@@ -149,6 +151,13 @@ def require_local(repository: str, sha: str) -> Record:
         python = Path(data["command"][0])
         if data.get("environment") != environment_receipt(Path(data["root"]), python):
             raise ValueError("Release validation environment changed; validate again")
-    except (KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+    except (
+        KeyError,
+        IndexError,
+        TypeError,
+        OSError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+    ) as exc:
         raise ValueError("Cannot verify release validation environment") from exc
     return data

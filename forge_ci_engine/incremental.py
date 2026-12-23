@@ -144,7 +144,7 @@ class PytestRun:
                         )
                         passed, changed = self.restore(previous)
                         self.plan.write_text(
-                            json.dumps(dict(passed=passed, changed=changed, always=always))
+                            json.dumps({"passed": passed, "changed": changed, "always": always})
                         )
                         env["FORGE_TESTMON_PLAN"] = str(self.plan)
                         env["TESTMON_DATAFILE"] = str(self.db)
@@ -177,14 +177,14 @@ class PytestRun:
                     closing(sqlite3.connect(target)) as dest,
                 ):
                     source.backup(dest)
-                evidence = dict(
-                    context=self.context,
-                    files=self.files,
-                    passed=sorted(passed),
-                    count=count,
-                    time=time.time(),
-                    database=checksum(target),
-                )
+                evidence = {
+                    "context": self.context,
+                    "files": self.files,
+                    "passed": sorted(passed),
+                    "count": count,
+                    "time": time.time(),
+                    "database": checksum(target),
+                }
                 manifest = Path(staging) / MANIFEST
                 manifest.write_text(json.dumps(dict(evidence, seal=digest(evidence))))
                 target.replace(self.directory / DATABASE)

@@ -10,9 +10,9 @@ import tomllib
 from importlib import metadata, util
 from pathlib import Path
 
-from forge_core.clipboard import clipboard_command
 from forge_ci.environment import is_termux
 from forge_ci_engine.environment import fingerprint
+from forge_core.clipboard import clipboard_command
 from forge_core.toolchain import tool_versions
 
 
@@ -63,9 +63,11 @@ def checkout_source_drift(root: Path) -> list[str]:
                 ):
                     continue
             target = Path(spec.origin) if spec and spec.origin else None
-            if target is None or not target.is_file():
-                drift.append(f"{package}/{relative}")
-            elif target.resolve() != path.resolve() and target.read_bytes() != path.read_bytes():
+            if (
+                target is None
+                or not target.is_file()
+                or (target.resolve() != path.resolve() and target.read_bytes() != path.read_bytes())
+            ):
                 drift.append(f"{package}/{relative}")
     return drift
 

@@ -42,7 +42,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         ):
             permitted.discard(item.nodeid)
     selector.deselected_tests.intersection_update(permitted)
-    if not getattr(config, "testmon_config").select:
+    if not config.testmon_config.select:
         selector.deselected_tests.clear()
     worker = getattr(config, "workerinput", {}).get("workerid", "local")
     Path(control).with_suffix(f".{worker}.selection").write_text(

@@ -4,9 +4,7 @@ from forge_core.ecosystem import Record
 from forge_release.provider import GitHub, request
 
 
-def preflight(
-    provider: GitHub, policy: Record, branch: str, revision: str
-) -> Record:
+def preflight(provider: GitHub, policy: Record, branch: str, revision: str) -> Record:
     """Reject stale sources and non-fast-forward targets without mutating refs."""
     rules = policy.get("policy", {})
     target = rules.get("branch")

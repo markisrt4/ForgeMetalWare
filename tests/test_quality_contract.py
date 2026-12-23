@@ -27,7 +27,7 @@ class QualityContractTests(unittest.TestCase):
             self.assertEqual(args.profile, profile or "full")
             self.assertEqual(args.action, "validate")
             self.assertEqual(complete, profile in ("full", "release", ""))
-            self.assertEqual(args.skip_tests, profile == "quick")
+            self.assertFalse(args.skip_tests)
 
     def test_pull_request_gate(self) -> None:
         files = consumer_files("src", "interfaces", "example/dist", "0.12.2")

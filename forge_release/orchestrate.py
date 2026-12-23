@@ -12,9 +12,7 @@ from forge_release.provider import GitHub
 from forge_release.qualification import qualification_plan
 
 
-def qualify_and_integrate(
-    provider: GitHub, args: argparse.Namespace, policy: Record
-) -> Record:
+def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Record) -> Record:
     """Reuse exact evidence and stop on uncertain or failed hosted operations."""
     repo, branch, sha = args.repository, args.branch, args.revision
     if checkout(Path.cwd()) != sha:

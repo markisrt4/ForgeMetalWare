@@ -49,7 +49,9 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         published = "Unavailable"
         try:
             releases = provider.releases()
-            tags = [r["tag_name"] for r in releases if not r.get("draft") and not r.get("prerelease")]
+            tags = [
+                r["tag_name"] for r in releases if not r.get("draft") and not r.get("prerelease")
+            ]
             published = tags[0] if tags else "None"
         except (OSError, ValueError, KeyError):
             releases = []
@@ -88,14 +90,20 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                 if not saved.get("run_id"):
                     raise ValueError("No recorded publication run")
                 request = argparse.Namespace(
-                    **dict(vars(args), action="watch", run=[saved["run_id"]],
-                           revision=saved["revision"])
+                    **dict(
+                        vars(args),
+                        action="watch",
+                        run=[saved["run_id"]],
+                        revision=saved["revision"],
+                    )
                 )
                 result = execute(request)
                 console.print(Text(f"Release status: {result.get('state', 'unknown')}"))
             elif choice == "3":
                 for release in releases:
-                    console.print(Text(f"{release['tag_name']}  {release.get('published_at') or ''}"))
+                    console.print(
+                        Text(f"{release['tag_name']}  {release.get('published_at') or ''}")
+                    )
             else:
                 continue
         except (OSError, ValueError, KeyError) as exc:

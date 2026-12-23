@@ -7,7 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
 __all__ = [
