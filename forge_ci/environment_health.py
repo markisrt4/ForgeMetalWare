@@ -10,7 +10,7 @@ import tomllib
 from importlib import metadata, util
 from pathlib import Path
 
-from forge_ci.clipboard import clipboard_command
+from forge_core.clipboard import clipboard_command
 from forge_ci.environment import is_termux
 from forge_ci_engine.environment import fingerprint
 from forge_core.toolchain import tool_versions
