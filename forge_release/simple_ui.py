@@ -30,7 +30,7 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
             return
         request.approve = exc.token
         result = execute(request)
-        console.print(Text(f"Release status: {result.get('state', 'unknown')}"))
+        console.print(\n            Text(f"Release status: {result.get('state', 'unknown')}",\n                 style="green" if result.get("state") == "verified" else "yellow")\n        )
         if result.get("stage"):
             console.print(Text(f"Stage: {result['stage']}"))
 
@@ -53,15 +53,30 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             published = tags[0] if tags else "None"
         except (OSError, ValueError, KeyError):
             releases = []
-        content = Text(
-            f"{args.repository}\nBranch: {args.branch or 'Detached checkout'}\n"
-            f"Published: {published}    Next release: {version}\n\n"
-            f"1  Release {version}\n2  Monitor existing release\n3  Release history\n4  Exit"
-        )
+        content = Text()
+        content.append(args.repository + "\n", style="bold")
+        content.append("Branch: ", style="dim")
+        content.append((args.branch or "Detached checkout") + "\n\n", style="yellow")
+        content.append("Published: ", style="dim")
+        content.append(published, style="green" if published.startswith("v") else "yellow")
+        content.append("    Next release: ", style="dim")
+        content.append(str(version) + "\n\n", style="bold cyan")
+        for number, label in enumerate(
+            (f"Release {version}", "Monitor existing release", "Release history", "Exit"), 1
+        ):
+            content.append(f"  {number}  ", style="bold cyan")
+            content.append(label + "\n", style="bold green" if number == 1 else "")
         console.clear()
-        console.print(Panel(content, title="Forge Release"))
+        console.print(
+            Panel(
+                content,
+                title=Text("Forge Release", style="bold cyan"),
+                border_style="cyan",
+                padding=(1, 2),
+            )
+        )
         try:
-            choice = input("Select [1-4]: ").strip().lower()
+            choice = console.input("[bold cyan]Select [1-4]: [/]").strip().lower()
             if choice in {"4", "q", ""}:
                 return 0
             if choice == "1":
