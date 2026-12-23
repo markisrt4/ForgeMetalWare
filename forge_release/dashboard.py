@@ -23,7 +23,7 @@ from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
-from forge_release.evidence import require_local
+from forge_release.evidence import latest, require_local
 from forge_release.operations import ApprovalRequired, gate
 from forge_release.provider import GitHub
 from forge_release.selection import dispatch_menu, select_target
@@ -216,6 +216,41 @@ def release_overview(args: argparse.Namespace) -> Record:
             )
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
             pass
+    publication = latest("publication", args.repository)
+    if publication.get("revision") == args.revision and publication.get("run_id"):
+        try:
+            number = int(publication["run_id"])
+            run = provider.run(number)
+            if (
+                run.get("head_sha") != args.revision
+                or run.get("repository", {}).get("full_name") != args.repository
+                or run.get("path") != ".github/workflows/package-release.yml"
+            ):
+                raise ValueError("Publication run identity mismatch")
+            result["release run"] = number
+            result["release status"] = run.get("conclusion") or run.get("status")
+            for job in provider.jobs(number):
+                name = job["name"]
+                state = job.get("conclusion") or job.get("status") or "unknown"
+                if name.startswith("package"):
+                    result["official packaging"] = state
+                elif name == "publish":
+                    result["publication"] = state
+                elif name == "certify":
+                    result["consumer certification"] = state
+                if job.get("status") == "in_progress":
+                    result["active job"] = name
+                    for step in job.get("steps", []):
+                        if step.get("status") == "in_progress":
+                            result["active step"] = step["name"]
+            result["next action"] = (
+                "Release complete"
+                if result["consumer certification"] == "success"
+                else "Inspect release run" if run.get("status") == "completed"
+                else "Waiting for GitHub"
+            )
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            result["release observation error"] = sanitize(str(exc))
     return result
 
 
@@ -241,6 +276,8 @@ class ReleaseView(LiveReport):
         self.generation = 0
         self.loading = False
         self.started_at = time.monotonic()
+        self.last_refresh = 0.0
+        self.refresh_error = False
         super().__init__(title="Forge Release", show_pytest=False)
 
     def dashboard(self) -> Panel:
@@ -283,6 +320,10 @@ class ReleaseView(LiveReport):
                 ("> " if index == selected else "  ") + line + "\n",
                 style=("bold " + style).strip() if index == selected else style,
             )
+        if self.last_refresh:
+            age = int(time.monotonic() - self.last_refresh)
+            status = "Last successful refresh" if not self.refresh_error else "Stale data"
+            content.append(f"\n{status}: {age}s ago\n", style="dim")
         content.append("\n←/→ Tabs  ↑/↓ Select\n", style="cyan")
         if run_view:
             actions = "  a Actions" if VIEWS[nav.index] == "status" else ""
@@ -331,6 +372,9 @@ class ReleaseView(LiveReport):
             return
         self.loading = False
         if generation == self.generation:
+            self.refresh_error = "error" in data or "release observation error" in data
+            if not self.refresh_error:
+                self.last_refresh = time.monotonic()
             self.rows = data.get("runs", [])
             if "runs" in data:
                 lines = run_lines(self.rows)
