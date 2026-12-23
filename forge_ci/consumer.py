@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from forge_ci.agent_policy import reconcile
 from forge_ci.onboarding_templates import consumer_files
 from forge_ci.policy import POLICY_VERSION, validation_stages
 from forge_ci.registry import valid_repository
@@ -62,6 +63,7 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         manifest=manifest or "",
     )
     files.pop("Doxyfile", None)
+    files.pop("AGENTS.md", None)
     changes = compare(
         root,
         files,
@@ -70,6 +72,7 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         diff=args.action == "diff",
         pinned=pinned,
     )
+    changes.update(reconcile(root, apply=args.action == "sync" and not args.dry_run and pinned and config.exists(), diff=args.action == "diff"))
     if args.action == "verify" and pinned and lock.exists():
         from forge_release.onboarding_release import verify_release
 
@@ -86,6 +89,7 @@ def main(root: Path, arguments: list[str]) -> int:
     modes.add_argument(
         "--shared", action="store_true", help="Preview or sync the shared platform contract"
     )
+    modes.add_argument("--agents-only", action="store_true")
     parser.add_argument("--ecosystem", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -114,7 +118,9 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            if args.shared or (not args.locked and (checkout / "forge.toml").exists()):
+            if args.agents_only:
+                changes = reconcile(checkout, apply=args.action == "sync" and not args.dry_run, diff=args.action == "diff")
+            elif args.shared or (not args.locked and (checkout / "forge.toml").exists()):
                 if any(
                     value is not None
                     for value in (args.version, args.distribution, args.manifest_sha256)
@@ -243,7 +249,11 @@ def migrate(
 ) -> dict[str, str]:
     """Only add missing files. Divergent wrappers require deliberate migration."""
     safe_inputs(root, "forge-ci.toml", "forge.toml", "CMakeLists.txt")
-    return compare(root, shared_files(root), shared=True, apply=apply, diff=diff, policy=policy)
+    files = shared_files(root)
+    files.pop("AGENTS.md", None)
+    changes = compare(root, files, shared=True, apply=apply, diff=diff, policy=policy)
+    changes.update(reconcile(root, apply=apply, diff=diff))
+    return changes
 
 
 def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
@@ -299,6 +309,7 @@ def canonical_manifest(files: dict[str, str], shared: bool) -> dict[str, Any]:
             for name, text in files.items()
             if name
             not in {
+                "AGENTS.md",
                 "forge.toml",
                 "forge-ci.toml",
                 "forge-ci-exceptions.toml",

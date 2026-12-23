@@ -47,6 +47,13 @@ def test_installed_documentation_engine(tmp_path: Path) -> None:
     command = ["forge-ci", "--repo", str(tmp_path), "docs"]
     assert subprocess.run(command, check=False).returncode == 0
     module.write_text("def undocumented() -> None:\n    pass\n", encoding="utf-8")
+    assert subprocess.run(command, check=False).returncode == 0
+    config = tmp_path / "forge-ci.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[severity]\ndocumentation = "error"\nannotations = "error"\n',
+        encoding="utf-8",
+    )
     assert subprocess.run(command, check=False).returncode == 1
 
 
@@ -419,6 +426,13 @@ def test_interface_contracts(tmp_path: Path) -> None:
     assert subprocess.run(command, check=False).returncode == 0
     interface.write_text(
         interface.read_text(encoding="utf-8").replace("@param value", "Input"),
+        encoding="utf-8",
+    )
+    assert subprocess.run(command, check=False).returncode == 0
+    config = tmp_path / "forge-ci.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[severity]\ndocumentation = "error"\nannotations = "error"\n',
         encoding="utf-8",
     )
     assert subprocess.run(command, check=False).returncode == 1

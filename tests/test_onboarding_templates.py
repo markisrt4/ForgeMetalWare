@@ -38,7 +38,7 @@ def test_manual_workflow() -> None:
     assert "workflow_dispatch:" in workflow
     assert "push:" not in workflow
     assert "contents: read" in workflow
-    assert "bash ci/dev_check.sh --profile full" in workflow
+    assert "bash ci/forge quality --check --plain" in workflow
     assert 'exec ci/forge validate "$@"' in files["ci/dev_check.sh"]
     assert "bash ci/setup_quality_env.sh" in workflow
     assert "bash scripts/install_forge_ci.sh" in files["ci/setup_quality_env.sh"]

@@ -1,6 +1,11 @@
 """Shared Python quality policy and tool version requirements."""
 
+import argparse
 from typing import Any, Final
+
+from forge_core.documentation import DOCUMENTATION_WARNING, documentation_status
+
+__all__ = ["DOCUMENTATION_WARNING", "documentation_status"]
 
 POLICY_VERSION: Final = 1
 TOOL_VERSIONS: Final = {
@@ -30,6 +35,28 @@ def missing_stages(stages: list[str], *, application: bool = False) -> tuple[str
         for stage in MANDATORY_STAGES
         if stage not in stages and not (application and stage == "build")
     )
+
+
+DOCUMENTATION_CHECKS = (
+    "forge_ci_engine.check_docstrings",
+    "forge_ci.interface_docs",
+    "forge_ci.doxygen",
+)
+
+
+def validate_severity(value: object, parser: argparse.ArgumentParser) -> None:
+    """Reject unknown categories and levels before executing checks."""
+    if (
+        not isinstance(value, dict)
+        or value.keys() - {"documentation", "annotations"}
+        or any(level not in ("warning", "error") for level in value.values())
+    ):
+        parser.error("severity requires documentation or annotations set to warning or error")
+
+
+def severity_options(settings: dict[str, str]) -> list[str]:
+    """Use identical defaults for installed validators and native adapters."""
+    return [settings.get(key, "warning") for key in ("documentation", "annotations")]
 
 
 def validation_stages(quality: dict[str, Any], *, strict: bool, application: bool) -> list[str]:

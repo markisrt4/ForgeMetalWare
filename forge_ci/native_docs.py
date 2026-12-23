@@ -7,13 +7,17 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from forge_ci.doxygen import warnings
 from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_diagnostics import run_logged
+from forge_ci.policy import documentation_status, severity_options
 
 
-def documentation(root: Path, roots: list[str], config: str) -> int:
-    """Run Doxygen against tracked native sources with strict warnings."""
+def documentation(
+    root: Path, roots: list[str], config: str, severity: dict[str, str] | None = None
+) -> int:
+    """Run Doxygen against tracked native sources with configurable warnings."""
     path = root / config
     if path.resolve() != path or not path.is_relative_to(root) or not path.is_file():
         raise ValueError("Doxygen configuration must be a repository-local file")
@@ -36,26 +40,25 @@ def documentation(root: Path, roots: list[str], config: str) -> int:
                 "WARN_IF_UNDOCUMENTED = YES",
                 "WARN_IF_DOC_ERROR = YES",
                 "WARN_NO_PARAMDOC = YES",
-                "WARN_AS_ERROR = YES",
+                "WARN_AS_ERROR = YES" if severity is None else "WARN_AS_ERROR = NO",
             )
         )
         + "\n"
     )
-    status = run_logged(
-        subprocess.run,
-        [executable, "-"],
-        input=settings,
-        text=True,
-        cwd=root,
-        check=False,
-    ).returncode
-
-    if status:
-        return status
-    # Doxygen warnings alone can omit completely undocumented compounds.
-    # Inventory them with a separate extraction pass, without weakening warnings
-    # in the primary documentation build.
     with tempfile.TemporaryDirectory(prefix="forge-doxygen-") as directory:
+        log = Path(directory) / "warnings.log"
+        status = run_logged(
+            subprocess.run,
+            [executable, "-"],
+            input=settings + f'WARN_LOGFILE = "{log}"\n',
+            text=True,
+            cwd=root,
+            check=False,
+        ).returncode
+        findings = warnings(log)
+        if status:
+            return 1
+        # Inventory compounds Doxygen omits when EXTRACT_ALL is disabled.
         inventory = (
             settings
             + "\n".join(
@@ -84,7 +87,7 @@ def documentation(root: Path, roots: list[str], config: str) -> int:
             check=False,
         ).returncode
         if status:
-            return status
+            return 1
         xml_root = Path(directory) / "xml"
         index = ET.parse(xml_root / "index.xml")
         missing = []
@@ -103,4 +106,6 @@ def documentation(root: Path, roots: list[str], config: str) -> int:
                 missing.append(compound.findtext("name", ref))
         for name in missing:
             print(f"Undocumented native compound: {name}")
-        return int(bool(missing))
+        if severity is None:
+            return int(bool(missing))
+        return documentation_status(findings + missing, severity_options(severity))

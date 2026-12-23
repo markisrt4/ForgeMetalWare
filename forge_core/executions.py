@@ -16,6 +16,22 @@ from forge_core.diagnostics import findings
 Stage = tuple[str, str, float, int | None]
 
 
+def revision(root: Path) -> tuple[str | None, bool]:
+    """Capture the exact checkout and distinguish local edits from commit evidence."""
+    if not (root / ".git").exists():
+        return None, True
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", *args], cwd=root, stderr=subprocess.DEVNULL, text=True, errors="replace"
+        ).strip()
+
+    try:
+        return git("rev-parse", "--verify", "HEAD"), bool(git("status", "--porcelain"))
+    except (OSError, subprocess.CalledProcessError):
+        return None, True
+
+
 def record(
     root: Path,
     adapter: str,
@@ -24,8 +40,17 @@ def record(
     log: IO[bytes],
     ranges: list[tuple[str, int, int]],
     scope: str,
-) -> None:
+    before: tuple[str | None, bool] | None = None,
+    profile: str = "smart",
+) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
+    after = revision(root)
+    initial, dirty = before or after
+    if initial != after[0] and profile in {"full", "release"}:
+        stages.append(("Revision changed during validation", "FAIL", 0.0, 1))
+        status = status or 1
+    exact = bool(initial and initial == after[0] and not dirty and not after[1])
+    print(f"Validation {profile} | {initial or 'unknown'} | {'clean' if exact else 'unverified'}")
     try:
         config = root / "forge-ci.toml"
         identity = hashlib.sha256(
@@ -50,6 +75,10 @@ def record(
             payload = json.dumps(
                 {
                     "adapter": adapter,
+                    "profile": profile,
+                    "revision": initial,
+                    "final_revision": after[0],
+                    "clean_revision": exact,
                     "scope": identity,
                     "status": status,
                     "stages": [
@@ -84,3 +113,4 @@ def record(
                 )
     except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         print(f"Execution history unavailable: {exc}", file=sys.stderr)
+    return status

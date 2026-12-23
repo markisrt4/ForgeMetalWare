@@ -24,7 +24,7 @@ from forge_ci.aggregate import (
     stage_outcome,
     validation_summary,
 )
-from forge_ci.cli_arguments import quality_parser
+from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
@@ -43,8 +43,12 @@ from forge_ci.policy import (
     DEFAULT_LOG_RETENTION,
     DEFAULT_MODULE_LIMIT,
     DEFAULT_TEST_TIMEOUT,
+    DOCUMENTATION_CHECKS,
+    DOCUMENTATION_WARNING,
     POLICY_VERSION,
     TOOL_VERSIONS,
+    severity_options,
+    validate_severity,
     validation_stages,
 )
 from forge_ci.publish import Publication, identity, record_corrections, resumable
@@ -56,7 +60,7 @@ from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
-from forge_core.executions import record
+from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.process_control import cancel_process
 
@@ -165,39 +169,9 @@ def _main(
         args.action != "test" or hosted or args.suite or forwarded or args.push
     ):
         parser.error("--changed-tests requires standalone local test without other selections")
-    if args.check and args.action != "quality":
-        parser.error("--check requires quality")
-    if args.check and args.push:
-        parser.error("--check cannot be combined with --push")
-    if args.action == "static":
-        args.action = "validate"
-        args.static_only = True
-    elif args.action == "quality":
-        if hosted and args.push:
-            parser.error("Hosted quality publication requires the explicit correction path")
-        args.action = "validate" if args.check or hosted else "fix"
-    if args.profile == "quick" and args.action == "fix" and "quality" not in arguments[:separator]:
-        parser.error("Quick requires validate or quality")
-    if args.with_build and (args.profile != "quick" or args.static_only):
-        parser.error("--with-build requires Quick validation without --static-only")
-    complete = args.profile in {"full", "release"}
-    if args.profile != "smart" and args.action not in {"validate", "fix"}:
-        parser.error("Profiles require validate or quality")
-    if complete and (
-        args.static_only or forwarded or (args.action == "fix" and "quality" not in arguments)
-    ):
-        parser.error("Complete profiles require comprehensive validation")
-    if args.skip_tests or args.profile == "quick":
-        if (
-            args.action not in {"validate", "fix"}
-            or hosted
-            or args.push
-            or complete
-            or _publication
-        ):
-            parser.error("Skipping tests requires local development validation")
-        args.skip_tests = True
-        print("SKIP unit tests: development only, not certification")
+    complete = validation_profile(
+        parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
+    )
     if args.cache == "preview":
         if (
             args.action != "test"
@@ -274,10 +248,10 @@ def _main(
         if args.action not in {"validate", "fix"}:
             parser.error("--sync requires validate or quality")
         try:
-            revision = synchronize(root)
+            synced_revision = synchronize(root)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Synchronization stopped: {exc}")
-        print(f"Validating synchronized revision: {revision}", flush=True)
+        print(f"Validating synchronized revision: {synced_revision}", flush=True)
     if forwarded and args.action in {"types", "types-fix"}:
         for item in forwarded:
             target = (root / item).resolve()
@@ -384,15 +358,9 @@ def _main(
 
         consumer_settings = config.pop("consumer", {})
         validation_hooks = hooks(consumer_settings, "validate")
-        display = config.pop("display", {})
-        if (
-            not isinstance(display, dict)
-            or display.keys() - {"mode"}
-            or display.get("mode", "standard") not in ("standard", "advanced")
-        ):
-            parser.error("Display configuration requires mode standard or advanced")
-        if "mode" in display:
-            os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
+        configure_display(config, parser)
+        severity = config.pop("severity", {})
+        validate_severity(severity, parser)
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
         if args.changed_tests and config.get("language") != "python":
@@ -423,10 +391,12 @@ def _main(
                 native_config = {
                     "schema_version": 1,
                     "language": "cpp",
+                    "severity": severity,
                     "native": config.get("native"),
                 }
                 python_config = {key: value for key, value in config.items() if key != "native"}
                 python_config["language"] = "python"
+                python_config["severity"] = severity
                 python_config["consumer"] = consumer_settings
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
@@ -521,11 +491,16 @@ def _main(
                         config["language"], full=True, docs=native_docs is not None
                     )
                 if args.action in {"docs", "docs-build"}:
-                    return documentation(
+                    code = documentation(
                         root,
                         roots,
                         native_docs["config"] if native_docs is not None else "Doxyfile",
+                        severity,
                     )
+                    if code == DOCUMENTATION_WARNING:
+                        print("WARN Native documentation")
+                        return 0
+                    return code
                 if args.action == "validate" or (
                     args.action == "fix" and "quality" in arguments[:separator]
                 ):
@@ -569,7 +544,7 @@ def _main(
                         native_stages.append(
                             (
                                 "Native documentation",
-                                lambda: documentation(root, roots, native_docs["config"]),
+                                lambda: documentation(root, roots, native_docs["config"], severity),
                             )
                         )
                     for index, hook in enumerate(validation_hooks, 1):
@@ -587,6 +562,7 @@ def _main(
                         native_stages,
                         fail_fast=args.fail_fast,
                         plain=args.plain or args.verbose,
+                        profile=args.profile,
                     )
                 if args.action in {"build", "types", "test"}:
                     return run(root, roots, variants, args.action, clean=args.clean)
@@ -895,6 +871,9 @@ def _main(
                     str(doxyfile),
                 ]
             )
+        for command in docs:
+            if any(module in command for module in DOCUMENTATION_CHECKS):
+                command.extend(["--severity", *severity_options(severity)])
         if strict and args.action in {"validate", "fix"}:
             if not (docs_root or documentation.get("interface_contracts")) or not size:
                 parser.error("Policy requires Doxygen validation and quality.module_root")
@@ -1147,6 +1126,8 @@ def _main(
                 parser.error(str(exc))
             if complete or testing.get("parallel"):
                 command[3:3] = ["-p", "forge_ci_engine.telemetry"]
+                if complete and (root / "forge_ci_engine/telemetry.py").is_file():
+                    command.insert(3, "--forge-require-native")
                 if args.profile == "release":
                     command.insert(3, "--forge-release-validation")
             command[3:3] = options
@@ -1281,6 +1262,7 @@ def _main(
                 return 0
         parser.error("No pytest stage to preview")
     status = 0
+    before = revision(root)
     results: list[tuple[str, str, float, int | None]] = []
     if skip_package:
         results.append(("Package build", "SKIP", 0.0, None))
@@ -1524,7 +1506,7 @@ def _main(
                         log.write(message.encode())
                     outcome = (
                         stage_outcome(command, result)
-                        if args.action in {"validate", "fix"}
+                        if args.action in {"validate", "fix", "docs", "docs-build"}
                         else ("FAIL" if result else "PASS")
                     )
                     if (
@@ -1600,7 +1582,9 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
                 diagnostic_ranges.append((stage_start, log.tell()))
-        record(root, "python", results, status, log, labeled, repr(arguments))
+        status = record(
+            root, "python", results, status, log, labeled, repr(arguments), before, args.profile
+        )
         summary_text = validation_summary(results, status)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):

@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           forge-ci consumer audit --shared --json
           forge init --provision
-          ci/forge validate --profile full
+          ci/forge quality --check --plain
       - uses: actions/upload-artifact@v6
         if: always()
         with:

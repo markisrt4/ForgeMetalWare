@@ -3,6 +3,7 @@
 import json
 import re
 
+from forge_ci.agent_policy import managed_policy
 from forge_ci.policy import DEFAULT_MODULE_LIMIT, MANDATORY_STAGES, POLICY_VERSION
 from forge_ci.registry import valid_repository
 
@@ -106,6 +107,7 @@ def consumer_files(
             "GENERATE_XML = NO\n"
             "QUIET = YES\n"
         )
+    files["AGENTS.md"] = managed_policy()
     if shared:
         files["forge.toml"] = '[platform]\nminimum = "0.12.2"\nchannel = "stable"\n'
         return files
