@@ -99,15 +99,21 @@ bash "$work/bootstrap_quality.sh" "$version" "$PWD"
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, converted_to_draft]
+concurrency:
+  group: forge-quality-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   quality:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -117,7 +123,9 @@ jobs:
           FORGE_CI_REGISTER_COMMANDS: '0'
         run: bash ci/setup_quality_env.sh
       - name: Shared quality gate
-        run: bash ci/dev_check.sh --profile full
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          bash ci/forge quality --check --plain
 """
     extras = ["dev", "quality"] if quality_extras is None else quality_extras
     if any(name not in {"dev", "quality"} for name in extras):

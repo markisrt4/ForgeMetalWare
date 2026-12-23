@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           forge init --provision
-          forge-ci validate --profile full
+          forge-ci quality --check --plain
       - uses: actions/upload-artifact@v6
         if: always()
         with:

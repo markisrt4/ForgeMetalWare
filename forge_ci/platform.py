@@ -212,7 +212,7 @@ def launch(name: str, args: list[str]) -> int:
         ):
             raise ValueError("Use forge init --provision to isolate project dependencies")
     script = runtime / "bin" / name
-    if name == "forge-ci" and "validate" in args:
+    if name == "forge-ci" and ("validate" in args or "quality" in args):
         from forge_release.evidence import record
 
         def revision() -> str:

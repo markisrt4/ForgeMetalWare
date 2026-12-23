@@ -42,3 +42,15 @@ local command or sequence per batch. Support Linux and Termux where applicable.
 Use Bash with tee and preserve the validation exit status. Keep temporary
 artifacts and logs under `${TMPDIR:-/tmp}`. Use forge-clipboard for bounded
 diagnostics when available without masking failures.
+
+### Local and hosted quality
+
+Use Quick or Smart for development and Full for review. Ready-for-review
+pull requests and subsequent updates require one read-only Full run of
+`forge-ci quality --check --plain` on the exact head revision. Keep platform
+provisioning separate. Use Release for certification and retain all required
+platform gates. Apply the same repository severity settings locally and in CI.
+Documentation completeness and annotation findings default to warnings.
+Generation failures are errors. Report passed, failed, warned and skipped
+checks with the profile and revision. Never reuse evidence for another commit
+or certify a dirty checkout as a clean revision.

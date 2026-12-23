@@ -20,7 +20,7 @@ For C++ use PascalCase interface names ending in If, snake_case _if.hpp
 headers and _if.cpp implementations. Keep concrete classes in separate
 .hpp and .cpp files without the If suffix. Preserve C naming conventions.
 <!-- BEGIN FORGE-CI MANAGED POLICY -->
-<!-- revision: 1 sha256: 6aa0ae1f1ccec122c15eb99ba2a73a70a22db2ce292d5a2c8b99126c5bb5313a -->
+<!-- revision: 2 sha256: 3f3cf5f8a122c11ca5ed7e39963bcb3c23497cfc009d1e96a1319d3b3f832b98 -->
 ## Forge CI development policy
 
 Define completion criteria and stay within approved scope. Inspect existing
@@ -65,4 +65,16 @@ local command or sequence per batch. Support Linux and Termux where applicable.
 Use Bash with tee and preserve the validation exit status. Keep temporary
 artifacts and logs under `${TMPDIR:-/tmp}`. Use forge-clipboard for bounded
 diagnostics when available without masking failures.
+
+### Local and hosted quality
+
+Use Quick or Smart for development and Full for review. Ready-for-review
+pull requests and subsequent updates require one read-only Full run of
+`forge-ci quality --check --plain` on the exact head revision. Keep platform
+provisioning separate. Use Release for certification and retain all required
+platform gates. Apply the same repository severity settings locally and in CI.
+Documentation completeness and annotation findings default to warnings.
+Generation failures are errors. Report passed, failed, warned and skipped
+checks with the profile and revision. Never reuse evidence for another commit
+or certify a dirty checkout as a clean revision.
 <!-- END FORGE-CI MANAGED POLICY -->

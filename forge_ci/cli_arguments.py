@@ -1,13 +1,14 @@
 """Define Forge CI quality options shared by all adapters."""
 
 import argparse
+import os
 from pathlib import Path
 
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
     parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
-    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"], default="smart")
+    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"])
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--changed-tests", action="store_true")
@@ -88,3 +89,62 @@ def quality_parser() -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
+def configure_display(config: dict[str, object], parser: argparse.ArgumentParser) -> None:
+    """Apply the configured display mode without overriding the environment."""
+    display = config.pop("display", {})
+    if (
+        not isinstance(display, dict)
+        or display.keys() - {"mode"}
+        or display.get("mode", "standard") not in ("standard", "advanced")
+    ):
+        parser.error("Display configuration requires mode standard or advanced")
+    if "mode" in display:
+        os.environ.setdefault("FORGE_CI_DISPLAY", display["mode"])
+
+
+def validation_profile(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    arguments: list[str],
+    hosted: bool,
+    publishing: bool,
+    forwarded: bool = False,
+) -> bool:
+    """Resolve quality mode and reject incomplete certification requests."""
+    args.profile = args.profile or ("full" if args.check else "smart")
+    if args.check and args.action != "quality":
+        parser.error("--check requires quality")
+    if args.check and args.push:
+        parser.error("--check cannot be combined with --push")
+    if args.action == "static":
+        args.action = "validate"
+        args.static_only = True
+    elif args.action == "quality":
+        if hosted and args.push:
+            parser.error("Hosted quality publication requires the explicit correction path")
+        args.action = "validate" if args.check or hosted else "fix"
+    if args.profile == "quick" and args.action == "fix" and "quality" not in arguments:
+        parser.error("Quick requires validate or quality")
+    if args.with_build and (args.profile != "quick" or args.static_only):
+        parser.error("--with-build requires Quick validation without --static-only")
+    complete = args.profile in {"full", "release"}
+    if args.profile != "smart" and args.action not in {"validate", "fix"}:
+        parser.error("Profiles require validate or quality")
+    if complete and (
+        args.static_only or forwarded or (args.action == "fix" and "quality" not in arguments)
+    ):
+        parser.error("Complete profiles require comprehensive validation")
+    if args.skip_tests or args.profile == "quick":
+        if (
+            args.action not in {"validate", "fix"}
+            or hosted
+            or args.push
+            or complete
+            or publishing
+        ):
+            parser.error("Skipping tests requires local development validation")
+        args.skip_tests = True
+        print("SKIP unit tests: development only, not certification")
+    return complete

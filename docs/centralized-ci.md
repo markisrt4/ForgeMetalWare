@@ -344,3 +344,36 @@ the markers. Repair ambiguous markers manually before syncing.
 The regular consumer audit and sync include this section for both shared
 and pinned consumers. Onboarding creates missing instructions and leaves
 existing files for explicit synchronization.
+
+## Local and hosted quality in 0.12.x
+
+After platform-specific provisioning, run `forge-ci quality --check --plain`
+once from the target checkout. The pinned consumer equivalent is
+`bash ci/forge quality --check --plain`. Both select Full. Generated workflows
+check out the PR head and run on non-draft opens, reopens, ready-for-review
+and subsequent pushes. Existing consumer workflows require a later rollout.
+
+| Explicit option | Scope |
+| --- | --- |
+| `--profile quick` | Local development without tests or Python packaging unless requested with `--with-build` for packaging |
+| `--profile smart` | Configured development checks with eligible incremental reuse |
+| `--profile full` | Complete configured suite without stage-result reuse |
+| `--profile release` | Full plus release safeguards, including stricter pytest selection |
+
+Keep separate release certification and affected-platform requirements.
+The default for legacy `validate` remains Smart. The same `forge-ci.toml`
+settings govern Python docstrings, interface contracts and Doxygen diagnostics
+locally and on runners. Set either level to `error` to enforce it.
+
+```toml
+[severity]
+documentation = "warning"
+annotations = "warning"
+```
+
+Annotations include parameter and return tags. Type checking, malformed
+source, broken links, missing tools and failed generation remain blocking.
+Review the stage summary for passes, warnings, failures and skips. Execution
+history records the profile, initial and final commit IDs and whether both
+snapshots were clean. Full and Release fail on revision changes. Dirty or
+unknown checkouts provide development diagnostics only.

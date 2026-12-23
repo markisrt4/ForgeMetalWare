@@ -91,7 +91,9 @@ def main() -> int:
     """Check every public method declared by an explicit interface module."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    root = parser.parse_args().root.resolve()
+    parser.add_argument("--severity", nargs=2, choices=("warning", "error"))
+    args = parser.parse_args()
+    root = args.root.resolve()
     failures, checked_methods = documentation_errors(root)
     if failures:
         print("\n".join(failures), file=sys.stderr)
@@ -99,6 +101,10 @@ def main() -> int:
             f"{len(failures)} contract documentation error(s)",
             file=sys.stderr,
         )
+        if args.severity:
+            from forge_ci.policy import documentation_status
+
+            return documentation_status(failures, args.severity)
         return 1
 
     print(f"Validated Doxygen contracts for {checked_methods} public interface methods.")
