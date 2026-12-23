@@ -42,11 +42,19 @@ def checkout_source_drift(root: Path) -> list[str]:
         if not source.is_dir():
             continue
         spec = util.find_spec(package)
-        installed = Path(spec.origin).parent if spec and spec.origin else None
+        locations = list(spec.submodule_search_locations or ()) if spec else []
+        installed = [Path(location) for location in locations]
+        if not installed and spec and spec.origin:
+            installed = [Path(spec.origin).parent]
+        if len(installed) == 1 and installed[0].resolve() == source.resolve():
+            continue
         for path in sorted(source.rglob("*.py")):
             relative = path.relative_to(source)
-            target = installed / relative if installed is not None else None
-            if target is None or not target.is_file() or target.read_bytes() != path.read_bytes():
+            target = next(
+                (directory / relative for directory in installed if (directory / relative).is_file()),
+                None,
+            )
+            if target is None or target.read_bytes() != path.read_bytes():
                 drift.append(f"{package}/{relative}")
     return drift
 

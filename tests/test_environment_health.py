@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from forge_ci.environment_health import fingerprint
 
 
@@ -32,3 +34,18 @@ def test_same_version_source_drift(tmp_path: Path) -> None:
     package.mkdir()
     (package / "cli.py").write_text("# stale source\n")
     assert checkout_source_drift(tmp_path) == ["forge_ci/cli.py"]
+
+
+def test_editable_namespace_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve editable packages without a module origin."""
+    from importlib.machinery import ModuleSpec
+
+    from forge_ci import environment_health
+
+    package = tmp_path / "forge_ci"
+    package.mkdir()
+    (package / "cli.py").write_text("# matching source\n")
+    spec = ModuleSpec("forge_ci", loader=None, is_package=True)
+    spec.submodule_search_locations = [str(package)]
+    monkeypatch.setattr(environment_health.util, "find_spec", lambda name: spec)
+    assert environment_health.checkout_source_drift(tmp_path) == []
