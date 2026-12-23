@@ -317,10 +317,10 @@ def test_release_dispatch_has_read_only_verification():
     """The CI actor must verify a manual release run without entering correction."""
     workflow = WORKFLOW.with_name("self-quality.yml").read_text()
     verify, correct = workflow.split("\n  correct:\n")
-    assert (
-        "github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')"
-        in verify
-    )
+    assert "github.event_name == 'workflow_dispatch' ||" in verify
+    assert "startsWith(github.ref" not in verify
+    assert "if: github.event_name == 'push' &&" in correct
+    assert "workflow_dispatch" not in correct
     assert "contents: read" in verify and "contents: write" not in verify
     assert "persist-credentials: false" in verify
     assert "refs/heads/release/" not in correct
