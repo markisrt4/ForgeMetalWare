@@ -30,7 +30,7 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       (github.event_name != 'pull_request' && (
-        (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) ||
+        github.event_name == 'workflow_dispatch' ||
         vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -57,7 +57,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           forge-ci quality --check --plain
   correct:
-    if: github.event_name != 'pull_request' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
+    if: github.event_name == 'push' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
