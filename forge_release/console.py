@@ -315,7 +315,13 @@ def execute(args: argparse.Namespace) -> Record:
         git_context(args)
         if checkout(Path.cwd()) != args.revision:
             raise ValueError("Checkout differs from requested release revision")
-        return preflight(provider, policy, args.branch, args.revision)
+        result = preflight(provider, policy, args.branch, args.revision)
+        from forge_release.qualification import qualification_plan
+
+        result["qualification"] = qualification_plan(
+            provider, policy, args.repository, args.branch, args.revision
+        )
+        return result
     if args.action == "validate":
         status = validate(Path.cwd(), args.repository)
         return {"state": "failed" if status else "verified", "tooling": tooling()}
