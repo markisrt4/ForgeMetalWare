@@ -1,6 +1,7 @@
 """Report a deterministic quality environment fingerprint without network access."""
 
 import argparse
+import ast
 import hashlib
 import os
 import shutil
@@ -41,20 +42,30 @@ def checkout_source_drift(root: Path) -> list[str]:
         source = root / package
         if not source.is_dir():
             continue
-        spec = util.find_spec(package)
-        locations = list(spec.submodule_search_locations or ()) if spec else []
-        installed = [Path(location) for location in locations]
-        if not installed and spec and spec.origin:
-            installed = [Path(spec.origin).parent]
-        if len(installed) == 1 and installed[0].resolve() == source.resolve():
-            continue
         for path in sorted(source.rglob("*.py")):
             relative = path.relative_to(source)
-            target = next(
-                (directory / relative for directory in installed if (directory / relative).is_file()),
-                None,
-            )
-            if target is None or target.read_bytes() != path.read_bytes():
+            parts = list(relative.with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            name = ".".join([package, *parts])
+            try:
+                spec = util.find_spec(name)
+            except (ImportError, ValueError):
+                spec = None
+            if path.name == "__init__.py" and spec and not spec.origin:
+                # A namespace parent can replace a docstring-only initializer.
+                body = ast.parse(path.read_text(encoding="utf-8")).body
+                if not body or (
+                    len(body) == 1
+                    and isinstance(body[0], ast.Expr)
+                    and isinstance(body[0].value, ast.Constant)
+                    and isinstance(body[0].value.value, str)
+                ):
+                    continue
+            target = Path(spec.origin) if spec and spec.origin else None
+            if target is None or not target.is_file():
+                drift.append(f"{package}/{relative}")
+            elif target.resolve() != path.resolve() and target.read_bytes() != path.read_bytes():
                 drift.append(f"{package}/{relative}")
     return drift
 

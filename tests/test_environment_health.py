@@ -45,7 +45,12 @@ def test_editable_namespace_source(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     package = tmp_path / "forge_ci"
     package.mkdir()
     (package / "cli.py").write_text("# matching source\n")
-    spec = ModuleSpec("forge_ci", loader=None, is_package=True)
-    spec.submodule_search_locations = [str(package)]
-    monkeypatch.setattr(environment_health.util, "find_spec", lambda name: spec)
+    (package / "__init__.py").write_text('"""Package documentation."""\n')
+    parent = ModuleSpec("forge_ci", loader=None, is_package=True)
+    parent.submodule_search_locations = [str(tmp_path / "site-packages" / "forge_ci")]
+    child = ModuleSpec("forge_ci.cli", loader=None, origin=str(package / "cli.py"))
+    specs = {"forge_ci": parent, "forge_ci.cli": child}
+    monkeypatch.setattr(environment_health.util, "find_spec", specs.get)
     assert environment_health.checkout_source_drift(tmp_path) == []
+    (package / "__init__.py").write_text("VALUE = 1\n")
+    assert environment_health.checkout_source_drift(tmp_path) == ["forge_ci/__init__.py"]
