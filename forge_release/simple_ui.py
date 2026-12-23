@@ -62,19 +62,21 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         content.append("Branch: ", style=theme.SECONDARY)
         content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
         content.append("Published: ", style=theme.SECONDARY)
-        content.append(published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING)
+        content.append(
+            published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING
+        )
         content.append("    Next release: ", style=theme.SECONDARY)
         content.append(str(version) + "\n\n", style=theme.PRIMARY)
         for number, label in enumerate(
             (f"Release {version}", "Monitor existing release", "Release history", "Exit"), 1
         ):
-            content.append(f"  {number}  ", style="bold cyan")
+            content.append(f"  {number}  ", style=theme.MENU_NUMBER)
             content.append(label + "\n", style=theme.PRIMARY if number == 1 else theme.BODY)
         console.clear()
         console.print(
             Panel(
                 content,
-                title=Text("Forge Release", style="bold cyan"),
+                title=Text("Forge Release", style=theme.TITLE),
                 border_style=theme.BORDER,
                 padding=(1, 2),
             )

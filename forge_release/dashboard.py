@@ -194,7 +194,9 @@ class ReleaseView(LiveReport):
             f"Profile: {self.args.profile or os.getenv('FORGE_PROFILE', 'standalone')}\n"
         )
         for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
-            content.append(label + " ", style=theme.SELECTED if index == nav.index else theme.SECONDARY)
+            content.append(
+                label + " ", style=theme.SELECTED if index == nav.index else theme.SECONDARY
+            )
         content.append("\n\n")
         run_view = VIEWS[nav.index] in {"status", "jobs", "logs"}
         count = max(1, height - (13 if run_view else 12))
