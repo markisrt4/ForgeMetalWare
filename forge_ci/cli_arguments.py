@@ -20,7 +20,11 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--force", action="store_true")
-    parser.add_argument("--cache", choices=["inspect", "clear", "preview"])
+    parser.add_argument(
+        "--cache",
+        choices=["inspect", "clear", "preview"],
+        help="Inspect or clear local stage evidence with validate, or preview selection with test.",
+    )
     workers = parser.add_mutually_exclusive_group()
     workers.add_argument("--workers")
     workers.add_argument("--serial", dest="workers", action="store_const", const="1")
@@ -136,7 +140,7 @@ def validation_profile(
         args.static_only or forwarded or (args.action == "fix" and "quality" not in arguments)
     ):
         parser.error("Complete profiles require comprehensive validation")
-    if args.skip_tests or args.profile == "quick":
+    if args.skip_tests:
         if args.action not in {"validate", "fix"} or hosted or args.push or complete or publishing:
             parser.error("Skipping tests requires local development validation")
         args.skip_tests = True

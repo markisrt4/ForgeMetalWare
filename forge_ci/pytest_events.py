@@ -32,6 +32,15 @@ def pytest_runtest_logreport(report: "TestReport") -> None:
     """Record failures from setup, test execution, and teardown."""
     if report.failed:
         _record("fail", f"{report.nodeid} ({report.when})")
+    elif report.skipped:
+        _record("skip", report.nodeid)
+    elif report.when == "call":
+        _record("pass", report.nodeid)
+
+
+def pytest_sessionfinish(exitstatus: int) -> None:
+    """A process exit alone does not prove pytest finished its session."""
+    _record("complete", str(exitstatus))
 
 
 def pytest_collectreport(report: "CollectReport") -> None:

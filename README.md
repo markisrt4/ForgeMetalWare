@@ -10,6 +10,8 @@ for standalone setup, channel selection, migration and the release dashboard.
 
 See [Consumer drift and migration](docs/releases/0.12.3.md) for the shared and locked contracts.
 
+See [incremental Python testing](docs/incremental-python-testing.md) for Quick and Smart validation.
+
 M.R. TechForge is one optional ecosystem profile.
 See [Operate a centralized Forge CI repository](docs/centralized-ci.md) for local and hosted onboarding and optional VPS deployment.
 

@@ -8,7 +8,9 @@ import subprocess
 import sysconfig
 import tempfile
 from datetime import UTC, datetime
+from importlib import metadata
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from forge_ci_engine.environment import fingerprint
 from forge_ci_engine.inputs import snapshot
@@ -46,6 +48,25 @@ def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def editable_inputs(root: Path) -> dict[str, str]:
+    """Installed version metadata alone cannot identify an editable checkout."""
+    revisions = {}
+    for package in metadata.distributions():
+        origin = json.loads(package.read_text("direct_url.json") or "{}")
+        if not origin.get("dir_info", {}).get("editable"):
+            continue
+        url = urlparse(origin["url"])
+        if url.scheme != "file" or url.netloc:
+            raise ValueError("Unknown editable source")
+        path = Path(unquote(url.path)).resolve()
+        if path != root:
+            head = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=path, stderr=subprocess.DEVNULL
+            )
+            revisions[str(path)] = head.decode().strip() + snapshot(path, {})
+    return revisions
+
+
 class StageCache:
     def __init__(self, root: Path, environment: dict[str, str]) -> None:
         self.root = root.resolve()
@@ -56,11 +77,13 @@ class StageCache:
         self.parts: dict[str, str] = {}
         self.current_key: str | None = None
 
-    def key(self, command: list[str], deadline: int) -> str | None:
+    def key(
+        self, command: list[str], deadline: int, *, entries: dict[str, str] | None = None
+    ) -> str | None:
         self.parts = {}
         self.current_key = None
         try:
-            revision = snapshot(self.root)
+            revision = snapshot(self.root) if entries is None else snapshot(self.root, entries)
             engine = hashlib.sha256()
             for package in (
                 "forge_core",
@@ -89,6 +112,8 @@ class StageCache:
                 ),
                 "command/timeout": digest([command, deadline]),
             }
+            if entries is not None:
+                self.parts["editable"] = digest(editable_inputs(self.root))
             self.current_key = digest(self.parts)
             return self.current_key
         except (OSError, ValueError, subprocess.CalledProcessError):
