@@ -212,7 +212,11 @@ def quality_report(
                 line
                 for i, line in enumerate(lines)
                 if i >= boundary
-                or not re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
+                or not (
+                    re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
+                    or re.match(r"^\[gw\d+\]\s+\[\s*\d+%\]\s+(?:PASSED|SKIPPED|XFAIL)\b", line)
+                    or re.match(r"^\S+\.py::", line)
+                )
             ]
         sections.append(("\n".join(lines) + "\n").encode())
     return sanitize_report(header + b"\n".join(sections))

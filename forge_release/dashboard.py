@@ -23,9 +23,8 @@ from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
-from forge_release.evidence import latest, require_local
-from forge_release.operations import ApprovalRequired, gate
-from forge_release.provider import GitHub
+from forge_release.operations import ApprovalRequired
+from forge_release.overview import release_overview
 from forge_release.selection import dispatch_menu, select_target
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
@@ -158,102 +157,6 @@ def git_context(args: argparse.Namespace) -> None:
         return
 
 
-def release_overview(args: argparse.Namespace) -> Record:
-    """Display exact evidence, never infer publication readiness."""
-    result: Record = {
-        "revision": args.revision or "Unknown",
-        "local validation": "UNKNOWN",
-        "next action": "Inspect checkout and run local release validation",
-        "hosted qualification": "UNKNOWN",
-        "main integration": "UNKNOWN",
-        "official packaging": "NOT VERIFIED",
-        "publication": "NOT VERIFIED",
-        "consumer certification": "NOT VERIFIED",
-    }
-    candidate = argparse.Namespace(**vars(args))
-    candidate.action = "candidate"
-    try:
-        local = execute(candidate)
-        result["version"] = local.get("version", "Unknown")
-        if local.get("revision") == args.revision:
-            require_local(args.repository, args.revision)
-            result["local validation"] = "VERIFIED"
-            result["next action"] = "Inspect required hosted qualification"
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        pass
-    if not args.repository or not args.revision or not args.branch:
-        return result
-    policy = profile(args.profile)
-    rules = policy.get("policy", {})
-    workflows = rules.get("qualification", [])
-    if args.repository.casefold() != str(policy.get("distribution", "")).casefold():
-        result["hosted qualification"] = "Repository differs from profile distribution"
-        result["next action"] = "Verify repository identity and profile configuration"
-        return result
-    provider = GitHub(args.repository)
-    states: Record = {}
-    for workflow in workflows:
-        states[workflow] = "UNKNOWN"
-        try:
-            rows = provider.runs(args.branch, args.revision, workflow)
-            if rows:
-                row = rows[0]
-                if row.get("status") != "completed":
-                    states[workflow] = str(row.get("status", "unknown")).upper()
-                elif row.get("conclusion") != "success":
-                    states[workflow] = str(row.get("conclusion", "unknown")).upper()
-                else:
-                    gate(provider, row["id"], args.repository, args.revision, args.branch, workflow)
-                    states[workflow] = "VERIFIED"
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            pass
-    result["hosted qualification"] = states or "NO POLICY"
-    target = rules.get("branch")
-    if target:
-        try:
-            result["main integration"] = (
-                "VERIFIED" if provider.revision(target) == args.revision else "NOT INTEGRATED"
-            )
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            pass
-    publication = latest("publication", args.repository)
-    if publication.get("revision") == args.revision and publication.get("run_id"):
-        try:
-            number = int(publication["run_id"])
-            run = provider.run(number)
-            if (
-                run.get("head_sha") != args.revision
-                or run.get("repository", {}).get("full_name") != args.repository
-                or run.get("path") != ".github/workflows/package-release.yml"
-            ):
-                raise ValueError("Publication run identity mismatch")
-            result["release run"] = number
-            result["release status"] = run.get("conclusion") or run.get("status")
-            for job in provider.jobs(number):
-                name = job["name"]
-                state = job.get("conclusion") or job.get("status") or "unknown"
-                if name.startswith("package"):
-                    result["official packaging"] = state
-                elif name == "publish":
-                    result["publication"] = state
-                elif name == "certify":
-                    result["consumer certification"] = state
-                if job.get("status") == "in_progress":
-                    result["active job"] = name
-                    for step in job.get("steps", []):
-                        if step.get("status") == "in_progress":
-                            result["active step"] = step["name"]
-            result["next action"] = (
-                "Release complete"
-                if result["consumer certification"] == "success"
-                else "Inspect release run" if run.get("status") == "completed"
-                else "Waiting for GitHub"
-            )
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            result["release observation error"] = sanitize(str(exc))
-    return result
-
-
 def read_view(args: argparse.Namespace, name: str) -> Record:
     """Fetch only the selected read-only view."""
     if name == "overview":
@@ -286,7 +189,9 @@ class ReleaseView(LiveReport):
         content = Text(no_wrap=True, overflow="ellipsis")
         content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
         content.append(f"{self.args.branch or 'All branches'}\n", style="dim")
-        content.append(f"Profile: {self.args.profile or os.getenv('FORGE_PROFILE', 'standalone')}\n")
+        content.append(
+            f"Profile: {self.args.profile or os.getenv('FORGE_PROFILE', 'standalone')}\n"
+        )
         for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
             content.append(label + " ", style="reverse cyan" if index == nav.index else "dim")
         content.append("\n\n")
@@ -467,8 +372,14 @@ def dashboard(args: argparse.Namespace) -> int:
                         print("\n".join(report_lines(execute(request))))
                 except (EOFError, KeyboardInterrupt):
                     pass
-                except (OSError, ValueError, KeyError, TypeError, sqlite3.Error,
-                        subprocess.SubprocessError) as exc:
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    sqlite3.Error,
+                    subprocess.SubprocessError,
+                ) as exc:
                     print(sanitize(str(exc)))
                 input("Enter to return ")
                 view = ReleaseView(args)

@@ -25,6 +25,7 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
+from forge_ci.command_dispatch import dispatch
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import session, submit
 from forge_ci.environment import (
@@ -35,7 +36,6 @@ from forge_ci.environment import (
     ruff_executable,
     selected_python,
 )
-from forge_ci.github_tools import main as github_main
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
 from forge_ci.policy import (
@@ -108,40 +108,9 @@ def _main(
                 )
         finally:
             sys.argv = original_args
-    action_index = 2 if arguments[:1] == ["--repo"] else 0
-    if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
-        from forge_ci import consumer
-
-        root = Path(arguments[1]).absolute() if action_index else Path.cwd()
-        if arguments[action_index] == "consumer-setup":
-            return consumer.setup(root)
-        return consumer.main(root, arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] == ["metrics"]:
-        from forge_ci.metrics import main as metrics_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return metrics_main(root, arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] in (["repositories"], ["onboard"]):
-        from forge_ci.onboarding import main as onboarding_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return onboarding_main(arguments[action_index:], root=root)
-    if arguments[action_index : action_index + 1] == ["dependencies"]:
-        from forge_ci.revisions import main as revisions_main
-
-        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
-        return revisions_main(arguments[action_index + 1 :], root=root)
-    if arguments[action_index : action_index + 1] == ["report"]:
-        from forge_ci.run_report import main as report_main
-
-        return report_main(arguments[action_index + 1 :])
-    if arguments[action_index : action_index + 1] in (
-        ["open-pr"],
-        ["pr"],
-        ["watch-ci"],
-        ["ci-logs"],
-    ):
-        return github_main(arguments)
+    dispatched = dispatch(arguments)
+    if dispatched is not None:
+        return dispatched
     parser = quality_parser()
     arguments = sys.argv[1:]
     separator = arguments.index("--") if "--" in arguments else len(arguments)
