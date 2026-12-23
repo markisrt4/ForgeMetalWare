@@ -24,7 +24,7 @@ from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
 from forge_release.evidence import require_local
-from forge_release.operations import gate
+from forge_release.operations import ApprovalRequired, gate
 from forge_release.provider import GitHub
 from forge_release.selection import dispatch_menu, select_target
 
@@ -249,6 +249,7 @@ class ReleaseView(LiveReport):
         content = Text(no_wrap=True, overflow="ellipsis")
         content.append(f"{self.args.repository or 'Local repository'}\n", style="bold cyan")
         content.append(f"{self.args.branch or 'All branches'}\n", style="dim")
+        content.append(f"Profile: {self.args.profile or os.getenv('FORGE_PROFILE', 'standalone')}\n")
         for index, label in enumerate(COMPACT_LABELS if width < 75 else LABELS):
             content.append(label + " ", style="reverse cyan" if index == nav.index else "dim")
         content.append("\n\n")
@@ -286,8 +287,8 @@ class ReleaseView(LiveReport):
         if run_view:
             actions = "  a Actions" if VIEWS[nav.index] == "status" else ""
             content.append(f"Enter Jobs  L Logs{actions}\n", style="cyan")
-        content.append("p Repo  b Branch  d Dispatch\n", style="cyan")
-        content.append("r Refresh  c Copy  q Quit  : Cmd", style="cyan")
+        content.append("R Release  w Resume monitoring\n", style="bold cyan")
+        content.append("r Refresh  c Copy  q Quit", style="cyan")
         return Panel(
             content,
             title="Forge Release",
@@ -356,6 +357,21 @@ class ReleaseView(LiveReport):
             self.load()
 
 
+def release_menu(args: argparse.Namespace) -> None:
+    """Confirm the exact release once, then execute the guarded lifecycle."""
+    request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
+    try:
+        execute(request)
+    except ApprovalRequired as exc:
+        if not exc.token:
+            raise
+        print(sanitize(str(exc).split(" and supply --approve ", 1)[0]))
+        if input("Release this revision? [y/N] ").strip().lower() != "y":
+            return
+        request.approve = exc.token
+        print("\n".join(report_lines(execute(request))))
+
+
 def dashboard(args: argparse.Namespace) -> int:
     """Monitor read-only views; delegate explicit commands to existing guards."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -397,6 +413,22 @@ def dashboard(args: argparse.Namespace) -> int:
                     view = ReleaseView(args)
                     view.navigation.index = VIEWS.index("status")
                     view.load()
+            elif key in {"R", "w"}:
+                view.close()
+                try:
+                    if key == "R":
+                        release_menu(args)
+                    else:
+                        request = argparse.Namespace(**dict(vars(args), action="resume"))
+                        print("\n".join(report_lines(execute(request))))
+                except (EOFError, KeyboardInterrupt):
+                    pass
+                except (OSError, ValueError, KeyError, TypeError, sqlite3.Error,
+                        subprocess.SubprocessError) as exc:
+                    print(sanitize(str(exc)))
+                input("Enter to return ")
+                view = ReleaseView(args)
+                view.load()
             elif key in {"p", "b", "d"}:
                 view.close()
                 try:
