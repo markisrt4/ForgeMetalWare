@@ -85,3 +85,119 @@ def test_custom_setup_selects_extras_after_installation():
     assert action.index('bash "$setup"') < action.index("\n          extras=$(python -I")
     assert "if: inputs.install-project == 'true'" in action
     assert "Verify dependency revisions" in action
+
+
+def test_redirected_provision_preserves_commands(monkeypatch):
+    """Leave pip arguments and the inherited output streams unchanged outside a TTY."""
+    import sys
+    from io import StringIO
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+
+    runner = Mock()
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "stdout", StringIO())
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "-e", ".[test]"])
+    monkeypatch.setattr(provision.subprocess, "run", runner)
+    assert provision.main() == 0
+    assert [call.args[0] for call in runner.call_args_list] == [
+        [sys.executable, "-m", "pip", "--isolated", "install", "-e", ".[test]"],
+        [sys.executable, "-I", "-m", "forge_ci.dependencies"],
+        [sys.executable, "-I", "-m", "forge_ci.verify_tools"],
+    ]
+    assert all(set(call.kwargs) == {"env", "check"} for call in runner.call_args_list)
+
+
+def test_interactive_provision_failure_retains_log(monkeypatch, tmp_path, capsys):
+    """Surface the compiler error even after it scrolls out of the recent output."""
+    import subprocess
+    import sys
+    import tempfile
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+    from forge_core import live_report, process_control
+
+    renderer = live_report.LiveReport(plain=True, provisioning=True)
+    renderer.live = Mock()
+    monkeypatch.setattr(live_report, "LiveReport", lambda **kwargs: renderer)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "native"])
+    payload = b"Building wheel for native\nmain.c: fatal error: sdk.h\n" + b"x\n" * 1000
+
+    def fail(command, *, stdout, **kwargs):
+        stdout.write(payload)
+        stdout.flush()
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(process_control, "run_owned", fail)
+    assert provision.main() == 1
+    error = capsys.readouterr().err
+    assert "fatal error: sdk.h" in error
+    assert "Stage: pip" in error and "exit code 1" in error
+    assert "x\nx" in error
+    (log,) = tmp_path.glob("forge-provision-*.log")
+    assert str(log) in error
+    assert log.read_bytes().endswith(payload)
+    assert renderer.live is None
+
+
+def test_cancel_provision_reaps_child_and_keeps_shutdown_output(monkeypatch, tmp_path, capsys):
+    """Drain the log follower and close the dashboard before reporting interruption."""
+    import subprocess
+    import sys
+    import tempfile
+    from unittest.mock import MagicMock
+
+    from forge_ci import provision
+    from forge_core import live_report, process_control
+
+    renderer = live_report.LiveReport(plain=True, provisioning=True)
+    live = renderer.live = MagicMock()
+    monkeypatch.setattr(live_report, "LiveReport", lambda **kwargs: renderer)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "native"])
+    child = MagicMock()
+    child.__enter__.return_value = child
+    child.communicate.side_effect = KeyboardInterrupt
+    spawn = MagicMock(return_value=child)
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+
+    def cancel(process):
+        assert process is child and renderer.cancelling
+        spawn.call_args.kwargs["stdout"].write(b"final compiler output\xff\n")
+        process.wait()
+
+    monkeypatch.setattr(process_control, "cancel_process", cancel)
+    assert provision.main() == 130
+    child.wait.assert_called_once_with()
+    spawn.assert_called_once()
+    live.stop.assert_called_once_with()
+    assert renderer.events[-1].outcome == "CANCELLED"
+    (log,) = tmp_path.glob("forge-provision-*.log")
+    assert b"final compiler output\xff\n" in log.read_bytes()
+    error = capsys.readouterr().err
+    assert "cancelled" in error and str(log) in error
+    assert "Traceback" not in error
+
+
+def test_provision_ci_preserves_inherited_streams(monkeypatch, capsys):
+    """CI with a pseudo-terminal must not open a dashboard or capture subprocess streams."""
+    import sys
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "native"])
+    runner = Mock(side_effect=KeyboardInterrupt)
+    monkeypatch.setattr(provision.subprocess, "run", runner)
+    assert provision.main() == 130
+    assert set(runner.call_args.kwargs) == {"env", "check"}
+    assert capsys.readouterr().err == "Provisioning cancelled by user.\n"
