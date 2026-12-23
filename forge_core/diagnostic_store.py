@@ -13,6 +13,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from forge_core.diagnostics import fit_report
+
 
 def scope(root: Path) -> tuple[Path, str]:
     """Locate private per-worktree storage and identify the current branch."""
@@ -81,13 +83,12 @@ class DiagnosticStore:
         if not payload:
             return
         now = time.time()
-        if len(payload) > 262144:
-            payload = payload[:262144] + b"\n[Report truncated; consult full execution log.]\n"
         # Execution metadata changes on every run; deduplicate the diagnostic
         # body without treating different commits as equivalent.
         identity = re.sub(rb"(?m)^Diagnostic log: .*\n", b"", payload)
         identity = re.sub(rb"(?m)(?<=\s)\d+\.\d+s(?=\s|$)", b"<duration>", identity)
         digest = hashlib.sha256(identity).hexdigest()
+        payload = fit_report(payload, 262144)
         with self.connect() as connection:
             connection.execute("DELETE FROM reports WHERE created < ?", (now - 30 * 86400,))
             connection.execute(
@@ -141,7 +142,7 @@ class DiagnosticStore:
             connection.execute("DELETE FROM issues WHERE branch=?", (self.branch,))
             connection.execute("DELETE FROM reports WHERE branch = ?", (self.branch,))
 
-    def history(self) -> dict[str, object]:
+    def history(self) -> dict[str, list[dict[str, object]]]:
         """Return execution and issue timelines for this branch."""
         with self.connect() as db:
             db.row_factory = sqlite3.Row

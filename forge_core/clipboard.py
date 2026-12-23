@@ -14,11 +14,13 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
 from typing import IO
 
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.diagnostics import fit_report
 
 
 def clipboard_command() -> list[str] | None:
@@ -251,12 +253,15 @@ def sanitize_report(data: bytes) -> bytes:
     return text.encode()
 
 
-def bounded_report(data: bytes) -> bytes:
-    """Fit automatic reports within configured and transport byte limits."""
-    try:
-        limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
-    except ValueError:
-        limit = 131072
+def _output_limit(max_bytes: int | None, *, transport: bool = True) -> int:
+    limit = max_bytes
+    if limit is None:
+        try:
+            limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
+        except ValueError:
+            limit = 131072
+    if not transport:
+        return limit
     limit = min(limit, MAX_RELAY_BYTES)
     command = clipboard_command()
     if command and Path(command[0]).name == "termux-clipboard-set":
@@ -267,16 +272,63 @@ def bounded_report(data: bytes) -> bytes:
         and os.environ.get("SSH_CONNECTION")
     ):
         limit = min(limit, 75000)
-    if len(data) <= limit:
-        return data
-    marker = b"\n[Report truncated; consult the full diagnostic log listed above.]\n"
-    available = limit - len(marker)
-    head = available // 2
-    return (
-        data[:head].decode("utf-8", errors="ignore").encode()
-        + marker
-        + data[-(available - head) :].decode("utf-8", errors="ignore").encode()
-    )
+    return limit
+
+
+def bounded_report(data: bytes, max_bytes: int | None = None) -> bytes:
+    """Fit automatic and interactive reports within transport limits."""
+    return fit_report(data, _output_limit(max_bytes))
+
+
+def _history_json(store: DiagnosticStore, reports: list[bytes], limit: int) -> bytes:
+    """Budget serialized records, including escaping, separators and final newline."""
+
+    def encode(value: object) -> bytes:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+
+    history = store.history()
+    records: dict[str, Sequence[object]] = {
+        "reports": [report.decode(errors="replace") for report in reports],
+        "issues": history["issues"],
+        "executions": history["executions"],
+    }
+    result = {"branch": store.branch, **records}
+    complete = encode(result) + b"\n"
+    if len(complete) <= limit:
+        return complete
+
+    kept: dict[str, list[object]] = {name: [] for name in records}
+    omitted = {name: len(items) for name, items in records.items()}
+    output = {"branch": store.branch, **kept, "truncated": True, "omitted": omitted}
+    remaining = limit - len(encode(output)) - 1
+    if remaining < 0:
+        del output["branch"]
+        omitted["branch"] = 1
+        remaining = limit - len(encode(output)) - 1
+
+    for name, items in records.items():
+        order = list(reversed(range(len(items))))
+        if name == "reports":
+            order.sort(key=lambda i: b"Overall result: PASSED\n" in reports[i])
+        chosen: list[tuple[int, object]] = []
+        for index in order:
+            item = items[index]
+            cost = len(encode(item)) + bool(chosen)
+            if cost > remaining and isinstance(item, str) and not chosen:
+                raw = item.encode()
+                budget = remaining - 2
+                while budget >= 128:
+                    item = fit_report(raw, budget).decode()
+                    cost = len(encode(item))
+                    if cost <= remaining:
+                        break
+                    budget = min(budget - 32, budget * remaining // cost)
+            if cost <= remaining:
+                chosen.append((index, item))
+                remaining -= cost
+                omitted[name] -= 1
+        kept[name] = [item for _, item in sorted(chosen, key=lambda pair: pair[0])]
+    return encode(output) + b"\n"
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
@@ -476,7 +528,13 @@ def main() -> int:
         action="store_true",
         help="Select open diagnostics even when stdin is redirected",
     )
+    parser.add_argument(
+        "--max-bytes", type=int, help="Report byte limit (minimum 1024, default 131072)"
+    )
     args = parser.parse_args()
+    if args.max_bytes is not None and args.max_bytes < 1024:
+        parser.error("--max-bytes must be at least 1024")
+    limit = _output_limit(args.max_bytes, transport=False)
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
         if path and probe_relay(path):
@@ -547,21 +605,13 @@ def main() -> int:
             if args.history or args.json:
                 reports = store.reports()
                 if args.json:
-                    print(
-                        json.dumps(
-                            {
-                                "branch": store.branch,
-                                **store.history(),
-                                "reports": [
-                                    report.decode("utf-8", errors="replace") for report in reports
-                                ],
-                            }
-                        )
-                    )
+                    sys.stdout.buffer.write(_history_json(store, reports, limit))
                 else:
+                    entries = []
                     for index, report in enumerate(reports, 1):
                         header = report.decode("utf-8", errors="replace").splitlines()[:4]
-                        print(f"Report {index}: " + " | ".join(header))
+                        entries.append(f"Report {index}: " + " | ".join(header) + "\n")
+                    sys.stdout.buffer.write(fit_report("".join(entries).encode(), limit))
                 return 0
             data = store.render(last=True) if args.last else store.active()
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
@@ -571,9 +621,9 @@ def main() -> int:
             print("No retained diagnostics." if args.last else "No active diagnostics.")
             return 0
         if args.summary:
-            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.write(fit_report(data, limit))
             return 0
-        return 0 if copy(data, verify=args.verify) else 1
+        return 0 if copy(bounded_report(data, limit), verify=args.verify) else 1
     source = str(args.filename) if args.filename is not None else redirected_file()
     try:
         data = args.filename.read_bytes() if args.filename is not None else sys.stdin.buffer.read()
@@ -582,6 +632,7 @@ def main() -> int:
         return 1
     if not args.full:
         data = summarize(data)
+        data = fit_report(data, limit) if args.summary else bounded_report(data, limit)
     if args.summary:
         sys.stdout.buffer.write(data)
         return 0
