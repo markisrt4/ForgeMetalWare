@@ -1,6 +1,7 @@
 """Execute missing release qualification and integrate the exact approved source."""
 
 import argparse
+import tomllib
 from pathlib import Path
 
 from forge_core.ecosystem import Record
@@ -21,7 +22,16 @@ def qualify_and_integrate(
     plan = preflight(provider, policy, branch, sha)
     target, previous = plan["target"], plan["target_revision"]
     required = policy.get("policy", {}).get("qualification", [])
-    approval(args, dict(plan, qualification=required))
+    version = tomllib.loads((Path.cwd() / "pyproject.toml").read_text())["project"]["version"]
+    publishing = args.action == "release"
+    if publishing:
+        from forge_release.provider import request as github_request
+
+        if target != "main":
+            raise ValueError("Hosted publication requires main")
+        if github_request(f"{provider.base}/git/matching-refs/tags/v{version}"):
+            raise ValueError("Existing or overlapping release tag; inspect publication recovery")
+    approval(args, dict(plan, qualification=required, version=version, publish=publishing))
     evidence = qualification_plan(provider, policy, repo, branch, sha)
     if evidence["local"] != "verified" and validate(Path.cwd(), repo):
         return {"state": "failed", "stage": "local qualification"}
@@ -60,4 +70,8 @@ def qualify_and_integrate(
         provider.integrate(target, sha)
     if provider.revision(target) != sha:
         raise ValueError("Integration not confirmed")
+    if publishing:
+        from forge_release.publication import publish_hosted
+
+        return publish_hosted(provider, sha, version, args.timeout, args.json)
     return {"state": "verified", "integrated": target, "revision": sha, "runs": numbers}
