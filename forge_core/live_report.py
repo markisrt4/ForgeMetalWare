@@ -13,6 +13,7 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Any
 
+from forge_core import theme
 from forge_core.provision_activity import ProvisionActivity
 
 
@@ -174,13 +175,13 @@ class LiveReport:
         total = len(events)
         percent = int(100 * completed / total) if total else 0
         progress_style = (
-            "yellow"
+            theme.WARNING
             if self.cancelling or counts["CANCELLED"]
-            else "red"
+            else theme.ERROR
             if counts["FAIL"]
-            else "green"
+            else theme.SUCCESS
             if total and completed == total
-            else "cyan"
+            else theme.NAVIGATION
         )
         width, height = self.live.console.size if self.live is not None else (100, 40)
         narrow = width < 64 or height < 15
@@ -201,11 +202,11 @@ class LiveReport:
             if task.hits or task.misses:
                 rows.append(rich_text(f"Cache hits {task.hits} | misses {task.misses}"))
             if task.failure:
-                rows.append(rich_text(task.failure, style="bold red"))
+                rows.append(rich_text(task.failure, style=f"bold {theme.ERROR}"))
             available = min(6, height - len(rows) - 4)
             if available > 0:
                 recent = self.recent_lines()[-available:]
-                rows.extend(rich_text(line, style="dim") for line in recent)
+                rows.extend(rich_text(line, style=theme.SECONDARY) for line in recent)
             for row in rows:
                 row.no_wrap = True
                 row.overflow = "ellipsis"
@@ -216,7 +217,7 @@ class LiveReport:
             f"{completed}/{total}  {percent}%  {duration:.1f}s"
             if narrow
             else f"{self.title} | {duration:.1f}s | {completed}/{total} stages ({percent}%)",
-            style="bold cyan",
+            style=theme.PRIMARY,
             no_wrap=True,
             overflow="ellipsis",
         )
@@ -225,15 +226,15 @@ class LiveReport:
         grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
         grid.add_column("Time", justify="right", no_wrap=True)
         styles = {
-            "PASS": "green",
-            "CACHED PASS": "green",
-            "FAIL": "bold red",
-            "CANCELLED": "bold yellow",
-            "WARN": "yellow",
-            "RUN": "bold cyan",
-            "WAIT": "dim",
-            "SKIP": "dim",
-            "NOT EVALUATED": "dim",
+            "PASS": theme.SUCCESS,
+            "CACHED PASS": theme.SUCCESS,
+            "FAIL": f"bold {theme.ERROR}",
+            "CANCELLED": f"bold {theme.WARNING}",
+            "WARN": theme.WARNING,
+            "RUN": theme.PRIMARY,
+            "WAIT": theme.SECONDARY,
+            "SKIP": theme.SECONDARY,
+            "NOT EVALUATED": theme.SECONDARY,
         }
         activity_height = min(8, max(3, height - len(events) - 10))
         visible_count = max(1, height - activity_height - 10)
@@ -281,7 +282,7 @@ class LiveReport:
                 status = "Cancelling..."
             current = rich_text(
                 status,
-                style="bold yellow" if self.cancelling else progress_style,
+                style=f"bold {theme.WARNING}" if self.cancelling else progress_style,
                 no_wrap=True,
                 overflow="ellipsis",
             )
@@ -300,8 +301,8 @@ class LiveReport:
                 )
             return panel(
                 group(*rows),
-                title="ForgeMetalWare",
-                border_style="cyan",
+                title=rich_text("ForgeMetalWare", style=theme.TITLE),
+                border_style=theme.BORDER,
                 height=len(rows) + 2,
             )
         activity = rich_text(
@@ -311,7 +312,7 @@ class LiveReport:
             style=self.activity_style(),
         )
         pytest_progress = [
-            rich_text("Waiting for test progress", style="dim"),
+            rich_text("Waiting for test progress", style=theme.SECONDARY),
             bar(total=100, completed=0, complete_style=progress_style),
         ]
         if self.pytest_active and self.pytest_percent is not None:
@@ -320,7 +321,7 @@ class LiveReport:
                     f"pytest {self.pytest_percent}%"
                     if narrow
                     else f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
-                    style="bold cyan",
+                    style=theme.PRIMARY,
                 ),
                 bar(
                     total=100,
@@ -352,11 +353,11 @@ class LiveReport:
                     ),
                     no_wrap=True,
                     overflow="ellipsis",
-                    style="bold yellow" if self.cancelling else "dim",
+                    style=f"bold {theme.WARNING}" if self.cancelling else theme.SECONDARY,
                 ),
             ),
-            title="ForgeMetalWare",
-            border_style="cyan",
+            title=rich_text("ForgeMetalWare", style=theme.TITLE),
+            border_style=theme.BORDER,
             height=activity_height
             + len(events[start : start + visible_count])
             + (9 if self.show_pytest else 7),
@@ -477,8 +478,8 @@ class LiveReport:
     def activity_style(self) -> str:
         """Keep pytest activity green until a failure marker is observed."""
         if not self.pytest_active:
-            return "dim"
-        return "red" if self.pytest_failed else "green"
+            return theme.SECONDARY
+        return theme.ERROR if self.pytest_failed else theme.SUCCESS
 
     def recent_lines(self) -> list[str]:
         """Include the unfinished line without treating chunks as new lines."""

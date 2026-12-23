@@ -9,10 +9,17 @@ from forge_core.submission import SubmissionState, submit
 from forge_release.evidence import database, record, require_local
 from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub
+from forge_release.release_status import ReleaseStatus
 
 
 def publish_hosted(
-    provider: GitHub, revision: str, version: str, timeout: int, plain: bool
+    provider: GitHub,
+    revision: str,
+    version: str,
+    timeout: int,
+    plain: bool,
+    *,
+    display: ReleaseStatus | None = None,
 ) -> Record:
     """Reserve one publication per version and reconcile uncertain dispatches."""
     repo = provider.repository
@@ -60,7 +67,7 @@ def publish_hosted(
     record("publication", repo, report)
     if result.state is not SubmissionState.CONFIRMED or result.run_id is None:
         return report
-    observed = monitor(provider, repo, [result.run_id], revision, timeout, plain)
+    observed = monitor(provider, repo, [result.run_id], revision, timeout, plain, display=display)
     if observed["state"] == "verified":
         jobs = provider.jobs(result.run_id)
         for name in ("publish", "certify"):

@@ -16,6 +16,7 @@ from forge_release.dashboard import git_context
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
+from forge_release.release_status import label
 
 
 def start_release(args: argparse.Namespace, console: Console) -> None:
@@ -32,9 +33,22 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
             return
         request.approve = exc.token
         result = execute(request)
-        console.print(Text(f"Release status: {result.get('state', 'unknown')}"))
-        if result.get("stage"):
-            console.print(Text(f"Stage: {result['stage']}"))
+        show_result(console, result)
+
+
+def show_result(console: Console, result: dict[str, object]) -> None:
+    """Leave a readable final status after a live watch closes."""
+    state = str(result.get("state", "unknown"))
+    style = (
+        theme.SUCCESS
+        if state == "verified"
+        else theme.ERROR
+        if state == "failed"
+        else theme.WARNING
+    )
+    console.print(Text(f"Release status: {state}", style=style))
+    if stage := result.get("stage"):
+        console.print(Text(f"Stage: {label(str(stage))}", style=theme.BODY))
 
 
 def simple_dashboard(args: argparse.Namespace) -> int:
@@ -67,11 +81,11 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         )
         content.append("    Next release: ", style=theme.SECONDARY)
         content.append(str(version) + "\n\n", style=theme.PRIMARY)
-        for number, label in enumerate(
+        for number, menu_label in enumerate(
             (f"Release {version}", "Monitor existing release", "Release history", "Exit"), 1
         ):
             content.append(f"  {number}  ", style=theme.MENU_NUMBER)
-            content.append(label + "\n", style=theme.PRIMARY if number == 1 else theme.BODY)
+            content.append(menu_label + "\n", style=theme.PRIMARY if number == 1 else theme.BODY)
         console.clear()
         console.print(
             Panel(
@@ -90,19 +104,19 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                     raise ValueError("Switch to a named source branch before releasing")
                 start_release(args, console)
             elif choice == "2":
-                saved = latest("publication", args.repository)
-                if not saved.get("run_id"):
-                    raise ValueError("No recorded publication run")
+                saved = latest("watch", args.repository)
+                if not saved.get("runs"):
+                    raise ValueError("No recorded release workflow")
                 request = argparse.Namespace(
                     **dict(
                         vars(args),
                         action="watch",
-                        run=[saved["run_id"]],
+                        run=saved["runs"],
                         revision=saved["revision"],
                     )
                 )
                 result = execute(request)
-                console.print(Text(f"Release status: {result.get('state', 'unknown')}"))
+                show_result(console, result)
             elif choice == "3":
                 for release in releases:
                     console.print(

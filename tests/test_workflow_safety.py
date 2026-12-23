@@ -336,3 +336,21 @@ def test_native_image_provides_host_readiness_python():
     text = image.read_text()
     assert "python-is-python3" in text
     assert "RUN python --version" in text
+
+
+def test_native_image_provides_runtime_dependencies():
+    """Mounted Forge source requires all declared runtime packages in the OCI image."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    root = WORKFLOW.parents[2]
+    image = (root / "development/containers/native/Containerfile").read_text()
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    names = {Requirement(dep).name.lower() for dep in project["dependencies"]}
+    for name in names:
+        package = "yaml" if name == "pyyaml" else name
+        assert f"python3-{package}" in image.split()
+    assert 'python -c "import packaging, rich, yaml"' in image
+    certify = (root / "development/containers/native/certify.py").read_text()
+    assert "import forge_ci.cli; import forge_ci.consumer" in certify

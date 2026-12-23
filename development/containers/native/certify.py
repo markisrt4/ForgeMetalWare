@@ -80,12 +80,17 @@ def main() -> None:
     name = "forge-native-certification"
     command = container_command(runtime, image, root, engine, output, target, name)
     try:
+        probe = command[: command.index(image) + 1]
+        subprocess.run(
+            [*probe, "python3", "-P", "-c", "import forge_ci.cli; import forge_ci.consumer"],
+            check=True,
+            timeout=30,
+        )
         if execute_container(command, runtime, name, timeout=1200):
             raise RuntimeError("Native validation failed")
         reports = list(output.rglob("forge-ci-tests.xml"))
         if len(reports) != 6:
             raise RuntimeError(f"Expected six native reports, found {len(reports)}")
-        probe = command[: command.index(image) + 1]
         subprocess.run(
             [
                 *probe,

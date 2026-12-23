@@ -5,15 +5,15 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 from forge_core.ecosystem import Record
-from forge_core.live_report import LiveReport, StageEvent
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
 from forge_release.evidence import database, fingerprint, record, require_local, tooling
 from forge_release.provider import Provider, dispatch_inputs
+from forge_release.release_status import ReleaseStatus
 
 
 class ApprovalRequired(ValueError):
@@ -153,67 +153,68 @@ def submit_workflow(
 
 
 def monitor(
-    provider: Provider, repo: str, runs: list[int], revision: str, timeout: int, plain: bool
+    provider: Provider,
+    repo: str,
+    runs: list[int],
+    revision: str,
+    timeout: int,
+    plain: bool,
+    *,
+    display: ReleaseStatus | None = None,
 ) -> Record:
     """Watch independently running jobs with bounded restartable polling."""
     if not runs or len(runs) > 100 or min(runs) < 1 or not 1 <= timeout <= 86400:
         raise ValueError("Supply 1–100 runs and timeout in 1–86400 seconds")
     record("watch", repo, {"repository": repo, "runs": runs, "revision": revision})
     start = time.monotonic()
-    live = LiveReport(plain=plain, stages=[str(n) for n in runs], title=repo, show_pytest=False)
-    finished: set[int] = set()
-    try:
-        with ThreadPoolExecutor(max_workers=6) as workers:
-            while True:
-                observations = list(workers.map(provider.run, runs))
-                for number, run in zip(runs, observations, strict=True):
-                    if (
-                        run["id"] != number
-                        or run["repository"]["full_name"] != repo
-                        or (revision and run["head_sha"] != revision)
-                    ):
-                        raise ValueError("Run identity mismatch")
-                    done = run["status"] == "completed"
-                    outcome = (
-                        "PASS" if run["conclusion"] == "success" else "FAIL" if done else "RUN"
-                    )
-                    if number not in finished:
-                        live.stage(StageEvent(str(number), outcome, time.monotonic() - start))
-                    if done:
-                        finished.add(number)
-                complete = all(r["status"] == "completed" for r in observations)
-                state = (
-                    (
-                        "verified"
-                        if all(r["conclusion"] == "success" for r in observations)
-                        else "failed"
-                    )
-                    if complete
-                    else "pending"
+    display = display or ReleaseStatus.create(plain, repo, revision)
+    with (
+        display.watching() if display else nullcontext(),
+        ThreadPoolExecutor(max_workers=6) as workers,
+    ):
+        while True:
+            observations = list(workers.map(provider.run, runs))
+            for number, run in zip(runs, observations, strict=True):
+                if (
+                    run["id"] != number
+                    or run["repository"]["full_name"] != repo
+                    or (revision and run["head_sha"] != revision)
+                ):
+                    raise ValueError("Run identity mismatch")
+            complete = all(r["status"] == "completed" for r in observations)
+            state = (
+                (
+                    "verified"
+                    if all(r["conclusion"] == "success" for r in observations)
+                    else "failed"
                 )
-                report = {
-                    "state": state,
-                    "elapsed": int(time.monotonic() - start),
-                    "runs": [
-                        {
-                            k: r.get(k)
-                            for k in (
-                                "id",
-                                "head_sha",
-                                "path",
-                                "status",
-                                "conclusion",
-                                "run_attempt",
-                                "html_url",
-                            )
-                        }
-                        for r in observations
-                    ],
-                }
-                record("monitor", repo, report)
-                if complete or time.monotonic() - start >= timeout:
-                    return report
-                live.poll_keys()
-                time.sleep(min(5, max(0, timeout - (time.monotonic() - start))))
-    finally:
-        live.close()
+                if complete
+                else "pending"
+            )
+            report = {
+                "state": state,
+                "elapsed": int(time.monotonic() - start),
+                "runs": [
+                    {
+                        k: r.get(k)
+                        for k in (
+                            "id",
+                            "head_sha",
+                            "path",
+                            "status",
+                            "conclusion",
+                            "run_attempt",
+                            "html_url",
+                        )
+                    }
+                    for r in observations
+                ],
+            }
+            record("monitor", repo, report)
+            if display:
+                display.observe(provider, observations)
+                if state == "failed" and display.active_phase:
+                    display.mark(display.active_phase, "FAIL")
+            if complete or time.monotonic() - start >= timeout:
+                return report
+            time.sleep(min(5, max(0, timeout - (time.monotonic() - start))))

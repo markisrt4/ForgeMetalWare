@@ -5,6 +5,7 @@ from io import StringIO
 import pytest
 from rich.console import Console
 
+from forge_core import theme
 from forge_core.live_report import LiveReport, StageEvent, display_stage
 
 
@@ -45,11 +46,11 @@ def test_pytest_activity_failure_is_sticky() -> None:
     report = LiveReport(plain=True)
     report.capture_activity(b"+ python -m pytest -q\n")
     report.capture_activity(b"tests/test_example.py ...")
-    assert report.activity_style() == "green"
+    assert report.activity_style() == theme.SUCCESS
     report.capture_activity(b"F")
-    assert report.activity_style() == "red"
+    assert report.activity_style() == theme.ERROR
     report.capture_activity(b"\n.....\n.....\n.....\n.....\n")
-    assert report.activity_style() == "red"
+    assert report.activity_style() == theme.ERROR
 
 
 @pytest.mark.parametrize("width", [48, 100])

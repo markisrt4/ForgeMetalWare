@@ -1,0 +1,184 @@
+"""Exercise hosted progress, failure diagnostics and unchanged read-only JSON behavior."""
+
+from contextlib import nullcontext
+from io import StringIO
+from unittest.mock import Mock
+
+import pytest
+from rich.console import Console
+
+from forge_core.ecosystem import Record
+from forge_release.operations import monitor
+from forge_release.release_status import ReleaseStatus
+
+REPO = "example/platform"
+SHA = "a" * 40
+
+
+def run(status: str = "in_progress", conclusion: str | None = None) -> Record:
+    return {
+        "id": 42,
+        "repository": {"full_name": REPO},
+        "head_sha": SHA,
+        "status": status,
+        "conclusion": conclusion,
+        "path": ".github/workflows/native-certification.yml",
+        "html_url": "https://github.com/example/platform/actions/runs/42",
+        "run_attempt": 1,
+    }
+
+
+def job(runtime: str, status: str, conclusion: str | None) -> Record:
+    return {
+        "name": f"certify ({runtime})",
+        "status": status,
+        "conclusion": conclusion,
+        "steps": [
+            {"name": "Setup", "status": "completed", "conclusion": "success"},
+            {"name": "Build and certify native image", "status": status, "conclusion": conclusion},
+        ],
+    }
+
+
+def rendered(display: ReleaseStatus, stream: StringIO) -> str:
+    stream.seek(0)
+    stream.truncate()
+    display.console.print(display.render())
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize("width", [48, 100])
+def test_progress_and_failure(width: int) -> None:
+    """Display real active/failed steps and distinguish pending release phases."""
+    stream = StringIO()
+    display = ReleaseStatus(
+        Console(file=stream, width=width, color_system=None), REPO, SHA, "0.12.3"
+    )
+    display.mark("Local qualification", "PASS")
+    display.mark("native-certification.yml", "RUN")
+    display.mark("main integration", "WAIT")
+    provider = Mock()
+    provider.jobs.return_value = [
+        job("docker", "in_progress", None),
+        job("podman", "completed", "success"),
+    ]
+    display.observe(provider, [run()])
+    text = rendered(display, stream)
+    assert "1/2 jobs" in text and "1/2 steps" in text
+    assert "certify (docker)" in text and "certify (podman)" in text
+    assert "Build and certify native image" in text
+    assert "Native certification" in text and "main integration" in text
+    assert "Updated" in text
+
+    provider.jobs.return_value = [job("docker", "completed", "failure")]
+    provider.logs.return_value = (
+        "ModuleNotFoundError: No module named 'packaging'\n"
+        "RuntimeError: Native validation failed token=private-token"
+    )
+    display.observe(provider, [run("completed", "failure")])
+    display.mark("native-certification.yml", "FAIL")
+    text = rendered(display, stream)
+    assert "FAIL" in text and "ModuleNotFoundError" in text and "packaging" in text
+    assert "private-token" not in text and "github.com/example" in text
+    display.observe(provider, [run("completed", "failure")])
+    provider.logs.assert_called_once_with(42)
+
+
+def test_job_details_failure_is_not_a_gate_failure() -> None:
+    """A supplemental read error keeps known job details and shows a warning."""
+    stream = StringIO()
+    display = ReleaseStatus(Console(file=stream, width=100), REPO, SHA)
+    provider = Mock()
+    provider.jobs.side_effect = [[job("docker", "in_progress", None)], OSError("unavailable")]
+    display.observe(provider, [run()])
+    display.observe(provider, [run()])
+    text = rendered(display, stream)
+    assert "Job details unavailable" in text and "certify (docker)" in text
+
+
+def test_monitor_plain_keeps_existing_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Headless and JSON consumers do not request extra jobs or logs."""
+    monkeypatch.setattr("forge_release.operations.record", Mock())
+    provider = Mock()
+    provider.run.return_value = run("completed", "failure")
+    report = monitor(provider, REPO, [42], SHA, 1, True)
+    assert set(report) == {"state", "elapsed", "runs"}
+    assert report["state"] == "failed"
+    provider.jobs.assert_not_called()
+    provider.logs.assert_not_called()
+
+
+def test_monitor_checks_identity_before_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never look at supplemental diagnostics for a different revision."""
+    monkeypatch.setattr("forge_release.operations.record", Mock())
+    provider = Mock()
+    provider.run.return_value = dict(run("completed", "success"), head_sha="b" * 40)
+    display = Mock()
+    display.watching.return_value = nullcontext()
+    with pytest.raises(ValueError, match="Run identity mismatch"):
+        monitor(provider, REPO, [42], SHA, 1, False, display=display)
+    display.observe.assert_not_called()
+
+
+def test_interactive_monitor_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render final failed workflow details while preserving the original report."""
+    monkeypatch.setattr("forge_release.operations.record", Mock())
+    stream = StringIO()
+    display = ReleaseStatus(Console(file=stream, width=64, color_system=None), REPO, SHA)
+    display.mark("native-certification.yml", "RUN")
+    provider = Mock()
+    provider.run.return_value = run("completed", "failure")
+    provider.jobs.return_value = [job("podman", "completed", "failure")]
+    provider.logs.return_value = "ModuleNotFoundError: No module named 'packaging'"
+    report = monitor(provider, REPO, [42], SHA, 1, False, display=display)
+    assert report["state"] == "failed"
+    assert display.phases["native-certification.yml"] == "FAIL"
+    assert "packaging" in stream.getvalue()
+    provider.control.assert_not_called()
+    provider.dispatch.assert_not_called()
+
+
+def test_orchestration_does_not_integrate_failed_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A richer display never converts failed certification into a release approval."""
+    from argparse import Namespace
+
+    from forge_release.orchestrate import qualify_and_integrate
+
+    monkeypatch.setattr("forge_release.orchestrate.checkout", Mock(return_value=SHA))
+    monkeypatch.setattr(
+        "forge_release.orchestrate.preflight",
+        Mock(return_value={"target": "main", "target_revision": "b" * 40}),
+    )
+    monkeypatch.setattr("forge_release.orchestrate.approval", Mock())
+    monkeypatch.setattr("forge_release.orchestrate.require_local", Mock())
+    monkeypatch.setattr(
+        "forge_release.orchestrate.qualification_plan",
+        Mock(
+            return_value={
+                "local": "verified",
+                "hosted": [
+                    {"workflow": "self-quality.yml", "state": "verified", "run_id": 41},
+                    {"workflow": "native-certification.yml", "state": "running", "run_id": 42},
+                ],
+            }
+        ),
+    )
+    verify = Mock()
+    monkeypatch.setattr("forge_release.orchestrate.gate", verify)
+    monkeypatch.setattr("forge_release.orchestrate.monitor", Mock(return_value={"state": "failed"}))
+    provider = Mock()
+    args = Namespace(
+        repository=REPO,
+        branch="candidate",
+        revision=SHA,
+        action="prepare-release",
+        json=True,
+        timeout=5,
+    )
+    result = qualify_and_integrate(provider, args, {})
+    assert result == {"state": "failed", "stage": "native-certification.yml"}
+    verify.assert_called_once()
+    provider.integrate.assert_not_called()
+    provider.dispatch.assert_not_called()
