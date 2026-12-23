@@ -30,7 +30,7 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
             return
         request.approve = exc.token
         result = execute(request)
-        console.print(\n            Text(f"Release status: {result.get('state', 'unknown')}",\n                 style="green" if result.get("state") == "verified" else "yellow")\n        )
+        console.print(Text(f"Release status: {result.get('state', 'unknown')}"))
         if result.get("stage"):
             console.print(Text(f"Stage: {result['stage']}"))
 
