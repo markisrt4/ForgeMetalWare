@@ -1664,7 +1664,7 @@ def _main(
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
                 submit(summary, copy)
-        elif args.action in {"validate", "fix"}:
+        elif args.action in {"validate", "fix", "test"}:
             summary = quality_report(root, log, [], summary_text, log_path)
             try:
                 DiagnosticStore(root).append(summary)
