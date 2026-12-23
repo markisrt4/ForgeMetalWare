@@ -587,7 +587,7 @@ def test_validation_architecture_runs_once(tmp_path: Path, publication: bool) ->
     script.write_text(
         "import sys\n"
         'with open("calls", "a") as out:\n'
-        '    print(sys.executable, repr(sys.argv[1:]), file=out)\n'
+        "    print(sys.executable, repr(sys.argv[1:]), file=out)\n"
         'if "--check" in sys.argv:\n'
         '    raise SystemExit("inventory mismatch")\n',
         encoding="utf-8",
@@ -599,9 +599,11 @@ def test_validation_architecture_runs_once(tmp_path: Path, publication: bool) ->
         launcher = [
             sys.executable,
             "-c",
-            "from unittest.mock import Mock; from forge_ci import cli; "
-            "cli.commands = lambda *args, **kwargs: []; "
-            "raise SystemExit(cli.main(_publication=Mock()))",
+            (
+                "from unittest.mock import Mock; from forge_ci import cli; "
+                "cli.commands = lambda *args, **kwargs: []; "
+                "raise SystemExit(cli.main(_publication=Mock()))"
+            ),
         ]
     action = "fix" if publication else "validate"
     result = subprocess.run(

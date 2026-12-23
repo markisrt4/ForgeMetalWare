@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import json
 import os
 import re
 import shlex
@@ -14,12 +13,11 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
 from typing import IO
 
-from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.diagnostic_store import DiagnosticStore, history_json
 from forge_core.diagnostics import fit_report
 
 
@@ -278,57 +276,6 @@ def _output_limit(max_bytes: int | None, *, transport: bool = True) -> int:
 def bounded_report(data: bytes, max_bytes: int | None = None) -> bytes:
     """Fit automatic and interactive reports within transport limits."""
     return fit_report(data, _output_limit(max_bytes))
-
-
-def _history_json(store: DiagnosticStore, reports: list[bytes], limit: int) -> bytes:
-    """Budget serialized records, including escaping, separators and final newline."""
-
-    def encode(value: object) -> bytes:
-        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
-
-    history = store.history()
-    records: dict[str, Sequence[object]] = {
-        "reports": [report.decode(errors="replace") for report in reports],
-        "issues": history["issues"],
-        "executions": history["executions"],
-    }
-    result = {"branch": store.branch, **records}
-    complete = encode(result) + b"\n"
-    if len(complete) <= limit:
-        return complete
-
-    kept: dict[str, list[object]] = {name: [] for name in records}
-    omitted = {name: len(items) for name, items in records.items()}
-    output = {"branch": store.branch, **kept, "truncated": True, "omitted": omitted}
-    remaining = limit - len(encode(output)) - 1
-    if remaining < 0:
-        del output["branch"]
-        omitted["branch"] = 1
-        remaining = limit - len(encode(output)) - 1
-
-    for name, items in records.items():
-        order = list(reversed(range(len(items))))
-        if name == "reports":
-            order.sort(key=lambda i: b"Overall result: PASSED\n" in reports[i])
-        chosen: list[tuple[int, object]] = []
-        for index in order:
-            item = items[index]
-            cost = len(encode(item)) + bool(chosen)
-            if cost > remaining and isinstance(item, str) and not chosen:
-                raw = item.encode()
-                budget = remaining - 2
-                while budget >= 128:
-                    item = fit_report(raw, budget).decode()
-                    cost = len(encode(item))
-                    if cost <= remaining:
-                        break
-                    budget = min(budget - 32, budget * remaining // cost)
-            if cost <= remaining:
-                chosen.append((index, item))
-                remaining -= cost
-                omitted[name] -= 1
-        kept[name] = [item for _, item in sorted(chosen, key=lambda pair: pair[0])]
-    return encode(output) + b"\n"
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
@@ -605,7 +552,7 @@ def main() -> int:
             if args.history or args.json:
                 reports = store.reports()
                 if args.json:
-                    sys.stdout.buffer.write(_history_json(store, reports, limit))
+                    sys.stdout.buffer.write(history_json(store, reports, limit))
                 else:
                     entries = []
                     for index, report in enumerate(reports, 1):

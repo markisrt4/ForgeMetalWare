@@ -380,7 +380,7 @@ def _main(
                 with config_path.open("rb") as stream:
                     config = tomllib.load(stream)
         config = dict(config)
-        from forge_ci.consumer import hooks
+        from forge_ci.consumer import hooks, python_validation_hooks
 
         consumer_settings = config.pop("consumer", {})
         validation_hooks = hooks(consumer_settings, "validate")
@@ -1226,15 +1226,7 @@ def _main(
     if args.action == "setup-tools" or (strict and args.action == "setup"):
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     if args.action in {"validate", "fix"} and not correction_only:
-        # Keep consumer hooks after the built-in stages. Compare only custom checks.
-        registered = architecture.copy()
-        for hook in validation_hooks:
-            argv = hook[1:] if hook[0] in {"python", "python3", sys.executable} else hook
-            if argv and argv[0].endswith(".py") and (root / argv[0]).is_file():
-                hook = [sys.executable, str((root / argv[0]).resolve()), *argv[1:]]
-            if hook not in registered:
-                registered.append(hook)
-                plan.append(hook)
+        plan.extend(python_validation_hooks(root, architecture, validation_hooks))
     publication = _publication
     if args.push:
         try:

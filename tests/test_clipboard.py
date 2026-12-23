@@ -274,7 +274,7 @@ def test_json_budget_counts_escaped_records(tmp_path, monkeypatch, capsysbinary)
     store = DiagnosticStore(tmp_path)
     for index in range(12):
         store.append(f"Overall result: PASSED\n{index}\n".encode() + b"x" * 500)
-    store.append('Overall result: FAILED\nERROR: "café"\n'.encode() + b'\\' * 3000)
+    store.append('Overall result: FAILED\nERROR: "café"\n'.encode() + b"\\" * 3000)
     monkeypatch.setattr("sys.argv", ["forge-clipboard", "--json", "--max-bytes", "1024"])
     monkeypatch.chdir(tmp_path)
     assert main() == 0

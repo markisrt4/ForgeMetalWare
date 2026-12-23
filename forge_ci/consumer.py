@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 from datetime import UTC, date, datetime
@@ -451,3 +452,20 @@ def check_policy(settings: dict[str, Any]) -> None:
             strict=version == POLICY_VERSION,
             application=settings.get("profile") == "application",
         )
+
+
+def python_validation_hooks(
+    root: Path, architecture: list[list[str]], validation_hooks: list[list[str]]
+) -> list[list[str]]:
+    """Run each custom Python command once using the selected quality interpreter."""
+    additional: list[list[str]] = []
+    # Keep consumer hooks after the built-in stages. Compare only custom checks.
+    registered = architecture.copy()
+    for hook in validation_hooks:
+        argv = hook[1:] if hook[0] in {"python", "python3", sys.executable} else hook
+        if argv and argv[0].endswith(".py") and (root / argv[0]).is_file():
+            hook = [sys.executable, str((root / argv[0]).resolve()), *argv[1:]]
+        if hook not in registered:
+            registered.append(hook)
+            additional.append(hook)
+    return additional
