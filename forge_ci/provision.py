@@ -11,8 +11,29 @@ import tempfile
 from importlib.resources import files
 from pathlib import Path
 
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+
 from forge_ci.environment import is_termux
 from forge_ci.native_packages import PACKAGES
+
+
+
+def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
+    """Preserve consumer constraints unless their removal was explicitly requested."""
+    if not drop:
+        return lines
+    excluded = {canonicalize_name(name) for name in drop}
+    retained: list[str] = []
+    for line in lines:
+        requirement = re.split(r"\\s+#", line, maxsplit=1)[0].strip()
+        try:
+            name = canonicalize_name(Requirement(requirement).name)
+        except InvalidRequirement:
+            name = ""
+        if name not in excluded:
+            retained.append(line)
+    return retained
 
 
 def configured_arguments(settings: object, *, termux: bool) -> list[str]:
@@ -200,7 +221,6 @@ def main() -> int:
             constraints = args.constraints
             if android:
                 constraints = Path(directory) / "constraints.txt"
-                excluded = {name.lower() for name in args.native + args.drop_constraint}
                 lines = (
                     args.constraints.read_text(encoding="utf-8").splitlines()
                     if args.constraints
@@ -209,8 +229,7 @@ def main() -> int:
                 constraints.write_text(
                     "".join(
                         line + "\n"
-                        for line in lines
-                        if line.split("==", 1)[0].strip().lower() not in excluded
+                        for line in retained_constraints(lines, args.drop_constraint)
                     ),
                     encoding="utf-8",
                 )
