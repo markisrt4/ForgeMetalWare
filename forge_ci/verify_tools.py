@@ -160,7 +160,19 @@ def sync_tools() -> int:
     pip = [sys.executable, "-I", "-m", "pip"]
     try:
         if changed:
-            subprocess.run([*pip, "install", *changed], check=True)
+            install = (
+                [
+                    sys.executable,
+                    "-I",
+                    "-m",
+                    "forge_ci.provision",
+                    "--install-only",
+                    "--",
+                ]
+                if termux
+                else [*pip, "install"]
+            )
+            subprocess.run([*install, *changed], check=True)
         if damaged:
             subprocess.run(
                 [*pip, "install", "--force-reinstall", "--no-deps", *damaged],

@@ -900,6 +900,18 @@ def _main(
         verify_command.append("--require-build")
     from forge_ci_engine.incremental import MANIFEST, VERSION, PytestRun, available
 
+    tool_install = (
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "forge_ci.provision",
+            "--install-only",
+            "--",
+        ]
+        if android
+        else [sys.executable, "-m", "pip", "install"]
+    )
     revision_command = [sys.executable, "-I", "-m", "forge_ci.revisions"]
     if args.action == "doctor":
         plan = [verify_command, [sys.executable, "-I", "-m", "forge_ci.dependencies"]]
@@ -918,7 +930,7 @@ def _main(
         if not application or "build" in stages:
             pins.append("build>=1.2")
         plan = [
-            [sys.executable, "-m", "pip", "install", *pins],
+            [*tool_install, *pins],
             verify_command,
         ]
         if not android:
@@ -991,7 +1003,7 @@ def _main(
             if testing.get("incremental"):
                 pins.append(f"pytest-testmon=={VERSION}")
             pins.append("build>=1.2")
-            plan.insert(0, [sys.executable, "-m", "pip", "install", *pins])
+            plan.insert(0, [*tool_install, *pins])
             plan.append(verify_command)
     elif args.action == "types-report":
         plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]

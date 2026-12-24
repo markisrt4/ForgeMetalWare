@@ -24,8 +24,12 @@ def toolchain(monkeypatch):
         return installed[tool]
 
     def probe_or_install(command, **kwargs):
-        if "pip" in command:
-            action = command[command.index("pip") + 1 :]
+        if "pip" in command or "forge_ci.provision" in command:
+            if "forge_ci.provision" in command:
+                assert "--install-only" in command
+                action = ["protected-install", *command[command.index("--") + 1 :]]
+            else:
+                action = command[command.index("pip") + 1 :]
             commands.append(action)
             for pin in action:
                 if pin == "rich>=13":
@@ -90,7 +94,13 @@ def test_termux_keeps_ruff_under_platform_management(toolchain, monkeypatch, cap
     installed["ruff"] = TOOL_VERSIONS["ruff"]
     del installed["mypy"]
     assert verify_tools.sync_tools() == 0
-    assert commands == [["install", f"mypy=={TOOL_VERSIONS['mypy']}"], ["check"]]
+    assert commands == [
+        ["protected-install", f"mypy=={TOOL_VERSIONS['mypy']}"],
+        ["check"],
+    ]
+    commands.clear()
+    assert verify_tools.sync_tools() == 0
+    assert commands == [["check"]]
 
 
 def test_sync_does_not_modify_system_python(toolchain, monkeypatch, capsys):
@@ -233,3 +243,38 @@ def test_verify_skips_functional_probe_on_version_failure(toolchain, monkeypatch
     monkeypatch.setattr(verify_tools, "mypy_problem", unexpected_probe)
     assert verify_tools.verify() == 1
     assert not commands
+
+
+def test_termux_protects_transitive_tool_installations(toolchain, monkeypatch):
+    installed, commands = toolchain
+    monkeypatch.setattr(verify_tools, "is_termux", lambda: True)
+    del installed["rich"]
+    del installed["pytest"]
+
+    assert verify_tools.sync_tools() == 0
+    assert commands == [
+        ["protected-install", f"pytest=={TOOL_VERSIONS['pytest']}", "rich>=13"],
+        ["check"],
+    ]
+
+
+def test_termux_provision_failure_has_no_unprotected_fallback(toolchain, monkeypatch, capsys):
+    installed, _ = toolchain
+    monkeypatch.setattr(verify_tools, "is_termux", lambda: True)
+    del installed["mypy"]
+    original = subprocess.run
+    attempts = []
+
+    def run(command, **kwargs):
+        if "forge_ci.provision" in command:
+            attempts.append(command)
+            raise subprocess.CalledProcessError(1, command)
+        if "pip" in command:
+            pytest.fail("Unexpected unprotected pip fallback")
+        return original(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert verify_tools.sync_tools() == 1
+    assert len(attempts) == 1
+    assert "Tool synchronization failed" in capsys.readouterr().err
