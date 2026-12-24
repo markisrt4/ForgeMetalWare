@@ -354,3 +354,24 @@ def test_native_image_provides_runtime_dependencies():
     assert 'python -c "import packaging, rich, yaml"' in image
     certify = (root / "development/containers/native/certify.py").read_text()
     assert "import forge_ci.cli; import forge_ci.consumer" in certify
+
+
+def test_package_validation_provisions_native_tools():
+    """Release-mode pytest cannot qualify a runner that skips native integration tests."""
+    workflow = WORKFLOW.with_name("platform-package.yml").read_text()
+    provisioning = workflow.split("- name: Install native qualification tools", 1)[1]
+    install, validate = provisioning.split("- name: Validate and package", 1)
+    assert "sudo apt-get update" in install
+    for tool in (
+        "clang",
+        "clang-format",
+        "clang-tidy",
+        "gcc",
+        "g++",
+        "cmake",
+        "make",
+        "doxygen",
+        "graphviz",
+    ):
+        assert tool in install.split()
+    assert "development/package_candidate.sh" in validate

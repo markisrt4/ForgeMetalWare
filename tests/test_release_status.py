@@ -81,7 +81,7 @@ def test_progress_and_failure(width: int) -> None:
     assert "FAIL" in text and "ModuleNotFoundError" in text and "packaging" in text
     assert "private-token" not in text and "github.com/example" in text
     display.observe(provider, [run("completed", "failure")])
-    provider.logs.assert_called_once_with(42)
+    provider.logs.assert_called_once_with(42, diagnostic=True)
 
 
 def test_job_details_failure_is_not_a_gate_failure() -> None:
@@ -182,3 +182,27 @@ def test_orchestration_does_not_integrate_failed_candidate(
     verify.assert_called_once()
     provider.integrate.assert_not_called()
     provider.dispatch.assert_not_called()
+
+
+def test_native_skip_diagnostic_not_displaced_by_build_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Search complete logs before truncation, including guard messages with no exception."""
+    import subprocess
+
+    from forge_release.provider import GitHub
+
+    log = (
+        b"tests/test_native_docs.py::test_real_doxygen[True] SKIPPED (Doxygen unavailable)\n"
+        b"Native integration tests skipped\n" + b"building package\n" * 10000
+    )
+    monkeypatch.setattr(
+        "forge_release.provider.subprocess.run",
+        Mock(return_value=subprocess.CompletedProcess([], 0, log, b"")),
+    )
+    provider = GitHub(REPO)
+    assert "Native integration tests skipped" not in provider.logs(42)
+    diagnostic = provider.logs(42, diagnostic=True)
+    assert "Native integration tests skipped" in diagnostic
+    assert "Doxygen unavailable" in diagnostic
+    assert len(diagnostic) < 1000

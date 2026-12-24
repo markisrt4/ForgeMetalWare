@@ -1,7 +1,6 @@
 """Render release lifecycle and observed GitHub jobs without changing release decisions."""
 
 import os
-import re
 import subprocess
 import sys
 import time
@@ -47,16 +46,6 @@ def outcome(row: Record) -> str:
 def safe(value: object) -> str:
     """Keep provider-controlled text literal, single-line and bounded."""
     return " ".join(sanitize(str(value)).split())[:240]
-
-
-def failure_excerpt(logs: str) -> list[str]:
-    """Prefer the underlying exception over cascading artifact/cleanup warnings."""
-    lines = sanitize(logs).splitlines()
-    exceptions = [
-        safe(line) for line in lines if re.search(r"\b(?:[A-Za-z]+Error|Exception):\s*\S", line)
-    ]
-    errors = [safe(line) for line in lines if "##[error]" in line or "::error" in line]
-    return list(dict.fromkeys(exceptions or errors))[:3]
 
 
 class ReleaseStatus:
@@ -131,9 +120,10 @@ class ReleaseStatus:
                 self.warnings[number] = "Job details unavailable: " + safe(exc)
             if outcome(run) == "FAIL" and number not in self.failures:
                 try:
-                    self.failures[number] = failure_excerpt(provider.logs(number)) or [
-                        "No error excerpt available; inspect the workflow run."
-                    ]
+                    self.failures[number] = [
+                        safe(line)
+                        for line in provider.logs(number, diagnostic=True).splitlines()[:3]
+                    ] or ["No error excerpt available; inspect the workflow run."]
                 except (OSError, ValueError, subprocess.SubprocessError):
                     self.failures[number] = ["Failure logs unavailable; inspect the workflow run."]
         self.updated = time.monotonic()

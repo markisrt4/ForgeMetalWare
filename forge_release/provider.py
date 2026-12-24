@@ -15,6 +15,28 @@ from forge_core.redaction import sanitize
 from forge_release.registry import valid_repository
 
 
+def failure_excerpt(logs: str) -> list[str]:
+    """Extract bounded error lines before verbose build output can displace them."""
+
+    def clean(line: str) -> str:
+        return " ".join(line.split())[-240:]
+
+    lines = sanitize(logs).splitlines()
+    causes = [
+        clean(line)
+        for line in lines
+        if "Native integration tests skipped" in line
+        or ("test_native_" in line and " SKIPPED " in line)
+        or re.search(r"\b(?:[A-Za-z]+Error|Exception):\s*\S", line)
+    ]
+    errors = [
+        clean(line)
+        for line in lines
+        if "##[error]" in line or "::error" in line or "Process completed with exit code" in line
+    ]
+    return list(dict.fromkeys(causes or errors))[:3]
+
+
 class Provider(Protocol):
     """Hosted reads and explicit mutations used by the release console."""
 
@@ -26,7 +48,7 @@ class Provider(Protocol):
     def runs(self, branch: str, revision: str, workflow: str) -> list[Record]: ...
     def run(self, number: int) -> Record: ...
     def jobs(self, number: int) -> list[Record]: ...
-    def logs(self, number: int) -> str: ...
+    def logs(self, number: int, *, diagnostic: bool = False) -> str: ...
     def artifacts(self, number: int) -> list[Record]: ...
     def download(self, artifact: Record) -> bytes: ...
     def releases(self) -> list[Record]: ...
@@ -182,7 +204,7 @@ class GitHub:
     def jobs(self, number: int) -> list[Record]:
         return pages(f"{self.base}/actions/runs/{number}/jobs", "jobs")
 
-    def logs(self, number: int) -> str:
+    def logs(self, number: int, *, diagnostic: bool = False) -> str:
         result = subprocess.run(
             ["gh", "run", "view", str(number), "-R", self.repository, "--log"],
             capture_output=True,
@@ -191,6 +213,10 @@ class GitHub:
         )
         if result.returncode:
             raise OSError("Logs unavailable. Check run completion and actions read permission")
+        if diagnostic:
+            # Select error context from the complete output rather than the last build lines.
+            excerpts = failure_excerpt(result.stdout.decode(errors="replace"))
+            return "\n".join(excerpts)
         return sanitize(result.stdout[-100000:].decode(errors="replace"))
 
     def artifacts(self, number: int) -> list[Record]:

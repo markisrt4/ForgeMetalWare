@@ -2,6 +2,7 @@
 
 import sqlite3
 import uuid
+from dataclasses import replace
 
 from forge_core.persistence import ExecutionKey, ExecutionTenant
 
@@ -86,3 +87,20 @@ class SQLiteExecutionStore:
         if row is None:
             raise ValueError("Unknown execution reservation")
         return None if row[0] is None else int(row[0])
+
+    def related(self, key: ExecutionKey) -> list[tuple[ExecutionKey, str, int | None]]:
+        """Inspect immutable attempts in the same scope, including older revisions."""
+        rows = self._db.execute(
+            "SELECT base_sha, request_id, run_id FROM forge_executions_v1 "
+            "WHERE capability=? AND installation_id=? AND repository_id=? AND sha=? AND scope=? "
+            "ORDER BY rowid",
+            (key.capability, key.installation_id, key.repository_id, key.sha, key.scope),
+        )
+        return [
+            (
+                replace(key, base_sha=str(base)),
+                str(correlation),
+                None if run_id is None else int(run_id),
+            )
+            for base, correlation, run_id in rows
+        ]
