@@ -34,7 +34,14 @@ def toolchain(monkeypatch):
                     name, expected = pin.split("==")
                     installed[name] = expected
             return subprocess.CompletedProcess(command, 0, "", "")
-        tool = command[-2] if "-m" in command else "ruff"
+        if "-m" in command:
+            tool = command[command.index("-m") + 1]
+        else:
+            tool = "ruff"
+        if tool == "mypy" and "-c" in command:
+            if tool not in installed:
+                raise FileNotFoundError(tool)
+            return subprocess.CompletedProcess(command, 0, "Success: no issues found", "")
         if tool not in installed:
             raise FileNotFoundError(tool)
         return subprocess.CompletedProcess(command, 0, f"{tool} {installed[tool]}")
@@ -149,5 +156,80 @@ def test_termux_ruff_incompatible(toolchain, monkeypatch, version):
 def test_managed_ruff_patch_drift_rejected(toolchain):
     installed, commands = toolchain
     installed["ruff"] = "0.17.8"
+    assert verify_tools.verify() == 1
+    assert not commands
+
+
+@pytest.mark.parametrize("android", [False, True])
+def test_mypy_functional_parser_policy(monkeypatch, android):
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        assert kwargs["timeout"] == 60
+        assert kwargs["capture_output"]
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(verify_tools, "is_termux", lambda: android)
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert verify_tools.mypy_problem() is None
+    assert len(commands) == 1
+    command = commands[0]
+    assert ("--no-native-parser" in command) == android
+    assert "--strict" in command
+    assert "--no-incremental" in command
+    assert "-c" in command
+
+
+def test_mypy_functional_internal_error(monkeypatch):
+    def run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command, 2, "", "INTERNAL ERROR: native parser unavailable"
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    problem = verify_tools.mypy_problem()
+    assert problem is not None
+    assert "INTERNAL ERROR" in problem
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError("mypy unavailable"),
+        subprocess.TimeoutExpired("mypy", 60),
+    ],
+)
+def test_mypy_functional_subprocess_failure(monkeypatch, error):
+    def run(command, **kwargs):
+        raise error
+
+    monkeypatch.setattr(subprocess, "run", run)
+    problem = verify_tools.mypy_problem()
+    assert problem is not None
+    assert "functional preflight failed" in problem
+
+
+def test_verify_rejects_broken_mypy_parser(toolchain, monkeypatch, capsys):
+    _, commands = toolchain
+    monkeypatch.setattr(
+        verify_tools,
+        "mypy_problem",
+        lambda: "mypy functional preflight failed: INTERNAL ERROR",
+    )
+    assert verify_tools.verify() == 1
+    assert not commands
+    assert "INTERNAL ERROR" in capsys.readouterr().err
+
+
+def test_verify_skips_functional_probe_on_version_failure(toolchain, monkeypatch):
+    installed, commands = toolchain
+    installed["mypy"] = "0.0.1"
+
+    def unexpected_probe():
+        pytest.fail("Functional probe ran despite version failure")
+
+    monkeypatch.setattr(verify_tools, "mypy_problem", unexpected_probe)
     assert verify_tools.verify() == 1
     assert not commands

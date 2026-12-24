@@ -70,6 +70,36 @@ def rich_problem() -> str | None:
     return None
 
 
+def mypy_problem() -> str | None:
+    """Verify that the managed parser can analyze Python source."""
+    from forge_ci.python_adapter import mypy_command
+
+    command = [
+        *mypy_command(android=is_termux()),
+        "--strict",
+        "--cache-dir",
+        "/dev/null",
+        "--config-file",
+        "",
+        "-c",
+        "def probe(value: int) -> int: return value",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"mypy functional preflight failed: {exc}"
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()
+        return f"mypy functional preflight failed: {detail}"
+    return None
+
+
 def verify() -> int:
     """Check all pinned executable versions without changing the environment."""
     status = 0
@@ -78,6 +108,9 @@ def verify() -> int:
             report_problem(tool, problem)
             status = 1
     if problem := rich_problem():
+        print(problem, file=sys.stderr)
+        status = 1
+    if status == 0 and (problem := mypy_problem()):
         print(problem, file=sys.stderr)
         status = 1
     return status
