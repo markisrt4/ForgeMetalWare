@@ -912,6 +912,13 @@ def _main(
         if android
         else [sys.executable, "-m", "pip", "install"]
     )
+    sync_command = [
+        sys.executable,
+        "-I",
+        "-m",
+        "forge_ci.verify_tools",
+        "--sync-for-setup",
+    ]
     revision_command = [sys.executable, "-I", "-m", "forge_ci.revisions"]
     if args.action == "doctor":
         plan = [verify_command, [sys.executable, "-I", "-m", "forge_ci.dependencies"]]
@@ -919,20 +926,15 @@ def _main(
     elif args.action == "setup-tools":
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
-        pins = [
-            f"{tool}=={TOOL_VERSIONS[tool]}"
-            for tool in ("ruff", "mypy", "pytest")
-            if not (android and tool == "ruff")
-        ]
-        pins.append("rich>=13")
+        pins: list[str] = []
         if testing.get("incremental"):
             pins.append(f"pytest-testmon=={VERSION}")
         if not application or "build" in stages:
             pins.append("build>=1.2")
-        plan = [
-            [*tool_install, *pins],
-            verify_command,
-        ]
+        plan = [sync_command]
+        if pins:
+            plan.append([*tool_install, *pins])
+        plan.append(verify_command)
         if not android:
             plan.insert(
                 0,
@@ -941,8 +943,6 @@ def _main(
                     "-m",
                     "pip",
                     "install",
-                    "--upgrade",
-                    "pip",
                     "setuptools>=77",
                     "wheel",
                 ],
@@ -994,16 +994,11 @@ def _main(
             [sys.executable, "-I", "-m", "forge_ci.dependencies"],
         ]
         if strict:
-            pins = [
-                f"{tool}=={TOOL_VERSIONS[tool]}"
-                for tool in ("ruff", "mypy", "pytest")
-                if not (android and tool == "ruff")
-            ]
-            pins.append("rich>=13")
+            pins = []
             if testing.get("incremental"):
                 pins.append(f"pytest-testmon=={VERSION}")
             pins.append("build>=1.2")
-            plan.insert(0, [*tool_install, *pins])
+            plan[0:0] = [sync_command, [*tool_install, *pins]]
             plan.append(verify_command)
     elif args.action == "types-report":
         plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]

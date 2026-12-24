@@ -116,7 +116,7 @@ def verify() -> int:
     return status
 
 
-def sync_tools() -> int:
+def sync_tools(*, check_environment: bool = True) -> int:
     """Install only missing or mismatched pins, then check the environment."""
     if sys.prefix == sys.base_prefix:
         print(
@@ -180,7 +180,8 @@ def sync_tools() -> int:
             )
         if verify():
             return 1
-        check_dependencies(pip)
+        if check_environment:
+            check_dependencies(pip)
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Tool synchronization failed: {exc}", file=sys.stderr)
         return 1
@@ -192,7 +193,10 @@ def main() -> int:
     """Reject missing or mismatched quality tools."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-build", action="store_true")
+    parser.add_argument("--sync-for-setup", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.sync_for_setup:
+        return sync_tools(check_environment=False)
     status = verify()
     if args.require_build:
         try:

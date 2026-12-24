@@ -278,3 +278,37 @@ def test_termux_provision_failure_has_no_unprotected_fallback(toolchain, monkeyp
     assert verify_tools.sync_tools() == 1
     assert len(attempts) == 1
     assert "Tool synchronization failed" in capsys.readouterr().err
+
+
+def test_setup_sync_defers_dependency_validation(toolchain, monkeypatch):
+    installed, commands = toolchain
+    del installed["mypy"]
+
+    assert verify_tools.sync_tools(check_environment=False) == 0
+    assert commands == [
+        ["install", f"mypy=={TOOL_VERSIONS['mypy']}"],
+    ]
+
+    commands.clear()
+    assert verify_tools.sync_tools(check_environment=False) == 0
+    assert not commands
+
+    assert verify_tools.sync_tools() == 0
+    assert commands == [["check"]]
+
+
+def test_internal_setup_sync_dispatch(monkeypatch):
+    calls = []
+
+    def sync(*, check_environment=True):
+        calls.append(check_environment)
+        return 0
+
+    monkeypatch.setattr(verify_tools, "sync_tools", sync)
+    monkeypatch.setattr(
+        verify_tools.sys,
+        "argv",
+        ["verify_tools", "--sync-for-setup"],
+    )
+    assert verify_tools.main() == 0
+    assert calls == [False]
