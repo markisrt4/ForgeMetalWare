@@ -18,7 +18,6 @@ from forge_ci.environment import is_termux
 from forge_ci.native_packages import PACKAGES
 
 
-
 def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
     """Preserve consumer constraints unless their removal was explicitly requested."""
     if not drop:
@@ -26,7 +25,7 @@ def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
     excluded = {canonicalize_name(name) for name in drop}
     retained: list[str] = []
     for line in lines:
-        requirement = re.split(r"\\s+#", line, maxsplit=1)[0].strip()
+        requirement = re.split(r"\s+#", line, maxsplit=1)[0].strip()
         try:
             name = canonicalize_name(Requirement(requirement).name)
         except InvalidRequirement:
