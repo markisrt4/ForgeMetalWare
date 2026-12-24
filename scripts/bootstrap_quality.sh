@@ -67,6 +67,54 @@ shopt -s nullglob
 wheels=("$artifact_dir"/forge_ci-"$version"-*.whl)
 test "${#wheels[@]}" -eq 1
 
+# Compare verified artifact identity, not just the package version.
+wheel_digest="$(sha256sum "${wheels[0]}")"
+wheel_digest="${wheel_digest%% *}"
+
+installed_wheel_matches() {
+    "$1" -I - "$version" "$wheel_digest" <<'PYTHON'
+import json
+import sys
+from importlib.metadata import distribution, PackageNotFoundError
+
+try:
+    dist = distribution("forge-ci")
+    origin = json.loads(dist.read_text("direct_url.json") or "{}")
+    archive = origin.get("archive_info", {})
+    digest = archive.get("hashes", {}).get("sha256")
+    if digest is None:
+        digest = archive.get("hash", "").removeprefix("sha256=")
+    matches = (
+        dist.version == sys.argv[1]
+        and digest == sys.argv[2]
+        and not origin.get("dir_info")
+        and not origin.get("vcs_info")
+    )
+except (PackageNotFoundError, ValueError, TypeError, AttributeError):
+    matches = False
+
+raise SystemExit(0 if matches else 1)
+PYTHON
+}
+
+install_verified_wheel() {
+    local interpreter="$1"
+    if installed_wheel_matches "$interpreter"; then
+        echo "Forge CI $version: verified wheel identity unchanged"
+        return 0
+    fi
+
+    echo "Installing verified Forge CI $version artifact"
+    "$interpreter" -m pip install --force-reinstall --no-deps \
+        "${wheels[0]}"
+    "$interpreter" -m pip install \
+        --only-binary=ruff "${wheels[0]}"
+    if ! installed_wheel_matches "$interpreter"; then
+        echo "Installed Forge CI wheel identity verification failed" >&2
+        return 1
+    fi
+}
+
 if ! mkdir -- "$lock"; then
     echo "Quality environment setup is already active or $lock needs review." >&2
     exit 1
@@ -146,11 +194,11 @@ if [[ ! -d .venv-quality ]]; then
     "$base_python" -I -m venv .venv-quality
 fi
 # Termux owns pip through its system package manager.
-if ! .venv-quality/bin/python -c 'import os, sys; sys.exit(not (sys.platform == "android" or "TERMUX_VERSION" in os.environ))'; then
+if (( rebuilding )) && ! .venv-quality/bin/python -c 'import os, sys; sys.exit(not (sys.platform == "android" or "TERMUX_VERSION" in os.environ))'; then
     .venv-quality/bin/python -m pip install --upgrade pip
 fi
 export PIP_DISABLE_PIP_VERSION_CHECK=1
-.venv-quality/bin/python -m pip install --force-reinstall "${wheels[0]}"
+install_verified_wheel "$quality_python"
 .venv-quality/bin/python -I -c \
     'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
     "$version"
@@ -185,8 +233,7 @@ sys.exit(Version(version("forge-ci")) > Version(sys.argv[1]))
 ' "$version" 2>/dev/null; then
         echo "Keeping newer Forge CI host runtime"
     else
-        # Reinstall even at the same version: corrected development artifacts may differ.
-        "$host_runtime/bin/python" -m pip install --force-reinstall "${wheels[0]}"
+        install_verified_wheel "$host_runtime/bin/python"
         "$host_runtime/bin/python" -I -c \
             'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
             "$version"
