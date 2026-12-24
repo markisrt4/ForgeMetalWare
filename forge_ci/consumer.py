@@ -9,7 +9,6 @@ import re
 import stat
 import subprocess
 import sys
-import tempfile
 import tomllib
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -189,31 +188,7 @@ def setup(root: Path) -> int:
         )
         for extra in extras:
             command.extend(["--extra", extra])
-        from forge_ci.environment import is_termux
-        from forge_ci.native_packages import PACKAGES
-        from forge_ci.revisions import declarations
-
-        native = sorted(
-            name
-            for name, dep in declarations(root, tuple(extras)).items()
-            if name in PACKAGES and not dep.optional and not dep.source
-        )
-        if python and is_termux() and native:
-            with tempfile.TemporaryDirectory(prefix="forge-consumer-") as directory:
-                constraints = Path(directory) / "native.txt"
-                subprocess.run(
-                    [python, "-I", "-m", "forge_ci.native_packages", str(constraints), *native],
-                    cwd=root,
-                    check=True,
-                )
-                env = dict(os.environ)
-                existing = env.get("PIP_CONSTRAINT")
-                env["PIP_CONSTRAINT"] = (
-                    f"{existing} {constraints}" if existing else str(constraints)
-                )
-                subprocess.run(command, cwd=root, env=env, check=True)
-        else:
-            subprocess.run(command, cwd=root, check=True)
+        subprocess.run(command, cwd=root, check=True)
     for command in hooks(consumer, "setup"):
         subprocess.run(command, cwd=root, check=True)
     return 0

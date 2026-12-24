@@ -108,6 +108,11 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--constraints", type=Path)
+    parser.add_argument(
+        "--install-only",
+        action="store_true",
+        help="Install dependencies without final quality verification",
+    )
     parser.add_argument("--native", action="append", choices=sorted(PACKAGES), default=[])
     parser.add_argument("--drop-constraint", action="append", default=[])
     parser.add_argument("requirements", nargs=argparse.REMAINDER)
@@ -120,6 +125,22 @@ def main() -> int:
     if sys.prefix == sys.base_prefix:
         parser.error("Activate the quality environment first")
     android = sys.platform == "android"
+    if android:
+        forbidden = {
+            "--force-reinstall",
+            "--ignore-installed",
+            "--no-binary",
+            "--only-binary",
+            "--target",
+            "--prefix",
+            "--root",
+            "--user",
+            "-I",
+            "-t",
+        }
+        for argument in requirements:
+            if argument.split("=", 1)[0] in forbidden:
+                parser.error(f"{argument}: incompatible with protected Termux native provisioning")
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
     environment.pop("PYTHONHOME", None)
@@ -177,7 +198,7 @@ def main() -> int:
             directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="forge-provision-"))
             command = [sys.executable, "-m", "pip", "--isolated", "install"]
             constraints = args.constraints
-            if android and (args.native or args.drop_constraint):
+            if android:
                 constraints = Path(directory) / "constraints.txt"
                 excluded = {name.lower() for name in args.native + args.drop_constraint}
                 lines = (
@@ -205,11 +226,36 @@ def main() -> int:
                             *args.native,
                         ],
                     )
+            if android:
+                assert constraints is not None
+                run(
+                    "Native Ruff",
+                    [
+                        sys.executable,
+                        "-I",
+                        "-m",
+                        "forge_ci.termux_ruff",
+                        str(constraints),
+                    ],
+                )
+                command.append("--only-binary=ruff")
             if constraints is not None:
                 command.extend(["-c", str(constraints)])
             run("pip", [*command, *requirements])
-            for module in ("forge_ci.dependencies", "forge_ci.verify_tools"):
-                run(module, [sys.executable, "-I", "-m", module])
+            if android:
+                run(
+                    "Native Ruff verification",
+                    [
+                        sys.executable,
+                        "-I",
+                        "-m",
+                        "forge_ci.termux_ruff",
+                        "--verify-only",
+                    ],
+                )
+            if not args.install_only:
+                for module in ("forge_ci.dependencies", "forge_ci.verify_tools"):
+                    run(module, [sys.executable, "-I", "-m", module])
     except KeyboardInterrupt:
         message = "Provisioning cancelled by user."
         return 130

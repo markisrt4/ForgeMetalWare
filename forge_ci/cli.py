@@ -946,11 +946,33 @@ def _main(
             parser.error("Invalid dependency extra")
         extras = ",".join(args.extra)
         target = f".[{extras}]" if extras else "."
-        install = [sys.executable, "-m", "pip", "install"]
-        if android and provisioning.get("termux_no_deps"):
-            install.append("--no-deps")
-        if constraint_path is not None:
-            install.extend(["-c", str(constraint_path)])
+        if android:
+            from forge_ci.native_packages import PACKAGES
+            from forge_ci.revisions import declarations
+
+            install = [
+                sys.executable,
+                "-I",
+                "-m",
+                "forge_ci.provision",
+                "--install-only",
+            ]
+            if constraint_path is not None:
+                install.extend(["--constraints", str(constraint_path)])
+            native = sorted(
+                name
+                for name, dep in declarations(root, tuple(args.extra)).items()
+                if name in PACKAGES and not dep.optional and not dep.source
+            )
+            for name in native:
+                install.extend(["--native", name])
+            install.append("--")
+            if provisioning.get("termux_no_deps"):
+                install.append("--no-deps")
+        else:
+            install = [sys.executable, "-m", "pip", "install"]
+            if constraint_path is not None:
+                install.extend(["-c", str(constraint_path)])
         selected_extras = [value for extra in args.extra for value in ("--extra", extra)]
         plan = [
             [*revision_command, "protect", *selected_extras],

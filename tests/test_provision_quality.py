@@ -96,6 +96,7 @@ def test_redirected_provision_preserves_commands(monkeypatch):
     from forge_ci import provision
 
     runner = Mock()
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "stdout", StringIO())
     monkeypatch.setattr(sys, "argv", ["provision", "--", "-e", ".[test]"])
@@ -123,6 +124,7 @@ def test_interactive_provision_failure_retains_log(monkeypatch, tmp_path, capsys
     renderer.live = Mock()
     monkeypatch.setattr(live_report, "LiveReport", lambda **kwargs: renderer)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "argv", ["provision", "--", "native"])
     payload = b"Building wheel for native\nmain.c: fatal error: sdk.h\n" + b"x\n" * 1000
@@ -201,3 +203,117 @@ def test_provision_ci_preserves_inherited_streams(monkeypatch, capsys):
     assert provision.main() == 130
     assert set(runner.call_args.kwargs) == {"env", "check"}
     assert capsys.readouterr().err == "Provisioning cancelled by user.\n"
+
+
+def test_termux_provision_preserves_native_ruff(monkeypatch):
+    """Register native Ruff before resolving consumer dependencies."""
+    import sys
+    from io import StringIO
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+
+    runner = Mock()
+    monkeypatch.setattr(sys, "platform", "android")
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "stdout", StringIO())
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "-e", ".[quality]"])
+    monkeypatch.setattr(provision.subprocess, "run", runner)
+
+    assert provision.main() == 0
+    commands = [call.args[0] for call in runner.call_args_list]
+    assert len(commands) == 5
+    constraints = commands[0][-1]
+
+    assert commands[0] == [
+        sys.executable,
+        "-I",
+        "-m",
+        "forge_ci.termux_ruff",
+        constraints,
+    ]
+    assert commands[1] == [
+        sys.executable,
+        "-m",
+        "pip",
+        "--isolated",
+        "install",
+        "--only-binary=ruff",
+        "-c",
+        constraints,
+        "-e",
+        ".[quality]",
+    ]
+    assert commands[2] == [
+        sys.executable,
+        "-I",
+        "-m",
+        "forge_ci.termux_ruff",
+        "--verify-only",
+    ]
+    assert commands[3] == [
+        sys.executable,
+        "-I",
+        "-m",
+        "forge_ci.dependencies",
+    ]
+    assert commands[4] == [
+        sys.executable,
+        "-I",
+        "-m",
+        "forge_ci.verify_tools",
+    ]
+    assert all(set(call.kwargs) == {"env", "check"} for call in runner.call_args_list)
+
+
+def test_termux_provision_stops_before_pip_on_native_failure(
+    monkeypatch,
+):
+    """Never invoke pip when native Ruff verification fails."""
+    import subprocess
+    import sys
+    from io import StringIO
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+
+    runner = Mock(side_effect=subprocess.CalledProcessError(1, "native Ruff"))
+    monkeypatch.setattr(sys, "platform", "android")
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "stdout", StringIO())
+    monkeypatch.setattr(sys, "argv", ["provision", "--", "-e", ".[quality]"])
+    monkeypatch.setattr(provision.subprocess, "run", runner)
+
+    assert provision.main() == 1
+    runner.assert_called_once()
+    assert "forge_ci.termux_ruff" in runner.call_args.args[0]
+
+
+def test_termux_install_only_preserves_native_protection(monkeypatch):
+    """Defer final checks without bypassing native protection."""
+    import sys
+    from io import StringIO
+    from unittest.mock import Mock
+
+    from forge_ci import provision
+
+    runner = Mock()
+    monkeypatch.setattr(sys, "platform", "android")
+    monkeypatch.setattr(sys, "prefix", "/quality")
+    monkeypatch.setattr(sys, "stdout", StringIO())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["provision", "--install-only", "--", "-e", ".[quality]"],
+    )
+    monkeypatch.setattr(provision.subprocess, "run", runner)
+
+    assert provision.main() == 0
+    commands = [call.args[0] for call in runner.call_args_list]
+    assert len(commands) == 3
+    assert commands[0][3] == "forge_ci.termux_ruff"
+    assert "--only-binary=ruff" in commands[1]
+    assert commands[2][3:] == [
+        "forge_ci.termux_ruff",
+        "--verify-only",
+    ]
