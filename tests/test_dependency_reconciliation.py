@@ -101,3 +101,81 @@ def test_json_dry_run(tmp_path: Path, capsys: CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert json.loads(captured.out)["success"] is True
     assert "Python" in captured.err
+
+
+def test_same_version_vcs_repair_is_targeted_and_idempotent() -> None:
+    """Repair stale provenance without reinstalling unrelated packages."""
+    pin, stale = "a" * 40, "b" * 40
+    target = f"example[extra] @ git+https://example.invalid/library.git@{pin}"
+    dep = revisions.parse_requirement(target, optional=False, extras=())
+    assert dep is not None
+    before = revisions.Status(
+        dep.name,
+        pin,
+        result="revision-mismatch",
+        version="0.3.0",
+        revision=stale,
+        provenance="git",
+    )
+    after = revisions.Status(
+        dep.name,
+        pin,
+        result="matching",
+        version="0.3.0",
+        revision=pin,
+        provenance="git",
+    )
+    with (
+        patch.object(
+            revisions.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0),
+        ) as run,
+        patch.object(
+            revisions,
+            "inspect",
+            side_effect=[before, after, after, after],
+        ),
+    ):
+        assert revisions.reconcile_requirements([(dep, before)], dry_run=False)
+        assert revisions.reconcile_requirements([(dep, after)], dry_run=False)
+    commands = [call.args[0] for call in run.call_args_list]
+    assert len(commands) == 3
+    assert "--force-reinstall" not in commands[0]
+    assert "--no-deps" not in commands[0]
+    assert "--force-reinstall" in commands[1]
+    assert "--no-deps" in commands[1]
+    assert commands[1][-1] == target
+    assert "--force-reinstall" not in commands[2]
+
+
+def test_vcs_repair_reports_expected_and_actual_revision(
+    capsys: CaptureFixture[str],
+) -> None:
+    """Reject stale provenance even when pip succeeds."""
+    pin, stale = "a" * 40, "b" * 40
+    dep = revisions.parse_requirement(
+        f"example @ git+https://example.invalid/library.git@{pin}",
+        optional=False,
+        extras=(),
+    )
+    assert dep is not None
+    status = revisions.Status(
+        dep.name,
+        pin,
+        result="revision-mismatch",
+        version="0.3.0",
+        revision=stale,
+        provenance="git",
+    )
+    with (
+        patch.object(
+            revisions.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0),
+        ),
+        patch.object(revisions, "inspect", return_value=status),
+    ):
+        assert not revisions.reconcile_requirements([(dep, status)], dry_run=False)
+    error = capsys.readouterr().err
+    assert pin in error and stale in error

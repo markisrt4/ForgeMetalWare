@@ -451,11 +451,13 @@ def synchronize(
     verified = inspect(dep)
     if verified.result != "matching":
         print(
-            f"{dep.name}: verification after installation failed ({verified.result}).",
+            f"{dep.name}: verification after installation failed ({verified.result}); "
+            f"expected {dep.revision or verified.expected}, "
+            f"installed {verified.revision or 'unknown provenance'}.",
             file=sys.stderr,
         )
         return False
-    print(f"{dep.name}: verified after installation")
+    print(f"{dep.name}: verified after installation", file=sys.stderr)
     return True
 
 
@@ -499,12 +501,28 @@ def reconcile_requirements(
     verified = True
     for dep, previous in statuses:
         status = inspect(dep)
+        if (
+            dep.revision
+            and status.result
+            in {
+                "revision-mismatch",
+                "source-mismatch",
+                "unverifiable",
+            }
+            and repair_policy(dep, status) == "sync"
+        ):
+            if not synchronize(dep, status, dry_run=False):
+                verified = False
+                continue
+            status = inspect(dep)
         if status.result != "matching" or (
             previous.provenance == "termux-native"
             and (status.provenance != previous.provenance or status.version != previous.version)
         ):
             print(
-                f"{dep.name}: verification after installation failed ({status.result}).",
+                f"{dep.name}: verification after installation failed ({status.result}); "
+                f"expected {status.expected}, "
+                f"installed {status.revision or status.version or 'unavailable'}.",
                 file=sys.stderr,
             )
             verified = False

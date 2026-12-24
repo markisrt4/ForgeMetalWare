@@ -209,7 +209,11 @@ def test_sync_from_selected_interpreter(monkeypatch, tmp_path, mode, expected):
             return subprocess.CompletedProcess(command, 0)
         assert command[:4] == [str(environment), "-m", "pip", "install"]
         assert command[-1] == REQUIREMENT
-        assert "--no-deps" not in command
+        if "--force-reinstall" in command:
+            assert mode == "stale"
+            assert "--no-deps" in command
+        else:
+            assert "--no-deps" not in command
         assert ("--dry-run" in command) == (mode == "dry-run")
         assert kwargs["check"] is False
         if mode == "updated":
@@ -220,7 +224,7 @@ def test_sync_from_selected_interpreter(monkeypatch, tmp_path, mode, expected):
     monkeypatch.setattr(revisions.subprocess, "run", runner)
     flags = ["--dry-run"] if mode == "dry-run" else []
     assert revisions.main(["sync", "Example.Pkg", *flags], root=tmp_path) == expected
-    assert runner.call_count == (2 if mode in {"updated", "matching"} else 1)
+    assert runner.call_count == (2 if mode in {"updated", "matching", "stale"} else 1)
 
 
 def test_actual_interpreter_selection_uses_its_metadata(tmp_path):
