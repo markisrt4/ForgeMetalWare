@@ -10,7 +10,7 @@ targets=$(python3 -I "$root/forge_ci/registry.py" "$registry" "$owner")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 failed=0
-while IFS=$'\t' read -r repo branch _; do
+while IFS=$'\t' read -r repo branch layout; do
     mkdir "$work/$repo"
     encoded=$(jq -rn --arg branch "$branch" '$branch|@uri')
     if ! sha=$(retry_gh_read api "repos/$owner/$repo/commits/$encoded" --jq .sha) ||
@@ -18,6 +18,21 @@ while IFS=$'\t' read -r repo branch _; do
         printf '%s: unable to resolve registered branch %s\n' "$repo" "$branch" >&2
         failed=1
         continue
+    fi
+    if [[ "$layout" == contract ]]; then
+        content=$(retry_gh_read api "repos/$owner/$repo/contents/forge.toml?ref=$sha" --jq .content)
+        base64 --decode <<< "$content" > "$work/$repo/forge.toml"
+        python3 -I - "$root" "$work/$repo" <<'CONTRACT'
+import sys, tomllib
+from pathlib import Path
+root, checkout = map(Path, sys.argv[1:])
+sys.path.insert(0, str(root))
+from forge_core.ecosystem import compatible, requirements
+version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+limits = requirements(tomllib.loads((checkout / "forge.toml").read_text())["platform"])
+if not compatible(version, limits):
+    raise SystemExit("Consumer platform requirements conflict with release")
+CONTRACT
     fi
     if ! content=$(retry_gh_read api "repos/$owner/$repo/contents/forge-ci.toml?ref=$sha" --jq .content) ||
         [[ -z "$content" ]] ||

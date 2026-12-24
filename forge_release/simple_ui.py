@@ -1,0 +1,131 @@
+"""Release-first terminal interface with no repository or workflow administration."""
+
+import argparse
+import sys
+import tomllib
+from pathlib import Path
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+
+from forge_core import theme
+from forge_core.redaction import sanitize
+from forge_release.console import execute
+from forge_release.dashboard import git_context
+from forge_release.evidence import latest
+from forge_release.operations import ApprovalRequired
+from forge_release.provider import GitHub
+from forge_release.release_status import label
+
+
+def start_release(args: argparse.Namespace, console: Console) -> None:
+    """Present one approval and delegate all execution to the release engine."""
+    request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
+    try:
+        execute(request)
+    except ApprovalRequired as exc:
+        if not exc.token:
+            raise
+        console.print(Text(f"Release {args.repository} at {args.revision[:12]}?"))
+        answer = console.input(Text("Confirm release [y/N]: ", style=theme.PROMPT))
+        if answer.strip().lower() != "y":
+            return
+        request.approve = exc.token
+        result = execute(request)
+        show_result(console, result)
+
+
+def show_result(console: Console, result: dict[str, object]) -> None:
+    """Leave a readable final status after a live watch closes."""
+    state = str(result.get("state", "unknown"))
+    style = (
+        theme.SUCCESS
+        if state == "verified"
+        else theme.ERROR
+        if state == "failed"
+        else theme.WARNING
+    )
+    console.print(Text(f"Release status: {state}", style=style))
+    if stage := result.get("stage"):
+        console.print(Text(f"Stage: {label(str(stage))}", style=theme.BODY))
+
+
+def simple_dashboard(args: argparse.Namespace) -> int:
+    """Show only release, monitoring, history and exit."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise ValueError("Interactive terminal required")
+    git_context(args)
+    if not args.repository:
+        raise ValueError("Open a GitHub repository before launching Forge Release")
+    console = Console()
+    provider = GitHub(args.repository)
+    version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+    while True:
+        published = "Unavailable"
+        try:
+            releases = provider.releases()
+            tags = [
+                r["tag_name"] for r in releases if not r.get("draft") and not r.get("prerelease")
+            ]
+            published = tags[0] if tags else "None"
+        except (OSError, ValueError, KeyError):
+            releases = []
+        content = Text(style=theme.BODY)
+        content.append(args.repository + "\n", style=f"bold {theme.BODY}")
+        content.append("Branch: ", style=theme.SECONDARY)
+        content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
+        content.append("Published: ", style=theme.SECONDARY)
+        content.append(
+            published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING
+        )
+        content.append("    Next release: ", style=theme.SECONDARY)
+        content.append(str(version) + "\n\n", style=theme.PRIMARY)
+        for number, menu_label in enumerate(
+            (f"Release {version}", "Monitor existing release", "Release history", "Exit"), 1
+        ):
+            content.append(f"  {number}  ", style=theme.MENU_NUMBER)
+            content.append(menu_label + "\n", style=theme.PRIMARY if number == 1 else theme.BODY)
+        console.clear()
+        console.print(
+            Panel(
+                content,
+                title=Text("Forge Release", style=theme.TITLE),
+                border_style=theme.BORDER,
+                padding=(1, 2),
+            )
+        )
+        try:
+            choice = console.input(Text("Select [1-4]: ", style=theme.PROMPT)).strip().lower()
+            if choice in {"4", "q", ""}:
+                return 0
+            if choice == "1":
+                if not args.branch:
+                    raise ValueError("Switch to a named source branch before releasing")
+                start_release(args, console)
+            elif choice == "2":
+                saved = latest("watch", args.repository)
+                if not saved.get("runs"):
+                    raise ValueError("No recorded release workflow")
+                request = argparse.Namespace(
+                    **dict(
+                        vars(args),
+                        action="watch",
+                        run=saved["runs"],
+                        revision=saved["revision"],
+                    )
+                )
+                result = execute(request)
+                show_result(console, result)
+            elif choice == "3":
+                for release in releases:
+                    console.print(
+                        Text(f"{release['tag_name']}  {release.get('published_at') or ''}")
+                    )
+            else:
+                continue
+        except (OSError, ValueError, KeyError) as exc:
+            console.print(Text(sanitize(str(exc)), style=theme.ERROR))
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        console.input(Text("Enter to return ", style=theme.PROMPT))

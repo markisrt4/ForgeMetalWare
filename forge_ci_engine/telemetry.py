@@ -10,6 +10,7 @@ from forge_core.resources import detect
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--forge-require-native", action="store_true")
     parser.addoption("--forge-release-validation", action="store_true")
 
 
@@ -41,6 +42,7 @@ class Measurements:
         self.failures = 0
         self.workers = 0
         self.executed = 0
+        self.native_skipped = False
         self.duration = 0.0
 
     @pytest.hookimpl(optionalhook=True)
@@ -65,6 +67,8 @@ class Measurements:
             self.first = time.perf_counter()
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.skipped and "test_native_" in report.nodeid:
+            self.native_skipped = True
         if report.when == "call":
             self.executed += 1
         self.duration += report.duration
@@ -75,6 +79,9 @@ class Measurements:
             and session.config.getoption("forge_release_validation")
             and (not self.executed or self.failures)
         ):
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        if self.native_skipped and session.config.getoption("forge_require_native"):
+            print("Native integration tests skipped")
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
         reporter = session.config.pluginmanager.get_plugin("terminalreporter")
         if reporter is None:

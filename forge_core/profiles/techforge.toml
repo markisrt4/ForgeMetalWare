@@ -1,0 +1,15 @@
+name = "M.R. TechForge"
+provider = "github"
+owner = "markisrt4"
+distribution = "markisrt4/ForgeMetalWare"
+registry = "repositories.toml"
+[platform]
+minimum = "0.12.2"
+channel = "stable"
+[policy]
+branch = "main"
+qualification = ["self-quality.yml", "native-certification.yml"]
+approval = "exact"
+[channels]
+stable = "channels/stable"
+candidate = "channels/candidate"

@@ -317,10 +317,10 @@ def test_release_dispatch_has_read_only_verification():
     """The CI actor must verify a manual release run without entering correction."""
     workflow = WORKFLOW.with_name("self-quality.yml").read_text()
     verify, correct = workflow.split("\n  correct:\n")
-    assert (
-        "github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')"
-        in verify
-    )
+    assert "github.event_name == 'workflow_dispatch' ||" in verify
+    assert "startsWith(github.ref" not in verify
+    assert "if: github.event_name == 'push' &&" in correct
+    assert "workflow_dispatch" not in correct
     assert "contents: read" in verify and "contents: write" not in verify
     assert "persist-credentials: false" in verify
     assert "refs/heads/release/" not in correct
@@ -336,3 +336,42 @@ def test_native_image_provides_host_readiness_python():
     text = image.read_text()
     assert "python-is-python3" in text
     assert "RUN python --version" in text
+
+
+def test_native_image_provides_runtime_dependencies():
+    """Mounted Forge source requires all declared runtime packages in the OCI image."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+
+    root = WORKFLOW.parents[2]
+    image = (root / "development/containers/native/Containerfile").read_text()
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    names = {Requirement(dep).name.lower() for dep in project["dependencies"]}
+    for name in names:
+        package = "yaml" if name == "pyyaml" else name
+        assert f"python3-{package}" in image.split()
+    assert 'python -c "import packaging, rich, yaml"' in image
+    certify = (root / "development/containers/native/certify.py").read_text()
+    assert "import forge_ci.cli; import forge_ci.consumer" in certify
+
+
+def test_package_validation_provisions_native_tools():
+    """Release-mode pytest cannot qualify a runner that skips native integration tests."""
+    workflow = WORKFLOW.with_name("platform-package.yml").read_text()
+    provisioning = workflow.split("- name: Install native qualification tools", 1)[1]
+    install, validate = provisioning.split("- name: Validate and package", 1)
+    assert "sudo apt-get update" in install
+    for tool in (
+        "clang",
+        "clang-format",
+        "clang-tidy",
+        "gcc",
+        "g++",
+        "cmake",
+        "make",
+        "doxygen",
+        "graphviz",
+    ):
+        assert tool in install.split()
+    assert "development/package_candidate.sh" in validate

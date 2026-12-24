@@ -30,6 +30,21 @@ def verify_pins(
         sha = read(f"{prefix}/commits/{quote(branch, safe='')}")["sha"]
         if not re.fullmatch("[0-9a-f]{40}", sha):
             raise ValueError("Invalid consumer revision")
+        if layout == "contract":
+            import tomllib
+
+            from forge_core.ecosystem import compatible, requirements
+
+            entry = read(f"{prefix}/contents/forge.toml?ref={sha}")
+            if entry["type"] != "file" or entry["encoding"] != "base64":
+                raise ValueError("Unsupported consumer contract")
+            limits = requirements(
+                tomllib.loads(base64.b64decode(entry["content"]).decode())["platform"]
+            )
+            if not compatible(version, limits):
+                raise ValueError(f"Incompatible platform requirements in {name}")
+            revisions[name] = sha
+            continue
         pins = set()
         for path, pattern in APPLICATION if layout == "application" else [INSTALLER]:
             entry = read(f"{prefix}/contents/{path}?ref={sha}")

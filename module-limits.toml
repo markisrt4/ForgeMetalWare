@@ -3,8 +3,8 @@ max_lines = 1675
 reason = "Freeze the existing cli implementation at its strict-format baseline pending extraction."
 
 ["forge_ci/revisions.py"]
-max_lines = 771
-reason = "Freeze the existing revisions implementation at its strict-format baseline pending extraction."
+max_lines = 782
+reason = "Bounded native compatibility correction pending extraction."
 
 ["forge_core/clipboard.py"]
 max_lines = 607

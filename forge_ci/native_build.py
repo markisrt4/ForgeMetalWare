@@ -139,7 +139,12 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         if binary:
             info = Path(binary).stat()
             tools[binary] = (info.st_size, info.st_mtime_ns, info.st_ino)
-    context = [configure, platform.machine(), tools, {k: environment.get(k) for k in inputs}]
+    context: list[object] = [
+        configure,
+        platform.machine(),
+        tools,
+        {k: environment.get(k) for k in inputs},
+    ]
     toolchain = environment.get("CMAKE_TOOLCHAIN_FILE")
     if toolchain:
         for directory in (target, source):

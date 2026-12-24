@@ -340,8 +340,9 @@ def test_quality_stage_blocks_pytest_and_ruff(tmp_path):
 def test_hosted_provisioning_checks_with_consumer_interpreter():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / ".github/workflows/hosted-validation.yml").read_text()
-    assert workflow.index("consumer setup &&") < workflow.index("consumer dependencies check")
-    assert workflow.index("consumer dependencies check") < workflow.index("consumer validate")
+    gate = "consumer quality --check --plain"
+    assert workflow.index("consumer setup &&") < workflow.index(gate)
+    assert workflow.count(gate) == 1 and "pip check" not in workflow
     action = (root / ".github/actions/provision-quality/action.yml").read_text()
     assert '.venv-quality/bin/python -I "$verifier" check' in action
     assert '--quality-extras "$TARGET_REPO"' in action

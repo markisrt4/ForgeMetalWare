@@ -18,9 +18,9 @@ from typing import IO, Any
 from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import copy, quality_report
 from forge_ci.clipboard_session import submit
-from forge_ci.policy import DEFAULT_LOG_RETENTION
+from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
 from forge_core.diagnostic_store import DiagnosticStore
-from forge_core.executions import record
+from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.process_control import run_owned
 
@@ -61,8 +61,18 @@ def run_logged(
     print(heading, flush=True)
     log.write((heading + "\n").encode())
     log.flush()
+    return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+
+
+def run_followed(
+    log: IO[bytes],
+    renderer: LiveReport | None,
+    runner: Callable[..., subprocess.CompletedProcess[Any]],
+    command: list[str],
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[Any]:
+    """Follow subprocess output without changing the persistent log's write offset."""
     start = log.tell()
-    renderer = _active_renderer.get()
     finished = threading.Event()
 
     def follow() -> None:
@@ -92,12 +102,14 @@ def run_logged(
     try:
         result = runner(command, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     finally:
-        log.flush()
-        finished.set()
-        follower.join()
+        try:
+            log.flush()
+        finally:
+            finished.set()
+            follower.join()
         log.seek(0, os.SEEK_END)
     if errors:
-        raise OSError("Native log streaming failed") from errors[0]
+        raise OSError("Diagnostic log streaming failed") from errors[0]
     return result
 
 
@@ -107,8 +119,10 @@ def validate_native(
     *,
     fail_fast: bool,
     plain: bool = False,
+    profile: str = "smart",
 ) -> int:
     """Execute native gates with persistent logs and focused clipboard diagnostics."""
+    before = revision(root)
     state = os.environ.get("XDG_STATE_HOME") or tempfile.gettempdir()
     directory = Path(state) / "forge-ci"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -124,6 +138,8 @@ def validate_native(
         except OSError as exc:
             print(f"Log retention warning: {exc}", file=sys.stderr)
     results: list[tuple[str, str, float, int | None]] = []
+    if profile == "quick":
+        results.append(("Native tests", "SKIP", 0.0, None))
     labeled: list[tuple[str, int, int]] = []
     ranges: list[tuple[int, int]] = []
     status = 0
@@ -169,10 +185,13 @@ def validate_native(
                     log.write((str(exc) + "\n").encode())
                     code = 1
                 outcome = "CANCELLED" if code == 130 else "FAIL" if code else "PASS"
+                if name == "Native documentation" and code == DOCUMENTATION_WARNING:
+                    outcome = "WARN"
                 results.append((name, outcome, time.monotonic() - started, code))
                 renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))
                 if code:
-                    status = 130 if code == 130 else 1
+                    if outcome != "WARN":
+                        status = 130 if code == 130 else 1
                     labeled.append((name, start, log.tell()))
                     ranges.append((start, log.tell()))
         finally:
@@ -180,7 +199,9 @@ def validate_native(
             renderer.close()
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
-        record(root, "native", results, status, log, labeled, repr(sys.argv[1:]))
+        status = record(
+            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile
+        )
         summary = validation_summary(results, status)
         if not (was_live and status):
             print(summary, flush=True)

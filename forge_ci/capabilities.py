@@ -137,30 +137,10 @@ def dispatch(root: Path, action: str, args: list[str]) -> int | None:
         from forge_ci import governance
 
         return governance.run(root, args)
-    if action in {"consumer", "consumer-setup"}:
-        from forge_ci import consumer
+    if action in SPECIAL and action not in {"capabilities", "governance", "responsibility"}:
+        from forge_ci.command_dispatch import dispatch as dispatch_existing
 
-        return consumer.setup(root) if action == "consumer-setup" else consumer.main(root, args)
-    if action == "metrics":
-        from forge_ci import metrics
-
-        return metrics.main(root, args)
-    if action in {"repositories", "onboard"}:
-        from forge_ci import onboarding
-
-        return onboarding.main([action, *args], root=root)
-    if action == "dependencies":
-        from forge_ci import revisions
-
-        return revisions.main(args, root=root)
-    if action == "report":
-        from forge_ci import run_report
-
-        return run_report.main(args)
-    if action in {"open-pr", "pr", "watch-ci", "ci-logs"}:
-        from forge_ci import github_tools
-
-        return github_tools.main(["--repo", str(root), action, *args])
+        return dispatch_existing(["--repo", str(root), action, *args])
     if action == "capabilities":
         parser = argparse.ArgumentParser(prog="forge-ci capabilities")
         output = parser.add_mutually_exclusive_group()

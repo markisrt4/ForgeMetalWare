@@ -63,7 +63,7 @@ def test_upgrade(tmp_path: Path) -> None:
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-        if name.startswith(("scripts/", "ci/")):
+        if name.startswith(("scripts/", "ci/")) and name != "ci/forge.lock":
             path.chmod(0o755)
     lock = tmp_path / "ci/forge.lock"
     before = lock.read_bytes()
@@ -91,6 +91,8 @@ def test_upgrade(tmp_path: Path) -> None:
     assert lock.read_bytes() == before
     args.append(hashlib.sha256(manifest.encode()).hexdigest())
     consumer.main(tmp_path, [*args, "--dry-run"])
+    assert lock.read_bytes() == before
+    assert consumer.main(tmp_path, [*args, "--version", "../unsafe"]) == 1
     assert lock.read_bytes() == before
     assert consumer.main(tmp_path, args) == 0
     assert "0.13.0" in lock.read_text()

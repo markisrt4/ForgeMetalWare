@@ -55,27 +55,24 @@ def verify_candidate(directory: Path, version: str, sha: str) -> str:
 
 def github(endpoint: str, data: dict[str, object] | None = None) -> Any:
     """Use authenticated gh without echoing API response bodies on failure."""
-    command = ["gh", "api", "--hostname", "github.com", endpoint]
-    if data is not None:
-        command.extend(["--method", "POST", "--input", "-"])
-    response = subprocess.run(
-        command,
-        input=json.dumps(data).encode() if data else None,
-        capture_output=True,
-        timeout=45,
-        check=False,
-    )
-    if response.returncode:
-        raise OSError("GitHub request failed")
-    return json.loads(response.stdout or b"{}")
+    from forge_release.provider import GitHub, request
+
+    if data and endpoint.endswith("/actions/workflows/package-release.yml/dispatches"):
+        return GitHub("/".join(endpoint.split("/")[1:3])).publish("package-release.yml", data)
+    return request(endpoint, data)
 
 
 def release(args: argparse.Namespace) -> int:
     """Separate local planning, read-only verification, dispatch and recovery."""
     root = Path.cwd()
     repo = args.repository
-    if not valid_repository(repo) or not repo.endswith(("/ForgeMetalWare", "/forge-ci")):
-        raise ValueError("Expected owner/ForgeMetalWare or owner/forge-ci")
+    from forge_core.ecosystem import profile
+
+    policy = profile(getattr(args, "profile", None))
+    if not valid_repository(repo) or (
+        not repo.endswith(("/ForgeMetalWare", "/forge-ci")) and policy.get("distribution") != repo
+    ):
+        raise ValueError("Expected an explicitly configured platform repository")
     targets = release_targets(root / "repositories.toml", repo.split("/")[0])
     if not targets:
         raise ValueError("Empty release enrollment")
@@ -139,6 +136,10 @@ def release(args: argparse.Namespace) -> int:
             and gate["head_repository"]["id"] == remote["id"]
         ):
             raise ValueError("A successful package gate on this revision is required")
+        if os.getenv("FORGE_RUNTIME"):
+            from forge_release.evidence import require_local
+
+            plan["validation"] = require_local(repo, sha)
         approval = f"{repo}@{sha}:{tag}:{digest}"
         plan.update(approval=approval, gate=args.gate)
         if args.action == "verify" or args.dry_run:
@@ -208,10 +209,21 @@ def release(args: argparse.Namespace) -> int:
 
 def main() -> int:
     """Parse explicit release operations. Planning never calls GitHub."""
-    parser = argparse.ArgumentParser(prog="forge-release")
+    from forge_release.console import ACTIONS, console
+
+    if len(sys.argv) > 1 and sys.argv[1] in {"--profile", "--repository", "--repo"}:
+        return console(["dashboard", *sys.argv[1:]])
+    if (len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty()) or (
+        len(sys.argv) > 1 and sys.argv[1] in ACTIONS
+    ):
+        return console(sys.argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="forge-release", epilog="Management commands include " + ", ".join(ACTIONS)
+    )
     parser.add_argument("action", choices=("plan", "verify", "publish", "recover"))
     parser.add_argument("version")
     parser.add_argument("--repository", required=True)
+    parser.add_argument("--profile")
     parser.add_argument("--dist", type=Path, default=Path("dist"))
     parser.add_argument("--graph", type=Path)
     parser.add_argument("--gate", type=int)

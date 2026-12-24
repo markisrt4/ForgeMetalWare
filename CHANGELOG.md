@@ -9,7 +9,21 @@
 - Verify offline dependencies, upgrade consumer locks atomically and report security scanner results.
 - See [migration, limitations and local qualification](docs/releases/0.13.0.md).
 
-## 0.12.1 (unreleased)
+## 0.12.3 (2026-12-23)
+
+- Stabilize release qualification, immutable publication recovery and incremental Python validation.
+- Apply shared terminal branding and workflow/job/step monitoring.
+- See [consumer drift and migration](docs/releases/0.12.3.md).
+
+## 0.12.2
+
+- Add the user-local `forge` manager, verified side-by-side installations and compatibility contracts.
+- Introduce explicit ecosystem profiles, shared workflow templates and contract-based release enrollment.
+- Extend Forge Release with a terminal dashboard, GitHub discovery, restartable monitoring and exact-revision approvals.
+- Keep the existing wheel name, commands, release preflight and legacy consumer pins.
+- See the [installation, migration and qualification guide](docs/releases/0.12.2.md).
+
+## 0.12.1
 
 - Prepare the ForgeMetalWare transition while retaining the forge-ci wheel.
 - Add validation before publication, incremental native builds and consumer locks.

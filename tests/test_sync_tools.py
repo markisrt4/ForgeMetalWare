@@ -125,3 +125,29 @@ def test_sync_installs_missing_rich(toolchain):
     del installed["rich"]
     assert verify_tools.sync_tools() == 0
     assert commands == [["install", "rich>=13"], ["check"]]
+
+
+@pytest.mark.parametrize("version", ["0.17.6", "0.17.8", "0.17.99"])
+def test_termux_ruff_patch_drift(toolchain, monkeypatch, version):
+    installed, commands = toolchain
+    monkeypatch.setattr(verify_tools, "is_termux", lambda: True)
+    installed["ruff"] = version
+    assert verify_tools.verify() == 0
+    assert verify_tools.sync_tools() == 0
+    assert commands == [["check"]]
+
+
+@pytest.mark.parametrize("version", ["0.17.5", "0.18.0", "0.17.8rc1", "invalid"])
+def test_termux_ruff_incompatible(toolchain, monkeypatch, version):
+    installed, commands = toolchain
+    monkeypatch.setattr(verify_tools, "is_termux", lambda: True)
+    installed["ruff"] = version
+    assert verify_tools.sync_tools() == 1
+    assert not commands
+
+
+def test_managed_ruff_patch_drift_rejected(toolchain):
+    installed, commands = toolchain
+    installed["ruff"] = "0.17.8"
+    assert verify_tools.verify() == 1
+    assert not commands

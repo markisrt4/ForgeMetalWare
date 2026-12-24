@@ -15,6 +15,7 @@ targets=$(python3 -I "$root/forge_ci/registry.py" "${FORGE_CI_REGISTRY:-$root/re
 rows=$(printf '%s\t%s\tengine\n' "${central#*/}" "${FORGE_CI_CENTRAL_BRANCH:-main}")
 [[ -z "$targets" ]] || rows+=$'\n'"$targets"
 while IFS=$'\t' read -r repo branch layout; do
+    [[ "$layout" != contract ]] || continue
     git check-ref-format "refs/heads/$branch"
     full="$FORGE_CI_OWNER/$repo"
     test "$(gh api "repos/$full" --jq .default_branch)" = "$branch"

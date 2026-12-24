@@ -5,13 +5,24 @@ import subprocess
 import sys
 from importlib import metadata
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from forge_ci.environment import is_termux, ruff_executable
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.termux_compat import check_dependencies
 
 PYTHON_TOOLS = ("ruff", "mypy", "pytest")
+TERMUX_RUFF_MIN = Version("0.17.6")
+TERMUX_RUFF_MAX = Version("0.18.0")
+
+
+def compatible_ruff(version: str) -> bool:
+    """Accept stable Termux patch releases within the supported series."""
+    try:
+        actual = Version(version)
+    except InvalidVersion:
+        return False
+    return TERMUX_RUFF_MIN <= actual < TERMUX_RUFF_MAX and not actual.is_prerelease
 
 
 def check_tool(tool: str) -> str | None:
@@ -24,7 +35,12 @@ def check_tool(tool: str) -> str | None:
         return f"{tool}: unavailable or failed to report its version ({executable})"
     expected = TOOL_VERSIONS[tool]
     output = result.stdout.strip()
-    if output.split()[:2] != [tool, expected]:
+    parts = output.split()
+    if tool == "ruff" and is_termux():
+        if len(parts) >= 2 and parts[0] == tool and compatible_ruff(parts[1]):
+            return None
+        return f"ruff: supported Termux range >=0.17.6,<0.18.0; got {output} ({executable})"
+    if parts[:2] != [tool, expected]:
         return f"{tool}: expected {expected}, got {output} ({executable})"
     return None
 
@@ -34,8 +50,9 @@ def report_problem(tool: str, problem: str) -> None:
     print(problem, file=sys.stderr)
     if tool == "ruff" and is_termux():
         print(
-            f"Use the Termux package manager (pkg install ruff) to provide Ruff "
-            f"{TOOL_VERSIONS['ruff']}, then run forge-ci sync-tools.",
+            "Inspect pkg policy ruff. If missing, use pkg install ruff; if installed but "
+            "incompatible, select a supported package version or update Forge CI policy. "
+            "Do not blindly upgrade or install pip Ruff.",
             file=sys.stderr,
         )
     else:
@@ -122,7 +139,7 @@ def sync_tools() -> int:
     except (OSError, subprocess.CalledProcessError) as exc:
         print(f"Tool synchronization failed: {exc}", file=sys.stderr)
         return 1
-    print("Pinned quality tools are synchronized.")
+    print("Quality tools satisfy the platform version policy.")
     return 0
 
 

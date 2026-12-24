@@ -25,22 +25,19 @@ concurrency:
   group: forge-self-maintenance-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  micro:
-    if: github.event_name == 'push' && github.event.deleted == false
-    uses: ./.github/workflows/fast-quality.yml
-    with:
-      python-version: '3.13'
   verify:
     # A manual release review is read-only, including for the configured CI actor.
     if: >-
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) ||
-      vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name != 'pull_request' && (
+        github.event_name == 'workflow_dispatch' ||
+        vars.FORGE_CI_ACTOR == '' || github.actor != vars.FORGE_CI_ACTOR))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -57,26 +54,12 @@ jobs:
       - name: Validate checkout
         run: |
           set -euo pipefail
-          forge-ci dependencies check
-          ruff check .
-          ruff format --check .
-          python -m mypy --strict
-          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/self-tests.xml"
-          python - <<'PYTEST'
-          import os
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          report = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "self-tests.xml")
-          if any("test_native_" in case.attrib.get("classname", "")
-                 and case.find("skipped") is not None for case in report.iter("testcase")):
-              raise SystemExit("Native integration tests skipped")
-          PYTEST
-          python -m build --outdir "$RUNNER_TEMP/distributions"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          forge-ci quality --check --plain
   correct:
-    if: github.event_name != 'pull_request' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
+    if: github.event_name == 'push' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -102,26 +85,10 @@ jobs:
         run: |
           set -euo pipefail
           test -z "$(git diff HEAD)"
-          forge-ci dependencies check
           ruff check --fix --no-unsafe-fixes forge_ci tests scripts forge_ci_engine development infrastructure webhook
           ruff format forge_ci tests scripts forge_ci_engine development infrastructure webhook
-          ruff check forge_ci tests scripts forge_ci_engine development infrastructure webhook
-          ruff format --check forge_ci tests scripts forge_ci_engine development infrastructure webhook
           git diff --binary > "$RUNNER_TEMP/correction.patch"
-          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/self-tests.xml"
-          python - <<'PY'
-          import os
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          report = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "self-tests.xml")
-          skipped = [case.attrib["name"] for case in report.iter("testcase")
-                     if "test_native_" in case.attrib.get("classname", "")
-                     and case.find("skipped") is not None]
-          if skipped:
-              raise SystemExit(f"Native integration tests skipped: {skipped}")
-          PY
-          python -m mypy --strict forge_ci forge_ci_engine/check_docstrings.py forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
-          python -m build --wheel --outdir "$RUNNER_TEMP/wheels"
+          forge-ci quality --check --plain
           git diff --binary | cmp "$RUNNER_TEMP/correction.patch" -
           python - <<'PY'
           import subprocess

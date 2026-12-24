@@ -1,0 +1,93 @@
+name: Shared platform validation
+on:
+  workflow_call:
+    inputs:
+      distribution:
+        required: true
+        type: string
+      channel:
+        default: stable
+        type: string
+      revision:
+        default: ''
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          path: consumer
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Resolve channel once and record the reusable workflow revision
+        id: selection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.distribution }}
+          CHANNEL: ${{ inputs.channel }}
+          EXACT: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$CHANNEL" == stable || "$CHANNEL" == candidate ]]
+          sha="$EXACT"
+          if [[ -z "$sha" ]]; then
+            sha=$(gh api "repos/$SOURCE/commits/channels/$CHANNEL" --jq .sha)
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"             --jq '.referenced_workflows[] | select(.path | contains("/.github/workflows/platform-validation.yml@")) | .sha')
+          [[ "$workflow" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "workflow=$workflow" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.distribution }}
+          ref: ${{ steps.selection.outputs.sha }}
+          persist-credentials: false
+          path: platform
+      - name: Prepare isolated platform and consumer environments
+        env:
+          EXPECTED: ${{ steps.selection.outputs.sha }}
+          WORKFLOW_SHA: ${{ steps.selection.outputs.workflow }}
+        run: |
+          set -euo pipefail
+          test "$(git -C platform rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C consumer rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir evidence
+          python -m pip wheel --no-deps ./platform -w evidence
+          cp platform/scripts/bootstrap_quality.sh evidence/
+          echo "$EXPECTED" > evidence/REVISION
+          echo "$GITHUB_SHA" > evidence/CONSUMER
+          echo "$WORKFLOW_SHA" > evidence/WORKFLOW
+          (cd evidence && sha256sum bootstrap_quality.sh *.whl > SHA256SUMS)
+          python -m venv "$RUNNER_TEMP/manager"
+          "$RUNNER_TEMP/manager/bin/python" -m pip install evidence/*.whl
+          version=$(python -c 'import tomllib;print(tomllib.load(open("platform/pyproject.toml","rb"))["project"]["version"])')
+          echo "$version" > evidence/VERSION
+          "$RUNNER_TEMP/manager/bin/forge" install --dist evidence --version "$version" --sha256 "$(sha256sum evidence/SHA256SUMS | cut -d' ' -f1)"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Provision native tools for CMake consumers
+        if: hashFiles('consumer/**/CMakeLists.txt') != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 libclang-rt-18-dev gcc g++ cmake make doxygen ccache
+      - name: Provision and run mandatory consumer validation
+        working-directory: consumer
+        run: |
+          set -euo pipefail
+          forge-ci consumer audit --shared --json
+          forge init --provision
+          ci/forge quality --check --plain
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: forge-evidence-${{ steps.selection.outputs.sha }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error

@@ -105,7 +105,7 @@ fi
     )
 
 
-def register_commands(home: Path, scripts: Path) -> bool:
+def register_commands(home: Path, scripts: Path, *, platform: bool = False) -> bool:
     """Register Forge CI's entry points and report whether every name is usable."""
     local_bin = home / ".local/bin"
     managed = home / ".local/share/forge-ci/commands"
@@ -118,7 +118,7 @@ def register_commands(home: Path, scripts: Path) -> bool:
         if entry.group == "console_scripts"
     ]
     if not entries or any(
-        not re.fullmatch(r"forge-[a-z0-9-]+", name)
+        not re.fullmatch(r"forge(?:-[a-z0-9-]+)?", name)
         or not (scripts / name).is_file()
         or not os.access(scripts / name, os.X_OK)
         for name in entries
@@ -135,6 +135,11 @@ def register_commands(home: Path, scripts: Path) -> bool:
             pointer = managed / name
             target = scripts / name
             launcher = _launcher(shell, scripts, name)
+            if platform:
+                launcher = (
+                    f"#!{shell}\n{LAUNCHER_MARKER}\n# ForgeMetalWare platform\n"
+                    f'exec {shlex.quote(str(scripts / "python"))} -I -m forge_ci.platform {name} "$@"\n'
+                )
             existing = None
             if pointer.exists() or pointer.is_symlink():
                 if pointer.is_file() and not pointer.is_symlink():
@@ -146,6 +151,8 @@ def register_commands(home: Path, scripts: Path) -> bool:
                     )
                     available = False
                     continue
+            if not platform and existing and b"# ForgeMetalWare platform" in existing:
+                continue
             owned = destination.is_symlink() and Path(os.readlink(destination)) in {
                 pointer,
                 target,
@@ -157,6 +164,26 @@ def register_commands(home: Path, scripts: Path) -> bool:
                     file=sys.stderr,
                 )
                 available = False
+                continue
+            if platform:
+                # The initial dispatcher remains available to every installed version.
+                # Retain original managed files for migration recovery.
+                if existing is None or b"# ForgeMetalWare platform" not in existing:
+                    if existing is not None:
+                        backup = managed / (name + ".legacy")
+                        if backup.exists() or backup.is_symlink():
+                            raise OSError(f"Existing launcher backup {backup}")
+                        pointer.rename(backup)
+                    with pointer.open("x") as stream:
+                        stream.write(launcher)
+                pointer.chmod(0o755)
+                if not owned or os.readlink(destination) != str(pointer):
+                    if owned or stale:
+                        backup = local_bin / (name + ".legacy")
+                        if backup.exists() or backup.is_symlink():
+                            raise OSError(f"Existing command backup {backup}")
+                        destination.rename(backup)
+                    destination.symlink_to(pointer)
                 continue
             if existing != launcher.encode() or not os.access(pointer, os.X_OK):
                 with tempfile.TemporaryDirectory(dir=managed) as work:

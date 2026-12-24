@@ -1,9 +1,20 @@
 # ForgeMetalWare
 
-Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
-The wheel remains forge-ci. See [migration and acceptance](docs/releases/0.13.0.md).
+ForgeMetalWare is the development, validation, security audit and release management platform.
+Its source repository is [markisrt4/ForgeMetalWare](https://github.com/markisrt4/ForgeMetalWare).
+The independent public distribution repository remains [markisrt4/forge-ci-dist](https://github.com/markisrt4/forge-ci-dist).
 
-Centralized quality automation for M.R. TechForge repositories
+Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
+The Python distribution remains `forge-ci`. The `forge` command manages shared platform installations; `forge-ci` validates projects, `forge-audit` audits security, and `forge-release` manages releases. See the [shared installation and release guide](docs/releases/0.12.2.md)
+for standalone setup, channel selection, migration and the release dashboard.
+
+See [0.13.0 engineering reports and acceptance](docs/releases/0.13.0.md).
+
+See [Consumer drift and migration](docs/releases/0.12.3.md) for the shared and locked contracts.
+
+See [incremental Python testing](docs/incremental-python-testing.md) for Quick and Smart validation.
+
+M.R. TechForge is one optional ecosystem profile.
 See [Operate a centralized Forge CI repository](docs/centralized-ci.md) for local and hosted onboarding and optional VPS deployment.
 
 See [Verify Python dependency revisions](docs/dependency-revisions.md) for declaration, installer, and runtime integration.
@@ -365,6 +376,14 @@ mode and atomically replaces the user-local launcher in `~/.local/bin`.
 Keep that directory on PATH. No virtual environment activation is required
 for the launcher. Restart the Termux listener after updating its source.
 
+Use `forge-clipboard --max-bytes 32768 --summary FILE` to preview a bounded
+report. The flag overrides `FORGE_CLIPBOARD_MAX_BYTES` (default 131072,
+minimum 1024). Clipboard transports may impose smaller limits. Oversized
+reports prioritize revision, outcome, log path, errors and traceback lines.
+Omission counts describe the report after summarization. `--json` emits
+compact history with omitted record counts when truncated. Use
+`forge-clipboard --full FILE` for unfiltered input subject to transport limits.
+
 `forge-clipboard --probe` reports relay connectivity and advertised readback
 support without changing the clipboard. Advertised support is not proof of
 Android clipboard access. Use `forge-clipboard --full --verify FILE` to compare
@@ -403,7 +422,7 @@ continues to disable persistence. Clipboard delivery does not affect gate status
 
 ## ForgeMetalWare development
 
-The installed package exposes forge-ci, forge-audit and forge-release.
+The installed package exposes `forge`, `forge-ci`, `forge-audit`, `forge-release` and `forge-clipboard`.
 See the [0.11.0 candidate checklist](docs/releases/0.11.0.md) for validation,
 privacy boundaries and release authorization. The published 0.10.4 assets
 remain unchanged.

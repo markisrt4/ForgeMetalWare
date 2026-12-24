@@ -1,0 +1,5 @@
+name = "Standalone"
+provider = "local"
+[platform]
+minimum = "0.12.2"
+channel = "stable"

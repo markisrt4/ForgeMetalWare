@@ -1,6 +1,26 @@
 """Shared Python quality policy and tool version requirements."""
 
-from typing import Final
+import argparse
+from typing import Any, Final
+
+from forge_core.documentation import DOCUMENTATION_WARNING, documentation_status
+
+__all__ = [
+    "DEFAULT_FAULTHANDLER_TIMEOUT",
+    "DEFAULT_LOG_RETENTION",
+    "DEFAULT_MODULE_LIMIT",
+    "DEFAULT_TEST_TIMEOUT",
+    "DOCUMENTATION_CHECKS",
+    "DOCUMENTATION_WARNING",
+    "MANDATORY_STAGES",
+    "POLICY_VERSION",
+    "TOOL_VERSIONS",
+    "documentation_status",
+    "missing_stages",
+    "severity_options",
+    "validate_severity",
+    "validation_stages",
+]
 
 POLICY_VERSION: Final = 1
 TOOL_VERSIONS: Final = {
@@ -30,3 +50,45 @@ def missing_stages(stages: list[str], *, application: bool = False) -> tuple[str
         for stage in MANDATORY_STAGES
         if stage not in stages and not (application and stage == "build")
     )
+
+
+DOCUMENTATION_CHECKS = (
+    "forge_ci_engine.check_docstrings",
+    "forge_ci.interface_docs",
+    "forge_ci.doxygen",
+)
+
+
+def validate_severity(value: object, parser: argparse.ArgumentParser) -> None:
+    """Reject unknown categories and levels before executing checks."""
+    if (
+        not isinstance(value, dict)
+        or value.keys() - {"documentation", "annotations"}
+        or any(level not in ("warning", "error") for level in value.values())
+    ):
+        parser.error("severity requires documentation or annotations set to warning or error")
+
+
+def severity_options(settings: dict[str, str]) -> list[str]:
+    """Use identical defaults for installed validators and native adapters."""
+    return [settings.get(key, "warning") for key in ("documentation", "annotations")]
+
+
+def validation_stages(quality: dict[str, Any], *, strict: bool, application: bool) -> list[str]:
+    """Resolve and validate the same stages for execution and consumer review."""
+    stages = quality.get(
+        "stages",
+        [stage for stage in MANDATORY_STAGES if not (application and stage == "build")]
+        if strict
+        else ["check", "types", "test", "docs", "size"],
+    )
+    if (
+        not isinstance(stages, list)
+        or not stages
+        or any(not isinstance(stage, str) or stage not in MANDATORY_STAGES for stage in stages)
+        or len(set(stages)) != len(stages)
+    ):
+        raise ValueError("Invalid quality stages")
+    if strict and missing_stages(stages, application=application):
+        raise ValueError("Policy requires all mandatory validation stages")
+    return stages

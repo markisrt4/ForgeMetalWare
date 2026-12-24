@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
+
 
 def prerequisite(command: list[str], action: str) -> bool:
     """Identify environment setup commands that block dependent execution."""
@@ -21,6 +23,8 @@ MANDATORY_RUFF_RULES = "E9,F821,F822,F823"
 
 def stage_outcome(command: list[str], result: int) -> str:
     """Treat lint findings as advisory only when a mandatory pass follows."""
+    if result == DOCUMENTATION_WARNING and any(item in command for item in DOCUMENTATION_CHECKS):
+        return "WARN"
     if result == 0:
         return "PASS"
     if (

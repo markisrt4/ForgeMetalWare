@@ -1,17 +1,19 @@
 """Report a deterministic quality environment fingerprint without network access."""
 
 import argparse
+import ast
 import hashlib
 import os
 import shutil
 import sys
 import tomllib
-from importlib import metadata
+from importlib import metadata, util
 from pathlib import Path
 
-from forge_ci.clipboard import clipboard_command
 from forge_ci.environment import is_termux
 from forge_ci_engine.environment import fingerprint
+from forge_core.clipboard import clipboard_command
+from forge_core.toolchain import tool_versions
 
 
 def host_readiness() -> int:
@@ -31,6 +33,43 @@ def host_readiness() -> int:
     if missing:
         print("Run Forge CI scripts/provision_host.sh explicitly to repair prerequisites.")
     return int(bool(missing))
+
+
+def checkout_source_drift(root: Path) -> list[str]:
+    """Compare installed engine sources with the checkout, including same-version builds."""
+    drift = []
+    for package in ("forge_ci", "forge_ci_engine", "forge_core", "forge_release"):
+        source = root / package
+        if not source.is_dir():
+            continue
+        for path in sorted(source.rglob("*.py")):
+            relative = path.relative_to(source)
+            parts = list(relative.with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            name = ".".join([package, *parts])
+            try:
+                spec = util.find_spec(name)
+            except (ImportError, ValueError):
+                spec = None
+            if path.name == "__init__.py" and spec and not spec.origin:
+                # A namespace parent can replace a docstring-only initializer.
+                body = ast.parse(path.read_text(encoding="utf-8")).body
+                if not body or (
+                    len(body) == 1
+                    and isinstance(body[0], ast.Expr)
+                    and isinstance(body[0].value, ast.Constant)
+                    and isinstance(body[0].value.value, str)
+                ):
+                    continue
+            target = Path(spec.origin) if spec and spec.origin else None
+            if (
+                target is None
+                or not target.is_file()
+                or (target.resolve() != path.resolve() and target.read_bytes() != path.read_bytes())
+            ):
+                drift.append(f"{package}/{relative}")
+    return drift
 
 
 def verify_checkout_version(root: Path) -> int:
@@ -62,7 +101,18 @@ def verify_checkout_version(root: Path) -> int:
     print(f"Forge CI installed version: {installed}")
 
     if installed == expected:
-        return 0
+        try:
+            drift = checkout_source_drift(root)
+        except OSError as exc:
+            print(f"Cannot compare installed engine sources: {exc}")
+            return 1
+        if not drift:
+            return 0
+        print("Installed engine source differs from checkout:")
+        for path in drift[:10]:
+            print(f"  {path}")
+        if len(drift) > 10:
+            print(f"  ... {len(drift) - 10} more files")
 
     print("Forge CI installation does not match the checkout.")
     print(f"Python: {sys.executable}")
@@ -84,7 +134,8 @@ def main() -> int:
     status = verify_checkout_version(root)
     if status:
         return status
-    digest = fingerprint(root)
+    tools = tool_versions()
+    digest = fingerprint(root, tools=tools)
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
     baseline = Path(sys.prefix) / f".forge-environment-{key}.sha256"
     if args.record:
@@ -100,6 +151,8 @@ def main() -> int:
     else:
         print("No provisioning baseline; run forge-ci setup-tools.")
     print(f"Python: {sys.executable}")
+    for name, version in tools.items():
+        print(f"Tool {name}: {version}")
     print(f"Environment fingerprint: {digest}")
     return 0
 

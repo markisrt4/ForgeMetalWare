@@ -380,6 +380,7 @@ def main() -> int:
     mode.add_argument("--diff", action="store_true", help="Preview safe structural fixes")
     parser.add_argument("--root", type=Path, default=SOURCE_ROOT)
     parser.add_argument("--vocabulary", type=Path, help="JSON parameter descriptions")
+    parser.add_argument("--severity", nargs=2, choices=("warning", "error"))
     args = parser.parse_args()
     vocabulary: dict[str, str] = {}
     if args.vocabulary:
@@ -402,6 +403,10 @@ def main() -> int:
     for error in errors:
         print(f"  {error}")
     print(f"\n{len(errors)} documentation error(s) found.")
+    if args.severity:
+        from forge_core.documentation import documentation_status
+
+        return documentation_status(errors, args.severity)
     return 1
 
 

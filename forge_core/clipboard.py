@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import json
 import os
 import re
 import shlex
@@ -18,7 +17,9 @@ from pathlib import Path
 from types import FrameType
 from typing import IO
 
-from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.clipboard_progress import compact_pytest
+from forge_core.diagnostic_store import DiagnosticStore, history_json
+from forge_core.diagnostics import fit_report
 
 
 def clipboard_command() -> list[str] | None:
@@ -196,25 +197,7 @@ def quality_report(
     for start, end in ranges:
         log.seek(start)
         section = summarize(log.read(end - start))
-        # Quiet pytest emits progress without a session header. Strip only
-        # before the diagnostic body, never from assertions or tracebacks.
-        lines = section.decode("utf-8", errors="replace").splitlines()
-        boundary = next(
-            (
-                i
-                for i, line in enumerate(lines)
-                if re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line)
-            ),
-            len(lines),
-        )
-        if any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
-            lines = [
-                line
-                for i, line in enumerate(lines)
-                if i >= boundary
-                or not re.fullmatch(r"(?:\S+\.py\s+)?[.FsSxXE]+\s+\[\s*\d+%\]", line)
-            ]
-        sections.append(("\n".join(lines) + "\n").encode())
+        sections.append(compact_pytest(section))
     return sanitize_report(header + b"\n".join(sections))
 
 
@@ -251,12 +234,15 @@ def sanitize_report(data: bytes) -> bytes:
     return text.encode()
 
 
-def bounded_report(data: bytes) -> bytes:
-    """Fit automatic reports within configured and transport byte limits."""
-    try:
-        limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
-    except ValueError:
-        limit = 131072
+def _output_limit(max_bytes: int | None, *, transport: bool = True) -> int:
+    limit = max_bytes
+    if limit is None:
+        try:
+            limit = max(1024, int(os.environ.get("FORGE_CLIPBOARD_MAX_BYTES", "131072")))
+        except ValueError:
+            limit = 131072
+    if not transport:
+        return limit
     limit = min(limit, MAX_RELAY_BYTES)
     command = clipboard_command()
     if command and Path(command[0]).name == "termux-clipboard-set":
@@ -267,16 +253,12 @@ def bounded_report(data: bytes) -> bytes:
         and os.environ.get("SSH_CONNECTION")
     ):
         limit = min(limit, 75000)
-    if len(data) <= limit:
-        return data
-    marker = b"\n[Report truncated; consult the full diagnostic log listed above.]\n"
-    available = limit - len(marker)
-    head = available // 2
-    return (
-        data[:head].decode("utf-8", errors="ignore").encode()
-        + marker
-        + data[-(available - head) :].decode("utf-8", errors="ignore").encode()
-    )
+    return limit
+
+
+def bounded_report(data: bytes, max_bytes: int | None = None) -> bytes:
+    """Fit automatic and interactive reports within transport limits."""
+    return fit_report(data, _output_limit(max_bytes))
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
@@ -476,7 +458,13 @@ def main() -> int:
         action="store_true",
         help="Select open diagnostics even when stdin is redirected",
     )
+    parser.add_argument(
+        "--max-bytes", type=int, help="Report byte limit (minimum 1024, default 131072)"
+    )
     args = parser.parse_args()
+    if args.max_bytes is not None and args.max_bytes < 1024:
+        parser.error("--max-bytes must be at least 1024")
+    limit = _output_limit(args.max_bytes, transport=False)
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
         if path and probe_relay(path):
@@ -547,21 +535,13 @@ def main() -> int:
             if args.history or args.json:
                 reports = store.reports()
                 if args.json:
-                    print(
-                        json.dumps(
-                            {
-                                "branch": store.branch,
-                                **store.history(),
-                                "reports": [
-                                    report.decode("utf-8", errors="replace") for report in reports
-                                ],
-                            }
-                        )
-                    )
+                    sys.stdout.buffer.write(history_json(store, reports, limit))
                 else:
+                    entries = []
                     for index, report in enumerate(reports, 1):
                         header = report.decode("utf-8", errors="replace").splitlines()[:4]
-                        print(f"Report {index}: " + " | ".join(header))
+                        entries.append(f"Report {index}: " + " | ".join(header) + "\n")
+                    sys.stdout.buffer.write(fit_report("".join(entries).encode(), limit))
                 return 0
             data = store.render(last=True) if args.last else store.active()
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
@@ -571,9 +551,9 @@ def main() -> int:
             print("No retained diagnostics." if args.last else "No active diagnostics.")
             return 0
         if args.summary:
-            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.write(fit_report(data, limit))
             return 0
-        return 0 if copy(data, verify=args.verify) else 1
+        return 0 if copy(bounded_report(data, limit), verify=args.verify) else 1
     source = str(args.filename) if args.filename is not None else redirected_file()
     try:
         data = args.filename.read_bytes() if args.filename is not None else sys.stdin.buffer.read()
@@ -582,6 +562,7 @@ def main() -> int:
         return 1
     if not args.full:
         data = summarize(data)
+        data = fit_report(data, limit) if args.summary else bounded_report(data, limit)
     if args.summary:
         sys.stdout.buffer.write(data)
         return 0

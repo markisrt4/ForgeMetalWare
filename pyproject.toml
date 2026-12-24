@@ -7,15 +7,17 @@ name = "forge-ci"
 version = "0.13.0"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
-dependencies = ["packaging>=24", "rich>=13"]
+dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
 
 [project.optional-dependencies]
 analysis = ["tree-sitter>=0.25,<0.27", "tree-sitter-c>=0.23", "tree-sitter-cpp>=0.23"]
+incremental = ["pytest-testmon==2.4.2"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
 
 [project.scripts]
+forge = "forge_ci.platform:main"
 forge-optimize = "forge_ci.optimize:main"
 forge-ci = "forge_ci.cli:main"
 forge-release = "forge_ci.release:main"
@@ -24,11 +26,12 @@ forge-audit-provision = "forge_audit.provision_cli:main"
 forge-clipboard = "forge_ci.clipboard:main"
 
 [tool.setuptools]
-packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_release", "forge_design", "forge_design.tokens"]
+packages = ["forge_ci", "forge_ci_engine", "forge_audit", "forge_core", "forge_core.profiles", "forge_release", "forge_design", "forge_design.tokens"]
 
 [tool.setuptools.package-data]
+"forge_core.profiles" = ["*.toml"]
 forge_design = ["tokens/*.json"]
-forge_ci = ["preflight.cmake"]
+forge_ci = ["preflight.cmake","consumer-manifest.json", "agent_policy.md"]
 forge_ci_engine = ["install_quality_doxygen.sh"]
 
 [tool.ruff]
@@ -48,6 +51,8 @@ files = [
     "forge_ci_engine/telemetry.py",
     "forge_ci_engine/environment.py",
     "forge_ci_engine/stage_cache.py",
+    "forge_ci_engine/incremental.py",
+    "forge_ci_engine/testmon_adapter.py",
     "forge_ci_engine/inputs.py",
     "forge_ci_engine/history.py",
     "forge_ci_engine/selection.py",

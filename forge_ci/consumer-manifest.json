@@ -1,0 +1,34 @@
+{
+  "files": {
+    "ci/dev_check.sh": {
+      "mode": 493,
+      "sha256": "42699fef517e0eeabe872f366ec4246da49f705dd36c6a0c24292acbdd81dc47"
+    },
+    "ci/forge": {
+      "mode": 493,
+      "sha256": "03fa9e889edf3d4484c59cafe7c5efd4130b15d2189490a407dd32fbc65c980d"
+    },
+    "ci/open_pr.sh": {
+      "mode": 493,
+      "sha256": "caa4a4e6ceb35d6225b59111482c6154fa55c8c61dd81a4439863a4b80875a6e"
+    },
+    "ci/setup_quality_env.sh": {
+      "mode": 493,
+      "sha256": "e8849765e4d4d07353e3dd837842957f615b9ea37b3dcbea544b78aecbced65a"
+    }
+  },
+  "mode": "shared",
+  "optional": [
+    "ci/dev_check.sh",
+    "ci/open_pr.sh",
+    "ci/setup_quality_env.sh"
+  ],
+  "release": "0.13.0",
+  "retired": [
+    "ci/forge.lock",
+    "scripts/install_forge_ci.sh",
+    "scripts/install_quality_doxygen.sh",
+    "ci/install_quality_doxygen.sh"
+  ],
+  "schema": 1
+}

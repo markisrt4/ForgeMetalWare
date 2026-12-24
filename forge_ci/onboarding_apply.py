@@ -18,6 +18,7 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
     allowed = {
         "forge-ci.toml",
         "Doxyfile",
+        "AGENTS.md",
         "ci/forge",
         "ci/forge.lock",
         "ci/dev_check.sh",
@@ -38,6 +39,9 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
         ):
             raise ValueError(f"Refusing symlink: {name}")
         if path.exists():
+            if name == "AGENTS.md" and path.is_file():
+                # Onboarding is create-only. Consumer sync merges existing instructions.
+                continue
             if not path.is_file() or path.read_text(encoding="utf-8") != content:
                 raise ValueError(f"Existing consumer file differs: {name}")
         else:

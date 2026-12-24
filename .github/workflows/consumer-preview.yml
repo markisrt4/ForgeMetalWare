@@ -55,5 +55,4 @@ jobs:
             libMusicForge) python -m pip install -e '.[dev,quality,analysis]' ;;
             libNetworkForge) python -m pip install -e '.[dev]' ;;
           esac
-          python -I -m forge_ci.verify_tools
-          forge-ci validate
+          forge-ci quality --check --plain
