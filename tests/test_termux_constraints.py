@@ -29,14 +29,24 @@ def test_native_substitution_does_not_discard_consumer_pins() -> None:
 
 
 @pytest.mark.parametrize("explicit_drop", [False, True])
+@pytest.mark.parametrize("inherited", [False, True])
 def test_termux_pip_preserves_constraints(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, explicit_drop: bool
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    explicit_drop: bool,
+    inherited: bool,
 ) -> None:
     constraints = tmp_path / "constraints.txt"
     constraints.write_text(
         "numpy==2.2.3\nruff==0.17.8\npytest>=9\n",
         encoding="utf-8",
     )
+    ambient = tmp_path / "additional constraints.txt"
+    if inherited:
+        ambient.write_text("packaging>=24\n", encoding="utf-8")
+        monkeypatch.setenv("PIP_CONSTRAINT", f"'{ambient}'")
+    else:
+        monkeypatch.delenv("PIP_CONSTRAINT", raising=False)
     observed: list[tuple[list[str], str]] = []
 
     def fake_run(command: list[str], **kwargs: object) -> Mock:
@@ -60,6 +70,14 @@ def test_termux_pip_preserves_constraints(
     assert len(observed) == 1
     pip_command, content = observed[0]
     assert "--only-binary=ruff" in pip_command
+    files = [
+        pip_command[index + 1]
+        for index, value in enumerate(pip_command[:-1])
+        if value == "-c"
+    ]
+    assert len(files) == (2 if inherited else 1)
+    if inherited:
+        assert files[1] == str(ambient)
     assert "ruff==0.17.8\n" in content
     assert "pytest>=9\n" in content
     assert ("numpy==2.2.3\n" in content) is not explicit_drop

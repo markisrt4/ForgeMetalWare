@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -259,6 +260,13 @@ def main() -> int:
                 command.append("--only-binary=ruff")
             if constraints is not None:
                 command.extend(["-c", str(constraints)])
+            if android and (inherited := os.environ.get("PIP_CONSTRAINT")):
+                try:
+                    inherited_paths = shlex.split(inherited)
+                except ValueError as exc:
+                    parser.error(f"Invalid PIP_CONSTRAINT: {exc}")
+                for path in inherited_paths:
+                    command.extend(["-c", path])
             run("pip", [*command, *requirements])
             if android:
                 run(
