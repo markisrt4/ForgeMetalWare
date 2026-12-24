@@ -5,7 +5,7 @@ import os
 import shutil
 import sqlite3
 from contextlib import closing
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import PackageNotFoundError, PathDistribution, version
 from pathlib import Path
 
 from forge_core.ecosystem import CHANNELS, Record, compatible, location
@@ -117,6 +117,56 @@ def project_environment(root: Path, runtime: Path) -> Path:
     return location() / "projects" / key
 
 
+def command_provenance(home: Path) -> Record:
+    """Inspect PATH and owned launchers without executing any command."""
+    local_bin = home / ".local/bin"
+    managed = home / ".local/share/forge-ci/commands"
+    runtime = home / ".local/share/forge-ci/runtime"
+    host_version: str | None = None
+    if runtime.is_dir() and not runtime.is_symlink():
+        candidates = list(runtime.glob("lib/python*/site-packages/forge_ci-*.dist-info"))
+        if len(candidates) == 1 and candidates[0].is_dir() and not candidates[0].is_symlink():
+            try:
+                host_version = PathDistribution(candidates[0]).version
+            except (OSError, ValueError, TypeError):
+                pass
+
+    report: Record = {}
+    for name in ("forge", "forge-ci", "forge-release"):
+        found = shutil.which(name)
+        public = local_bin / name
+        pointer = managed / name
+        item: Record = {"resolved": found, "kind": "missing"}
+        if found is None:
+            if public.exists() or public.is_symlink():
+                item["kind"] = "not-on-path"
+        elif Path(found).resolve() != public.resolve():
+            item["kind"] = "path-shadowed"
+        elif not (
+            public.is_symlink()
+            and Path(os.readlink(public)) == pointer
+            and pointer.is_file()
+            and not pointer.is_symlink()
+        ):
+            item["kind"] = "unmanaged"
+        else:
+            try:
+                header = pointer.read_text(encoding="utf-8").splitlines()[:4]
+            except (OSError, UnicodeError):
+                header = []
+            if len(header) >= 3 and header[1] == "# Forge CI managed command":
+                if header[2] == "# ForgeMetalWare platform":
+                    item["kind"] = "platform-dispatcher"
+                else:
+                    item["kind"] = "legacy-host-runtime"
+                    item["host_version"] = host_version
+                    item["warning"] = "Legacy launcher bypasses platform version selection"
+            else:
+                item["kind"] = "unrecognized-managed"
+        report[name] = item
+    return report
+
+
 def diagnostics(root: Path) -> Record:
     """Report legacy files and shell commands masking the shared installation."""
     legacy = [
@@ -134,4 +184,8 @@ def diagnostics(root: Path) -> Record:
         found = shutil.which(name)
         if found and Path(found).resolve() != (Path.home() / ".local/bin" / name).resolve():
             shadowed[name] = found
-    return {"legacy": legacy, "shadowed": shadowed}
+    return {
+        "legacy": legacy,
+        "shadowed": shadowed,
+        "commands": command_provenance(Path.home()),
+    }
