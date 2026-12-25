@@ -52,8 +52,16 @@ def test_submodule_boundary(tmp_path: Path) -> None:
     _git(upstream, "init")
     _file(upstream, "bad.py")
     _git(upstream, "add", ".")
-    _git(upstream, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-         "commit", "-m", "fixture")
+    _git(
+        upstream,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "fixture",
+    )
     root = tmp_path / "consumer"
     root.mkdir()
     _git(root, "init")
