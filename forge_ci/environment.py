@@ -29,13 +29,25 @@ def quality_python(root: Path) -> Path:
     return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def check_environment_path(interpreter: Path) -> None:
+    """Reject incomplete or relocated virtual environments before execution."""
+    directory = interpreter.parent.parent
+    config = directory / "pyvenv.cfg"
+    if not config.is_file() or not interpreter.is_file():
+        raise ValueError("Existing quality environment is incomplete; rebuild with setup")
+    for line in config.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "command" and " -m venv " in value:
+            if not value.rstrip().endswith(" " + str(directory.resolve())):
+                raise ValueError("Quality environment relocated; rebuild with setup")
+
+
 def provision(root: Path) -> Path:
     """Create an isolated environment without replacing an existing one."""
     interpreter = quality_python(root)
     directory = root / ".venv-quality"
     if directory.exists():
-        if not (directory / "pyvenv.cfg").is_file() or not interpreter.is_file():
-            raise ValueError("Existing quality environment is incomplete")
+        check_environment_path(interpreter)
     else:
         subprocess.run([sys.executable, "-m", "venv", str(directory)], check=True)
     return interpreter
@@ -56,14 +68,14 @@ def selected_python(root: Path) -> Path | None:
         return interpreter
     quality = quality_python(root)
     if quality.parent.parent.exists():
-        if not (quality.parent.parent / "pyvenv.cfg").is_file() or not quality.is_file():
-            raise ValueError("Existing quality environment is incomplete")
+        check_environment_path(quality)
         return quality
     if sys.prefix != sys.base_prefix and not in_host_runtime():
         return Path(sys.executable)
     directory = root / ".venv"
     interpreter = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if (directory / "pyvenv.cfg").is_file() and interpreter.is_file():
+        check_environment_path(interpreter)
         return interpreter
     return None
 
