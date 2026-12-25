@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import tomllib
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -101,3 +102,26 @@ def _exclusion_reason(
     if not candidate.is_file():
         return "missing or nonregular file"
     return ""
+
+
+def scope_settings(settings: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Validate the shared source ownership policy."""
+    if not isinstance(settings, dict) or settings.keys() - {"exclude", "subsystems"}:
+        raise ValueError("Invalid [scope] policy; expected exclude and subsystems")
+    values: list[tuple[str, ...]] = []
+    for key in ("exclude", "subsystems"):
+        entries = settings.get(key, [])
+        if not isinstance(entries, list) or any(not isinstance(item, str) for item in entries):
+            raise ValueError(f"scope.{key} must be an array of relative path patterns")
+        values.append(_patterns(tuple(entries)))
+    return values[0], values[1]
+
+
+def configured_scope(root: Path) -> SourceScope:
+    """Load the same ownership policy for every managed source operation."""
+    config = root / "forge-ci.toml"
+    if config.is_symlink():
+        raise ValueError("Unsafe source scope configuration")
+    settings = tomllib.loads(config.read_text()) if config.exists() else {}
+    exclusions, subsystems = scope_settings(settings.get("scope", {}))
+    return resolve_scope(root, exclusions=exclusions, subsystems=subsystems)
