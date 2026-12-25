@@ -88,3 +88,26 @@ def test_stale_environment_entrypoint(
     (interpreter.parent / name).write_text(content)
     with pytest.raises(ValueError, match=message):
         selected_python(tmp_path)
+
+
+def test_foreign_environment_not_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing project environment must not select another project's Python."""
+    from forge_ci import environment
+
+    root = tmp_path / "consumer"
+    root.mkdir()
+    monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
+    monkeypatch.setattr(environment.sys, "prefix", str(tmp_path / "foreign"))
+    assert selected_python(root) is None
+
+
+def test_incomplete_legacy_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Do not silently bypass an incomplete legacy project environment."""
+    monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
+    (tmp_path / ".venv").mkdir()
+    with pytest.raises(ValueError, match="incomplete"):
+        selected_python(tmp_path)
