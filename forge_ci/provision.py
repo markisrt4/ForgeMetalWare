@@ -30,7 +30,8 @@ def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
         try:
             name = canonicalize_name(Requirement(requirement).name)
         except InvalidRequirement:
-            name = ""
+            retained.append(line)
+            continue
         if name not in excluded:
             retained.append(line)
     return retained
