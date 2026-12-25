@@ -67,3 +67,24 @@ def test_relocated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         provision(tmp_path)
     config.write_text(f"command = python -m venv {interpreter.parent.parent}\n")
     assert selected_python(tmp_path) == interpreter
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("activate", 'export VIRTUAL_ENV="/old/project/.venv-quality"\n', "activation"),
+        ("pytest", "#!/old/project/.venv-quality/bin/python\n", "launcher"),
+    ],
+)
+def test_stale_environment_entrypoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, content: str, message: str
+) -> None:
+    """Detect stale launchers even without a recorded creation command."""
+    monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
+    interpreter = quality_python(tmp_path)
+    interpreter.parent.mkdir(parents=True)
+    interpreter.touch()
+    (interpreter.parent.parent / "pyvenv.cfg").touch()
+    (interpreter.parent / name).write_text(content)
+    with pytest.raises(ValueError, match=message):
+        selected_python(tmp_path)
