@@ -35,6 +35,7 @@ from forge_ci.environment import (
     provision,
     ruff_executable,
     selected_python,
+    verify_interpreter,
 )
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
@@ -204,10 +205,12 @@ def _main(
     if _config is None and args.action not in {"init", "create-env"}:
         try:
             interpreter = selected_python(root)
-            if interpreter is None and in_host_runtime():
-                parser.error(
+            if interpreter is None and (in_host_runtime() or not hosted):
+                raise ValueError(
                     "No repository quality environment; run the repository bootstrap first."
                 )
+            if args.action not in {"doctor", "setup", "setup-tools"}:
+                verify_interpreter(interpreter or Path(sys.executable), hosted=hosted)
             if interpreter is not None and interpreter != Path(sys.executable):
                 environment = activated_environment(interpreter)
                 print(f"Quality interpreter: {interpreter}", flush=True)
@@ -215,7 +218,10 @@ def _main(
                     [str(interpreter), "-I", "-m", "forge_ci", *arguments],
                     env=environment,
                 )
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            if args.action == "doctor":
+                print(f"Quality environment unavailable: {exc}", file=sys.stderr)
+                return 1
             parser.error(str(exc))
     if args.sync and not _correction_scope:
         if args.action not in {"validate", "fix"}:
