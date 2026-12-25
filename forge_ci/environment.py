@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,34 @@ def check_environment_path(interpreter: Path) -> None:
             and not value.rstrip().endswith(" " + str(directory.resolve()))
         ):
             raise ValueError("Quality environment relocated; rebuild with setup")
+
+    activation = interpreter.parent / "activate"
+    if activation.is_file():
+        for line in activation.read_text(encoding="utf-8").splitlines():
+            assignment = line.strip().removeprefix("export ")
+            if assignment.startswith("VIRTUAL_ENV="):
+                values = shlex.split(assignment.partition("=")[2])
+                if (
+                    len(values) == 1
+                    and Path(values[0]).is_absolute()
+                    and Path(values[0]).resolve() != directory.resolve()
+                ):
+                    raise ValueError("Quality activation path is stale; rebuild with setup")
+    for name in ("forge-ci", "pip", "pytest", "mypy"):
+        launcher = interpreter.parent / name
+        if not launcher.is_file():
+            continue
+        with launcher.open("rb") as stream:
+            header = stream.readline(4096).decode("utf-8", errors="replace").strip()
+        if not header.startswith("#!"):
+            continue
+        target = Path(header[2:].strip())
+        if (
+            target.is_absolute()
+            and target.name.startswith("python")
+            and target.parent.resolve() != interpreter.parent.resolve()
+        ):
+            raise ValueError(f"Quality launcher {name} is stale; rebuild with setup")
 
 
 def provision(root: Path) -> Path:
