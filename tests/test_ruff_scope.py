@@ -26,7 +26,7 @@ def test_scoped_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     from forge_ci_engine.source_scope import SourceScope
 
     monkeypatch.setattr(
-        "forge_ci.ruff_scope.resolve_scope",
+        "forge_ci.ruff_scope.configured_scope",
         lambda root: SourceScope(root, (Path("src/main.py"), Path("excluded.py")), ()),
     )
     plan = [
