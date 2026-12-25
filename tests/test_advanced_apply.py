@@ -1,10 +1,13 @@
 """Exercise conservative advanced correction execution."""
 
+import subprocess
+
 from forge_ci.advanced_apply import apply_safe
 from forge_ci.advanced_diagnostics import Diagnostic
 
 
 def test_apply_preserves_comments_and_is_idempotent(tmp_path):
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     path = tmp_path / "example.py"
     path.write_bytes(b"def example():\r\n    return None  # keep\r\n")
     finding = Diagnostic("RET501", str(path), 2, 5)
@@ -14,6 +17,7 @@ def test_apply_preserves_comments_and_is_idempotent(tmp_path):
 
 
 def test_exception_contract_is_not_changed(tmp_path):
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     path = tmp_path / "example.py"
     original = 'raise ValueError("invalid")\n'
     path.write_text(original, encoding="utf-8")
@@ -24,6 +28,7 @@ def test_exception_contract_is_not_changed(tmp_path):
 def test_external_and_symlink_sources_are_not_changed(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
+    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
     outside = tmp_path / "outside.py"
     original = "def example():\n    return None\n"
     outside.write_text(original, encoding="utf-8")
@@ -38,6 +43,7 @@ def test_external_and_symlink_sources_are_not_changed(tmp_path):
 
 
 def test_try300_preserves_handler_and_comment(tmp_path):
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     path = tmp_path / "example.py"
     path.write_bytes(
         b"def example():\r\n"
@@ -60,6 +66,7 @@ def test_try300_preserves_handler_and_comment(tmp_path):
 
 
 def test_try300_preserves_exception_producing_expression(tmp_path):
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     path = tmp_path / "example.py"
     original = (
         "def example():\n"
@@ -75,6 +82,7 @@ def test_try300_preserves_exception_producing_expression(tmp_path):
 
 
 def test_overlapping_return_edits_are_deferred(tmp_path):
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     path = tmp_path / "example.py"
     path.write_text(
         "def example():\n"
