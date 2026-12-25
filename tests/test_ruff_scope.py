@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from forge_ci.environment import ruff_executable
 from forge_ci.ruff_scope import scoped_commands
 
 
@@ -42,3 +43,38 @@ def test_scoped_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         scoped_commands(tmp_path, [["ruff", "check", "--", "excluded.py"]], "ruff")
     empty = scoped_commands(tmp_path, [["ruff", "format", str(tmp_path / "nested")]], "ruff")
     assert empty[0][0] != "ruff"
+
+
+def test_real_correction_containment(tmp_path: Path) -> None:
+    """Correct owned files without mutating excluded or foreign files."""
+    root = tmp_path / "consumer"
+    root.mkdir()
+    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+    (root / "ruff.toml").write_text('extend-exclude = ["excluded"]\n')
+    original = b"import os\nvalue=1\n"
+    for name in ("owned.py", "excluded/bad.py", "nested/bad.py", "vendor/bad.py"):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(original)
+    for name in ("nested", "vendor"):
+        subprocess.run(["git", "init"], cwd=root / name, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",vendor"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    executable = ruff_executable()
+    plan = scoped_commands(
+        root,
+        [
+            ["ruff", "check", "--fix", "--no-unsafe-fixes", "."],
+            ["ruff", "format", "."],
+        ],
+        executable,
+    )
+    for command in plan:
+        subprocess.run([executable, *command[1:]], cwd=root, check=True, capture_output=True)
+    assert (root / "owned.py").read_bytes() == b"value = 1\n"
+    for name in ("excluded/bad.py", "nested/bad.py", "vendor/bad.py"):
+        assert (root / name).read_bytes() == original
