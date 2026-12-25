@@ -5,6 +5,7 @@ import subprocess
 from unittest.mock import Mock
 
 from forge_ci import advanced_cli, clipboard
+from forge_ci_engine.source_scope import configured_scope
 
 
 def test_review_copies_bytes_without_editing(monkeypatch, tmp_path):
@@ -22,6 +23,9 @@ def test_review_copies_bytes_without_editing(monkeypatch, tmp_path):
         return_value=subprocess.CompletedProcess([], 1, stdout=json.dumps(diagnostics), stderr="")
     )
     transport = Mock(return_value=True)
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    scope = configured_scope(tmp_path)
+    monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     monkeypatch.setattr(clipboard, "copy", transport)
     assert advanced_cli.main(["--repo", str(tmp_path)]) == 1
@@ -47,6 +51,9 @@ def test_apply_rechecks_modified_source(monkeypatch, tmp_path):
             subprocess.CompletedProcess([], 0, stdout="[]"),
         ]
     )
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    scope = configured_scope(tmp_path)
+    monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
     assert runner.call_count == 2
@@ -68,6 +75,9 @@ def test_fix_reports_review_only_findings(monkeypatch, tmp_path, capsys):
         return_value=subprocess.CompletedProcess([], 1, stdout=json.dumps(diagnostics), stderr="")
     )
     transport = Mock(return_value=True)
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    scope = configured_scope(tmp_path)
+    monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     monkeypatch.setattr(clipboard, "copy", transport)
     assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
