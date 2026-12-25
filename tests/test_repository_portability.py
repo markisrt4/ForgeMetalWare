@@ -47,6 +47,7 @@ def test_engine_package_contains_only_engine_resources():
         "history.py",
         "inputs.py",
         "incremental.py",
+        "source_scope.py",
         "testmon_adapter.py",
         "install_quality_doxygen.sh",
         "parallel.py",
