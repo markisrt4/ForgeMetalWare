@@ -443,6 +443,9 @@ def check_policy(settings: dict[str, Any]) -> None:
     version = settings.get("policy_version", 0)
     if type(version) is not int or version not in (0, POLICY_VERSION):
         raise ValueError("Unknown policy version")
+    from forge_ci_engine.source_scope import scope_settings
+
+    scope_settings(settings.get("scope", {}))
     quality = settings.get("quality", {})
     if not isinstance(quality, dict):
         raise TypeError("Invalid quality policy")
