@@ -103,11 +103,19 @@ def selected_python(root: Path) -> Path | None:
     if quality.parent.parent.exists():
         check_environment_path(quality)
         return quality
-    if sys.prefix != sys.base_prefix and not in_host_runtime():
-        return Path(sys.executable)
     directory = root / ".venv"
     interpreter = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if (directory / "pyvenv.cfg").is_file() and interpreter.is_file():
+    if directory.exists() or directory.is_symlink():
+        if directory.is_symlink():
+            raise ValueError("Project environment must not be a symlink")
+        check_environment_path(interpreter)
+        return interpreter
+    if (
+        sys.prefix != sys.base_prefix
+        and not in_host_runtime()
+        and Path(sys.prefix).resolve().is_relative_to(root.resolve())
+    ):
+        interpreter = Path(sys.executable)
         check_environment_path(interpreter)
         return interpreter
     return None
