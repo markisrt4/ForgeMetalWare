@@ -1120,30 +1120,13 @@ def _main(
                     ]
                 )
         plan = lint_plan
-    # Mandatory isolated checks must not rediscover excluded or foreign files.
-    if any(command[:2] == ["ruff", "check"] and "--isolated" in command for command in plan):
-        from forge_ci_engine.source_scope import resolve_scope
+    from forge_ci.ruff_scope import scoped_commands
 
-        try:
-            owned = set(resolve_scope(root).files)
-            discovered = subprocess.check_output(
-                [ruff_executable(), "check", "--show-files", "--force-exclude", "."],
-                cwd=root,
-                text=True,
-            )
-            scoped = sorted(
-                str(path)
-                for name in discovered.splitlines()
-                if (path := Path(name).absolute()).is_relative_to(root)
-                and path.relative_to(root) in owned
-            )
-        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-            parser.error(f"Cannot establish Ruff source scope: {exc}")
-        for command in plan:
-            if command[:2] == ["ruff", "check"] and "--isolated" in command and command[-1] == ".":
-                command[-1:] = ["--", *scoped] if scoped else []
-                if not scoped:
-                    command[:] = [sys.executable, "-I", "-c", "print('No owned Ruff inputs')"]
+    try:
+        if any(command[0] == "ruff" for command in plan):
+            plan = scoped_commands(root, plan, ruff_executable())
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(f"Cannot establish Ruff source scope: {exc}")
     observation: tuple[list[str], int] | None = None
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
