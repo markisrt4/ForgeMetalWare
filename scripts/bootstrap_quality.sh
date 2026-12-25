@@ -148,6 +148,11 @@ from pathlib import Path
 
 base = Path(sys.argv[1]).resolve()
 expected = Path.cwd() / ".venv-quality"
+for line in (expected / "pyvenv.cfg").read_text(encoding="utf-8").splitlines():
+    key, _, value = line.partition("=")
+    if key.strip() == "command" and " -m venv " in value:
+        if not value.rstrip().endswith(" " + str(expected.resolve())):
+            raise SystemExit("Quality environment relocated; rebuilding required")
 abi = subprocess.check_output(
     [str(base), "-I", "-c",
      "import json,sys,sysconfig; print(json.dumps([sys.version_info[:2], sysconfig.get_config_var('SOABI')]))"],
