@@ -12,6 +12,7 @@ from forge_ci.environment import ruff_executable
 from forge_ci.mypy_compare import diagnostics
 from forge_ci.publish import git, identity
 from forge_ci.python_adapter import commands
+from forge_ci_engine.source_scope import configured_scope
 
 
 def improved(before: str, after: str) -> bool:
@@ -70,10 +71,12 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
         ):
             raise ValueError("Branch must match its remote upstream")
         scopes = [(root / path).resolve() for path in paths]
+        owned = set(configured_scope(root).files)
         authorized = [
             os.fsdecode(name)
             for name in git(root, "ls-files", "-z").split(b"\0")
             if name
+            and Path(os.fsdecode(name)) in owned
             and (root / os.fsdecode(name)).suffix == ".py"
             and (root / os.fsdecode(name)).is_file()
             and (root / os.fsdecode(name)).resolve() == root / os.fsdecode(name)
