@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from forge_ci_engine.source_scope import resolve_scope
+from forge_ci_engine.source_scope import configured_scope, resolve_scope, scope_settings
 
 
 def _git(root: Path, *args: str) -> None:
@@ -79,3 +79,27 @@ def test_invalid_exclusion(tmp_path: Path) -> None:
     _git(tmp_path, "init")
     with pytest.raises(ValueError, match="Invalid scope exclusion"):
         resolve_scope(tmp_path, exclusions=("../outside",))
+
+
+def test_configured_scope(tmp_path: Path) -> None:
+    """Apply consumer policy without relying on tool-specific exclusions."""
+    _git(tmp_path, "init")
+    _file(tmp_path, "owned.py")
+    _file(tmp_path, "generated/bad.py")
+    _file(tmp_path, "component/bad.py")
+    (tmp_path / "forge-ci.toml").write_text(
+        '[scope]\nexclude = ["generated"]\nsubsystems = ["component"]\n'
+    )
+    scope = configured_scope(tmp_path)
+    assert Path("owned.py") in scope.files
+    assert dict(scope.excluded) == {
+        Path("generated/bad.py"): "configured exclusion",
+        Path("component/bad.py"): "independent subsystem",
+    }
+
+
+@pytest.mark.parametrize("settings", [{"exclude": "../outside"}, {"unknown": []}, {"exclude": [1]}])
+def test_invalid_scope_settings(settings: object) -> None:
+    """Reject malformed ownership policies before source operations."""
+    with pytest.raises(ValueError):
+        scope_settings(settings)
