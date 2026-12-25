@@ -37,9 +37,12 @@ def check_environment_path(interpreter: Path) -> None:
         raise ValueError("Existing quality environment is incomplete; rebuild with setup")
     for line in config.read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition("=")
-        if key.strip() == "command" and " -m venv " in value:
-            if not value.rstrip().endswith(" " + str(directory.resolve())):
-                raise ValueError("Quality environment relocated; rebuild with setup")
+        if (
+            key.strip() == "command"
+            and " -m venv " in value
+            and not value.rstrip().endswith(" " + str(directory.resolve()))
+        ):
+            raise ValueError("Quality environment relocated; rebuild with setup")
 
 
 def provision(root: Path) -> Path:
