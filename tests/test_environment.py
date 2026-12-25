@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from forge_ci.environment import provision, quality_python
+from forge_ci.environment import provision, quality_python, selected_python
 
 
 def test_create_environment(tmp_path: Path) -> None:
@@ -51,3 +51,19 @@ def test_host_runtime_never_becomes_project_environment(tmp_path, monkeypatch):
     interpreter.touch()
     (interpreter.parent.parent / "pyvenv.cfg").touch()
     assert environment.selected_python(tmp_path) == interpreter
+
+
+def test_relocated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject stale creation paths even when the interpreter still exists."""
+    monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
+    interpreter = quality_python(tmp_path)
+    interpreter.parent.mkdir(parents=True)
+    interpreter.touch()
+    config = interpreter.parent.parent / "pyvenv.cfg"
+    config.write_text("command = python -m venv /old/project/.venv-quality\n")
+    with pytest.raises(ValueError, match="relocated"):
+        selected_python(tmp_path)
+    with pytest.raises(ValueError, match="relocated"):
+        provision(tmp_path)
+    config.write_text(f"command = python -m venv {interpreter.parent.parent}\n")
+    assert selected_python(tmp_path) == interpreter
