@@ -110,7 +110,11 @@ def main() -> int:
     parser.add_argument("--allow-file", action="append", default=None)
     args = parser.parse_args()
     root = args.root.resolve()
-    allowed = None if args.allow_file is None else {root / name for name in args.allow_file}
+    from forge_ci_engine.source_scope import configured_scope
+
+    allowed = {root / name for name in configured_scope(root).files}
+    if args.allow_file is not None:
+        allowed.intersection_update(root / name for name in args.allow_file)
     targets: dict[Path, set[int]] = {}
     ignores: dict[Path, set[int]] = {}
     fixtures: dict[Path, set[int]] = {}
@@ -135,7 +139,8 @@ def main() -> int:
             path.is_relative_to(root)
             and path.is_file()
             and not (root / filename).is_symlink()
-            and (allowed is None or path in allowed)
+            and path in allowed
+            and root / filename == path
         ):
             destination.setdefault(path, set()).add(int(number))
     total = 0
