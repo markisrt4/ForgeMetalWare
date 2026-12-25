@@ -6,17 +6,21 @@ from pathlib import Path
 
 from forge_ci.advanced_diagnostics import Diagnostic
 from forge_ci.advanced_fix import Edit, apply_edits, return_none_edit, try_return_edit
+from forge_ci_engine.source_scope import resolve_scope
 
 
 def apply_safe(root: Path, diagnostics: list[Diagnostic]) -> int:
     """Apply conservative return corrections; preserve exception contracts."""
     root = root.resolve(strict=True)
+    owned = set(resolve_scope(root).files)
     changed = 0
     paths: dict[Path, list[Diagnostic]] = {}
     for diagnostic in diagnostics:
         if diagnostic.code not in {"RET501", "TRY300"}:
             continue
         path = root / diagnostic.filename
+        if not path.is_relative_to(root) or path.relative_to(root) not in owned:
+            continue
         resolved = path.resolve(strict=True)
         if (
             not resolved.is_relative_to(root)
