@@ -15,9 +15,7 @@ def test_scoped_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("import os\n")
-    subprocess.run(
-        ["git", "init"], cwd=tmp_path / "nested", check=True, capture_output=True
-    )
+    subprocess.run(["git", "init"], cwd=tmp_path / "nested", check=True, capture_output=True)
 
     def discover(*args: object, **kwargs: object) -> str:
         return f"{tmp_path / 'src/main.py'}\n{tmp_path / 'nested/bad.py'}\n"
