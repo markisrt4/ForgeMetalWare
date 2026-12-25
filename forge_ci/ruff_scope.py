@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from forge_ci_engine.source_scope import resolve_scope
+from forge_ci_engine.source_scope import configured_scope
 
 
 def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[list[str]]:
@@ -13,7 +13,7 @@ def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[
     if not any(command[0] == "ruff" for command in plan):
         return plan
     root = root.resolve()
-    owned = set(resolve_scope(root).files)
+    owned = set(configured_scope(root).files)
     discovered = subprocess.check_output(
         [executable, "check", "--show-files", "--force-exclude", "."],
         cwd=root,
