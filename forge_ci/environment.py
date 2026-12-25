@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
@@ -110,6 +111,33 @@ def selected_python(root: Path) -> Path | None:
         check_environment_path(interpreter)
         return interpreter
     return None
+
+
+def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
+    """Verify isolated interpreter identity and required engine imports."""
+    result = subprocess.run(
+        [
+            str(interpreter),
+            "-I",
+            "-c",
+            "import json, sys; import forge_ci.cli, forge_ci_engine.telemetry, "
+            "forge_release; print(json.dumps([sys.prefix, sys.base_prefix]))",
+        ],
+        env=activated_environment(interpreter),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode:
+        raise ValueError("Quality interpreter or engine imports failed; run repository bootstrap")
+    prefix, base = json.loads(result.stdout)
+    if prefix == base and not hosted:
+        raise ValueError("Dedicated quality environment required; run repository bootstrap")
+    if prefix != base:
+        if Path(prefix).resolve() != interpreter.parent.parent.resolve():
+            raise ValueError("Quality interpreter prefix mismatch; run repository bootstrap")
+        check_environment_path(interpreter)
 
 
 def activated_environment(interpreter: Path) -> dict[str, str]:
