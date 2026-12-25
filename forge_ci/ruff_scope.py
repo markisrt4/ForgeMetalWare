@@ -8,9 +8,7 @@ from pathlib import Path
 from forge_ci_engine.source_scope import resolve_scope
 
 
-def scoped_commands(
-    root: Path, plan: list[list[str]], executable: str
-) -> list[list[str]]:
+def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[list[str]]:
     """Preserve configured discovery and narrow each managed Ruff target."""
     if not any(command[0] == "ruff" for command in plan):
         return plan
@@ -24,8 +22,7 @@ def scoped_commands(
     files = sorted(
         path
         for name in discovered.splitlines()
-        if (path := root / name).is_relative_to(root)
-        and path.relative_to(root) in owned
+        if (path := root / name).is_relative_to(root) and path.relative_to(root) in owned
     )
     result: list[list[str]] = []
     for command in plan:
