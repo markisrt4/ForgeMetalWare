@@ -35,9 +35,9 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
     display = ReleaseStatus.create(args.json, repo, sha, version)
     if display:
         display.mark("Release readiness", "PASS")
-        display.mark("Local qualification", "PASS" if evidence["local"] == "verified" else "WAIT")
+        display.mark("Local qualification", "CACHED PASS" if evidence["local"] == "verified" else "WAIT")
         for stage in evidence["hosted"]:
-            display.mark(stage["workflow"], "PASS" if stage["state"] == "verified" else "WAIT")
+            display.mark(stage["workflow"], "CACHED PASS" if stage["state"] == "verified" else "WAIT")
         display.mark(f"{target} integration", "WAIT")
         if publishing:
             display.mark("package-release.yml", "WAIT")
@@ -52,7 +52,7 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
             return {"state": "failed", "stage": "local qualification"}
     require_local(repo, sha)
     if display:
-        display.mark("Local qualification", "PASS")
+        display.mark("Local qualification", "CACHED PASS" if evidence["local"] == "verified" else "PASS")
     numbers: list[int] = []
     for stage in evidence["hosted"]:
         workflow = stage["workflow"]
@@ -84,7 +84,7 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
         gate(provider, number, repo, sha, branch, workflow)
         numbers.append(number)
         if display:
-            display.mark(workflow, "PASS")
+            display.mark(workflow, "CACHED PASS" if stage["state"] == "verified" else "PASS")
     require_local(repo, sha)
     if checkout(Path.cwd()) != sha:
         raise ValueError("Checkout changed during qualification")
