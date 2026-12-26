@@ -75,7 +75,7 @@ class LiveReport:
         self.provision = ProvisionActivity() if provisioning else None
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
-        self.activity: deque[str] = deque(maxlen=6)
+        self.activity: deque[str] = deque(maxlen=12)
         self.pending_cr = False
         self.last_redraw = ""
         self.partial = ""
@@ -236,7 +236,7 @@ class LiveReport:
             "SKIP": theme.SECONDARY,
             "NOT EVALUATED": theme.SECONDARY,
         }
-        activity_height = min(8, max(3, height - len(events) - 10))
+        activity_height = min(10, max(3, height - len(events) - 10))
         visible_count = max(1, height - activity_height - 10)
         active_index = next(
             (index for index, event in enumerate(events) if event.outcome == "RUN"),
@@ -289,9 +289,19 @@ class LiveReport:
             if height < 6 or width < 24:
                 return current
             rows = [heading, current, stats]
+            if height >= 9:
+                rows.insert(
+                    1,
+                    bar(
+                        total=max(total, 1),
+                        completed=completed,
+                        complete_style=progress_style,
+                        finished_style=progress_style,
+                    ),
+                )
             if height >= 8:
                 rows.insert(
-                    2,
+                    len(rows) - 1,
                     rich_text(
                         self.partial or (self.activity[-1] if self.activity else ""),
                         style=self.activity_style(),
@@ -301,7 +311,7 @@ class LiveReport:
                 )
             return panel(
                 group(*rows),
-                title=rich_text("ForgeMetalWare", style=theme.TITLE),
+                title=rich_text("Forge CI", style=theme.TITLE),
                 border_style=theme.BORDER,
                 height=len(rows) + 2,
             )
@@ -356,7 +366,7 @@ class LiveReport:
                     style=f"bold {theme.WARNING}" if self.cancelling else theme.SECONDARY,
                 ),
             ),
-            title=rich_text("ForgeMetalWare", style=theme.TITLE),
+            title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
             height=activity_height
             + len(events[start : start + visible_count])
@@ -486,7 +496,7 @@ class LiveReport:
         lines = list(self.activity)
         if self.partial:
             lines.append(self.partial)
-        return lines[-6:]
+        return lines[-12:]
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
