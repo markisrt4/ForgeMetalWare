@@ -211,6 +211,21 @@ def _main(
                 )
             if args.action not in {"doctor", "setup", "setup-tools"}:
                 verify_interpreter(interpreter or Path(sys.executable), hosted=hosted)
+                if not hosted:
+                    selected = interpreter or Path(sys.executable)
+                    baseline_status = subprocess.call(
+                        [
+                            str(selected),
+                            "-I",
+                            "-m",
+                            "forge_ci.environment_health",
+                            "--require-baseline",
+                        ],
+                        cwd=root,
+                        env=activated_environment(selected),
+                    )
+                    if baseline_status:
+                        raise ValueError("Environment qualification failed; run setup-tools")
             if interpreter is not None and interpreter != Path(sys.executable):
                 environment = activated_environment(interpreter)
                 print(f"Quality interpreter: {interpreter}", flush=True)
@@ -433,6 +448,7 @@ def _main(
                 "test",
                 "validate",
                 "cpp-naming",
+                "setup-tools",
             }:
                 parser.error("Native action is not implemented yet")
             if forwarded or args.extra or args.suite:
@@ -463,6 +479,15 @@ def _main(
                     or not isinstance(native_docs["config"], str)
                 ):
                     parser.error("Native documentation requires a config path")
+                if args.action == "setup-tools":
+                    if host_readiness() or native_doctor(
+                        config["language"], full=True, docs=native_docs is not None
+                    ):
+                        return 1
+                    return subprocess.call(
+                        [sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"],
+                        cwd=root,
+                    )
                 if args.action == "doctor":
                     if host_readiness():
                         return 1
