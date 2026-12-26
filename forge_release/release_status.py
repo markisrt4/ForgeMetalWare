@@ -19,6 +19,7 @@ from forge_release.provider import Provider
 
 STYLES = {
     "PASS": theme.SUCCESS,
+    "CACHED PASS": theme.SUCCESS,
     "FAIL": theme.ERROR,
     "RUN": theme.PRIMARY,
     "WAIT": theme.SECONDARY,
