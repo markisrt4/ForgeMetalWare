@@ -28,6 +28,8 @@ artifact_dir="$(mktemp -d)"
 lock=.venv-quality.setup.lock
 locked=0
 rebuilding=0
+qualifying=0
+baseline=""
 cleanup() {
     local status=$?
     trap - EXIT
@@ -41,6 +43,9 @@ cleanup() {
                     exit 1
                 }
             fi
+        fi
+        if (( status != 0 && !rebuilding && qualifying )); then
+            rm -f -- "$baseline"
         fi
         rm -rf -- "$lock"
     fi
@@ -134,12 +139,13 @@ if [[ -L .venv-quality ]]; then
     exit 1
 fi
 if [[ -e .venv-quality ]]; then
-    if [[ ! -f .venv-quality/pyvenv.cfg ]]; then
-        echo "Existing .venv-quality is missing pyvenv.cfg. Move it aside to rebuild." >&2
+    if [[ ! -d .venv-quality ]]; then
+        echo "Existing .venv-quality is not a directory." >&2
         exit 1
     fi
-    if ! "$quality_python" -I - "$base_python" <<'PYTHON'
+    if [[ ! -f .venv-quality/pyvenv.cfg ]] || ! "$quality_python" -I - "$base_python" <<'PYTHON'
 import json
+import shlex
 import subprocess
 import sys
 import sysconfig
@@ -153,6 +159,25 @@ for line in (expected / "pyvenv.cfg").read_text(encoding="utf-8").splitlines():
     if key.strip() == "command" and " -m venv " in value:
         if not value.rstrip().endswith(" " + str(expected.resolve())):
             raise SystemExit("Quality environment relocated; rebuilding required")
+activation = expected / "bin/activate"
+if activation.is_file():
+    for line in activation.read_text(encoding="utf-8").splitlines():
+        assignment = line.strip().removeprefix("export ")
+        if assignment.startswith("VIRTUAL_ENV="):
+            values = shlex.split(assignment.partition("=")[2])
+            if (len(values) == 1 and Path(values[0]).is_absolute()
+                    and Path(values[0]).resolve() != expected.resolve()):
+                raise SystemExit("Quality activation path is stale; rebuilding required")
+for name in ("forge-ci", "pip", "pytest", "mypy"):
+    launcher = expected / "bin" / name
+    if launcher.is_file():
+        with launcher.open("rb") as stream:
+            header = stream.readline(4096).decode("utf-8", errors="replace").strip()
+        if header.startswith("#!"):
+            target = Path(header[2:].strip())
+            if (target.is_absolute() and target.name.startswith("python")
+                    and target.parent.resolve() != (expected / "bin").resolve()):
+                raise SystemExit(f"Quality launcher {name} is stale; rebuilding required")
 abi = subprocess.check_output(
     [str(base), "-I", "-c",
      "import json,sys,sysconfig; print(json.dumps([sys.version_info[:2], sysconfig.get_config_var('SOABI')]))"],
@@ -203,6 +228,10 @@ if (( rebuilding )) && ! .venv-quality/bin/python -c 'import os, sys; sys.exit(n
     .venv-quality/bin/python -m pip install --upgrade pip
 fi
 export PIP_DISABLE_PIP_VERSION_CHECK=1
+baseline_key=$(printf '%s' "$(pwd -P)" | sha256sum)
+baseline=".venv-quality/.forge-environment-${baseline_key%% *}.sha256"
+qualifying=1
+rm -f -- "$baseline"
 install_verified_wheel "$quality_python"
 .venv-quality/bin/python -I -c \
     'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
@@ -214,6 +243,13 @@ fi
 
 if (( $# )); then
     "$@"
+    # The project hook may have changed the qualified dependencies.
+    .venv-quality/bin/python -I -m forge_ci setup-tools
+elif [[ "$language" == c || "$language" == cpp ]]; then
+    .venv-quality/bin/python -I -m forge_ci setup-tools
+fi
+if [[ "$language" == mixed ]]; then
+    .venv-quality/bin/python -I -m forge_ci doctor
 fi
 
 # A historical wheel may predate the user-local registration module.

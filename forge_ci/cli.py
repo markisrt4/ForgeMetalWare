@@ -30,12 +30,12 @@ from forge_ci.clipboard_session import session, submit
 from forge_ci.command_dispatch import dispatch
 from forge_ci.environment import (
     activated_environment,
-    in_host_runtime,
+    baseline_path,
     is_termux,
     provision,
+    qualify_environment,
+    require_baseline,
     ruff_executable,
-    selected_python,
-    verify_interpreter,
 )
 from forge_ci.gui_display import GuiConfig, display_environment
 from forge_ci.live_output import display_test_output
@@ -71,6 +71,7 @@ def main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
@@ -80,6 +81,7 @@ def main(
                 _config=_config,
                 _publication=_publication,
                 _correction_scope=_correction_scope,
+                _environment_checked=_environment_checked,
             )
     finally:
         if previous_display is None:
@@ -93,6 +95,7 @@ def _main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _environment_checked: bool = False,
 ) -> int:
     """Execute a configured repository's quality gates."""
     arguments = sys.argv[1:]
@@ -106,6 +109,7 @@ def _main(
                     _config=_config,
                     _publication=_publication,
                     _correction_scope=_correction_scope,
+                    _environment_checked=_environment_checked,
                 )
         finally:
             sys.argv = original_args
@@ -119,15 +123,12 @@ def _main(
     if args.display is not None:
         os.environ["FORGE_CI_DISPLAY"] = args.display
     forwarded = arguments[separator + 1 :]
-    if args.advanced and args.dry_run:
-        if args.action != "fix" or args.push or args.sync or forwarded or args.extra:
-            parser.error("Advanced dry run requires standalone fix without publication")
-        from forge_ci.advanced_cli import main as advanced_main
-
-        review_args = ["--repo", str(args.repo)]
-        for rule in args.rule:
-            review_args.extend(["--rule", rule])
-        return advanced_main(review_args)
+    if (
+        args.advanced
+        and args.dry_run
+        and (args.action != "fix" or args.push or args.sync or forwarded or args.extra)
+    ):
+        parser.error("Advanced dry run requires standalone fix without publication")
     if args.advanced and (args.action != "fix" or forwarded or args.extra):
         parser.error("--advanced requires fix without forwarded arguments or extras")
     if not args.advanced and (args.dry_run or args.rule):
@@ -202,47 +203,39 @@ def _main(
                 else "No SSH destinations."
             )
             return 0
-    if _config is None and args.action not in {"init", "create-env"}:
+    if args.action == "create-env":
+        if args.extra:
+            parser.error("--extra is only supported by setup")
         try:
-            interpreter = selected_python(root)
-            if interpreter is None and (in_host_runtime() or not hosted):
-                raise ValueError(
-                    "No repository quality environment; run the repository bootstrap first."
-                )
-            if args.action not in {"doctor", "setup", "setup-tools"}:
-                verify_interpreter(interpreter or Path(sys.executable), hosted=hosted)
-                if not hosted:
-                    selected = interpreter or Path(sys.executable)
-                    baseline_status = subprocess.call(
-                        [
-                            str(selected),
-                            "-I",
-                            "-m",
-                            "forge_ci.environment_health",
-                            "--require-baseline",
-                        ],
-                        cwd=root,
-                        env=activated_environment(selected),
-                    )
-                    if baseline_status:
-                        raise ValueError("Environment qualification failed; run setup-tools")
-            if interpreter is not None and interpreter != Path(sys.executable):
-                environment = activated_environment(interpreter)
-                print(f"Quality interpreter: {interpreter}", flush=True)
-                return subprocess.call(
-                    [str(interpreter), "-I", "-m", "forge_ci", *arguments],
-                    env=environment,
-                )
+            interpreter = provision(root)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            parser.error(str(exc))
+        print(f"Quality interpreter: {interpreter}")
+        return 0
+    if _config is None and not _environment_checked and args.action != "init":
+        try:
+            delegated = qualify_environment(root, args.action, arguments, hosted=hosted)
+            if delegated is not None:
+                return delegated
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
             parser.error(str(exc))
-    if args.sync and not _correction_scope:
+    if args.advanced and args.dry_run:
+        from forge_ci.advanced_cli import main as advanced_main
+
+        review_args = ["--repo", str(args.repo)]
+        for rule in args.rule:
+            review_args.extend(["--rule", rule])
+        return advanced_main(review_args)
+    if args.sync and not _correction_scope and _config is None:
         if args.action not in {"validate", "fix"}:
             parser.error("--sync requires validate or quality")
         try:
             synced_revision = synchronize(root)
+            if not hosted:
+                require_baseline(root)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Synchronization stopped: {exc}")
         print(f"Validating synchronized revision: {synced_revision}", flush=True)
@@ -286,7 +279,7 @@ def _main(
                 sys.argv.extend(["--workers", args.workers])
             if args.plain:
                 sys.argv.append("--plain")
-            result = main()
+            result = main(_environment_checked=True)
             return result or transaction.finish()
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
@@ -308,7 +301,7 @@ def _main(
                 original = identity(root)
         except (OSError, ValueError, subprocess.CalledProcessError):
             pass
-        result = main(_correction_scope=True)
+        result = main(_correction_scope=True, _environment_checked=True)
         if original is not None:
             try:
                 if identity(root) == original:
@@ -322,7 +315,10 @@ def _main(
             parser.error("--extra is only supported by setup")
         from forge_ci.verify_tools import sync_tools
 
-        return sync_tools()
+        result = sync_tools()
+        if not result:
+            print("Run forge-ci setup-tools to refresh environment qualification.")
+        return result
 
     if args.action == "init":
         if args.extra or not (root / "pyproject.toml").is_file():
@@ -480,6 +476,9 @@ def _main(
                 ):
                     parser.error("Native documentation requires a config path")
                 if args.action == "setup-tools":
+                    if sys.prefix == sys.base_prefix:
+                        parser.error("Activate a dedicated quality virtual environment first")
+                    baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
                     if host_readiness() or native_doctor(
                         config["language"], full=True, docs=native_docs is not None
                     ):
@@ -912,13 +911,6 @@ def _main(
     android = is_termux()
     if args.extra and args.action != "setup":
         parser.error("--extra is only supported by setup")
-    if args.action == "create-env":
-        try:
-            interpreter = provision(root)
-        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-            parser.error(str(exc))
-        print(f"Quality interpreter: {interpreter}")
-        return 0
     skip_package = args.profile == "quick" and not args.with_build and "build" in stages
     if args.with_build and "build" not in stages:
         parser.error("No configured Python build stage")
@@ -1024,13 +1016,12 @@ def _main(
             [*revision_command, "check", *selected_extras],
             [sys.executable, "-I", "-m", "forge_ci.dependencies"],
         ]
-        if strict:
-            pins = []
-            if testing.get("incremental"):
-                pins.append(f"pytest-testmon=={VERSION}")
-            pins.append("build>=1.2")
-            plan[0:0] = [sync_command, [*tool_install, *pins]]
-            plan.append(verify_command)
+        pins = []
+        if testing.get("incremental"):
+            pins.append(f"pytest-testmon=={VERSION}")
+        pins.append("build>=1.2")
+        plan[0:0] = [sync_command, [*tool_install, *pins]]
+        plan.append(verify_command)
     elif args.action == "types-report":
         plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]
     elif args.action == "architecture":
@@ -1232,10 +1223,9 @@ def _main(
         plan.insert(0, verify_command)
         dependency = [sys.executable, "-I", "-m", "forge_ci.dependencies"]
         plan.remove(dependency)
-        plan[1:1] = [
-            dependency,
-            [sys.executable, "-I", "-m", "forge_ci.environment_health"],
-        ]
+        plan.insert(1, dependency)
+        if hosted:
+            plan.insert(2, [sys.executable, "-I", "-m", "forge_ci.environment_health"])
     if strict and args.action in {
         "check",
         "format",
@@ -1248,11 +1238,13 @@ def _main(
         "size",
         "architecture",
     }:
-        plan[:0] = [
+        preflight_plan = [
             verify_command,
             [sys.executable, "-I", "-m", "forge_ci.dependencies"],
-            [sys.executable, "-I", "-m", "forge_ci.environment_health"],
         ]
+        if hosted:
+            preflight_plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health"])
+        plan[:0] = preflight_plan
     if not correction_only and args.action in {
         "validate",
         "fix",
@@ -1263,7 +1255,8 @@ def _main(
         "doctor",
     }:
         plan.insert(0, [*revision_command, "check"])
-    if args.action == "setup-tools" or (strict and args.action == "setup"):
+    if args.action in {"setup-tools", "setup"}:
+        baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     if args.action in {"validate", "fix"} and not correction_only:
         plan.extend(python_validation_hooks(root, architecture, validation_hooks))

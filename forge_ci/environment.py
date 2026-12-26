@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from forge_core.toolchain import is_termux, platform_tool, ruff_executable
@@ -34,6 +38,8 @@ def quality_python(root: Path) -> Path:
 def check_environment_path(interpreter: Path) -> None:
     """Reject incomplete or relocated virtual environments before execution."""
     directory = interpreter.parent.parent
+    if directory.is_symlink():
+        raise ValueError("Quality environment must not be a symlink")
     config = directory / "pyvenv.cfg"
     if not config.is_file() or not interpreter.is_file():
         raise ValueError("Existing quality environment is incomplete; rebuild with setup")
@@ -88,7 +94,21 @@ def provision(root: Path) -> Path:
 
 def in_host_runtime() -> bool:
     """Identify the dedicated host runtime, not a project environment."""
-    return Path(sys.prefix).resolve() == (Path.home() / ".local/share/forge-ci/runtime").resolve()
+    return _host_prefix(Path(sys.prefix))
+
+
+def _host_prefix(prefix: Path) -> bool:
+    resolved = prefix.resolve()
+    runtime = os.environ.get("FORGE_RUNTIME")
+    return resolved == (Path.home() / ".local/share/forge-ci/runtime").resolve() or (
+        bool(runtime) and resolved == Path(runtime or "").resolve()
+    )
+
+
+def baseline_path(root: Path, prefix: Path) -> Path:
+    """Identify the qualification receipt for a repository and interpreter."""
+    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
+    return prefix / f".forge-environment-{key}.sha256"
 
 
 def selected_python(root: Path) -> Path | None:
@@ -97,7 +117,14 @@ def selected_python(root: Path) -> Path | None:
     if override:
         interpreter = Path(override).expanduser().absolute()
         if not interpreter.is_file():
-            raise ValueError("FORGE_CI_PYTHON must identify an existing interpreter")
+            raise ValueError(
+                "Selected quality interpreter is missing; run repository bootstrap "
+                "(forge init --provision for shared consumers)"
+            )
+        if _host_prefix(interpreter.parent.parent):
+            raise ValueError("The shared Forge runtime is not a project quality environment")
+        if os.environ.get("FORGE_RUNTIME") or (interpreter.parent.parent / "pyvenv.cfg").exists():
+            check_environment_path(interpreter)
         return interpreter
     quality = quality_python(root)
     if quality.parent.parent.exists():
@@ -181,3 +208,92 @@ def activated_environment(interpreter: Path) -> dict[str, str]:
     if (directory.parent / "pyvenv.cfg").is_file():
         environment["VIRTUAL_ENV"] = str(directory.parent)
     return environment
+
+
+@contextmanager
+def recover_environment(directory: Path, base_python: Path) -> Iterator[Path]:
+    """Create or replace a broken project venv at its final path under a setup lock."""
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    lock = directory.with_name(directory.name + ".setup.lock")
+    try:
+        lock.mkdir()
+    except FileExistsError as exc:
+        raise ValueError(f"Environment setup is active or {lock} needs review") from exc
+    previous = lock / "previous"
+    rebuilding = False
+    completed = False
+    interpreter = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    try:
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise ValueError(f"Unsafe quality environment: {directory}")
+        if directory.exists():
+            try:
+                check_environment_path(interpreter)
+                verify_interpreter(interpreter)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                directory.rename(previous)
+                rebuilding = True
+                print(f"Rebuilding quality environment: {directory}", flush=True)
+        else:
+            rebuilding = True
+        if rebuilding:
+            subprocess.run(
+                [str(base_python), "-I", "-m", "venv", str(directory)],
+                env=activated_environment(base_python),
+                check=True,
+            )
+            check_environment_path(interpreter)
+        yield interpreter
+        completed = True
+    except BaseException:
+        if rebuilding:
+            if directory.exists():
+                shutil.rmtree(directory)
+            if previous.exists():
+                previous.rename(directory)
+        raise
+    finally:
+        # If rollback itself fails, retain the previous environment and lock for recovery.
+        if not previous.exists():
+            lock.rmdir()
+        elif completed:
+            shutil.rmtree(lock)
+
+
+def require_baseline(root: Path, interpreter: Path | None = None) -> None:
+    """Reject missing or stale provisioning evidence before any quality stage."""
+    interpreter = interpreter or Path(sys.executable)
+    prefix = interpreter.parent.parent
+    lock = prefix.with_name(prefix.name + ".setup.lock")
+    if lock.exists() or lock.is_symlink():
+        raise ValueError(f"Quality environment setup is active or {lock} needs review")
+    status = subprocess.call(
+        [str(interpreter), "-I", "-m", "forge_ci.environment_health", "--require-baseline"],
+        cwd=root,
+        env=activated_environment(interpreter),
+    )
+    if status:
+        raise ValueError("Environment qualification failed; run setup-tools")
+
+
+def qualify_environment(
+    root: Path, action: str, arguments: list[str], *, hosted: bool
+) -> int | None:
+    """Select and qualify the project interpreter before delegating any quality work."""
+    interpreter = selected_python(root)
+    if interpreter is None and (in_host_runtime() or not hosted):
+        raise ValueError("No repository quality environment; run the repository bootstrap first.")
+    selected = interpreter or Path(sys.executable)
+    switching = selected != Path(sys.executable)
+    if action != "doctor" or switching:
+        verify_interpreter(selected, hosted=hosted)
+    if action not in {"doctor", "setup", "setup-tools", "sync-tools"} and not hosted:
+        require_baseline(root, selected)
+    if switching:
+        print(f"Quality interpreter: {selected}", flush=True)
+        # Preserve the stable CLI protocol for consumers pinned to an older engine.
+        return subprocess.call(
+            [str(selected), "-I", "-m", "forge_ci", *arguments],
+            env=activated_environment(selected),
+        )
+    return None

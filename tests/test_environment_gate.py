@@ -61,3 +61,78 @@ def test_baseline_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert environment_health.main() == 1
     monkeypatch.setattr(sys, "argv", ["environment_health"])
     assert environment_health.main() == 0
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["check"],
+        ["format"],
+        ["fix"],
+        ["fix", "--advanced", "--dry-run"],
+        ["types-fix", "--", "module.py"],
+        ["test", "--cache", "preview"],
+    ],
+)
+def test_cli_rejects_drift_before_stage_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    """A stale receipt must stop correction, testing, and cached-stage planning."""
+    from forge_ci import cli, environment
+
+    source = tmp_path / "module.py"
+    source.write_bytes(b"import os\n")
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(tmp_path), *arguments])
+    monkeypatch.setattr(environment, "selected_python", lambda root: Path(sys.executable))
+    with (
+        patch("forge_ci.environment.verify_interpreter") as verify,
+        patch("forge_ci.environment.subprocess.call", return_value=1) as run,
+        patch("forge_ci.cli.StageCache") as cache,
+        patch("forge_ci.cli.fix_types") as fix,
+        pytest.raises(SystemExit) as failure,
+    ):
+        cli._main()
+    assert failure.value.code == 2
+    verify.assert_called_once_with(Path(sys.executable), hosted=False)
+    run.assert_called_once()
+    assert run.call_args.args[0][-1] == "--require-baseline"
+    cache.assert_not_called()
+    fix.assert_not_called()
+    assert source.read_bytes() == b"import os\n"
+
+
+def test_cli_sync_tools_can_repair_unqualified_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Repair must not require the evidence that repair is intended to restore."""
+    from forge_ci import cli, environment
+
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(tmp_path), "sync-tools"])
+    monkeypatch.setattr(environment, "selected_python", lambda root: Path(sys.executable))
+    with (
+        patch("forge_ci.environment.verify_interpreter"),
+        patch("forge_ci.environment.require_baseline") as baseline,
+        patch("forge_ci.verify_tools.sync_tools", return_value=0) as sync,
+    ):
+        assert cli._main() == 0
+    baseline.assert_not_called()
+    sync.assert_called_once()
+
+
+def test_create_env_does_not_require_python_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The explicit creation command must work before a native policy is initialized."""
+    from forge_ci import cli
+
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(tmp_path), "create-env"])
+    interpreter = quality_python(tmp_path)
+    with (
+        patch("forge_ci.environment.selected_python") as select,
+        patch("forge_ci.cli.provision", return_value=interpreter) as create,
+    ):
+        assert cli._main() == 0
+    select.assert_not_called()
+    create.assert_called_once_with(tmp_path)

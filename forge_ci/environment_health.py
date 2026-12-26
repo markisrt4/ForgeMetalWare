@@ -2,15 +2,15 @@
 
 import argparse
 import ast
-import hashlib
 import os
 import shutil
 import sys
+import tempfile
 import tomllib
 from importlib import metadata, util
 from pathlib import Path
 
-from forge_ci.environment import is_termux
+from forge_ci.environment import baseline_path, in_host_runtime, is_termux
 from forge_ci_engine.environment import fingerprint
 from forge_core.clipboard import clipboard_command
 from forge_core.toolchain import tool_versions
@@ -138,13 +138,30 @@ def main() -> int:
         return status
     tools = tool_versions()
     digest = fingerprint(root, tools=tools)
-    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
-    baseline = Path(sys.prefix) / f".forge-environment-{key}.sha256"
+    baseline = baseline_path(root, Path(sys.prefix))
+    if baseline.is_symlink() or (baseline.exists() and not baseline.is_file()):
+        print(f"Unsafe environment baseline: {baseline}")
+        return 1
     drifted = False
     if args.record:
-        if sys.prefix == sys.base_prefix:
-            parser.error("Recording requires a dedicated virtual environment")
-        baseline.write_text(digest + "\n", encoding="utf-8")
+        if sys.prefix == sys.base_prefix or in_host_runtime():
+            parser.error("Recording requires a dedicated project virtual environment")
+        # Replace the receipt atomically instead of exposing a partial fingerprint.
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=baseline.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write(digest + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            temporary.replace(baseline)
+        finally:
+            temporary.unlink(missing_ok=True)
         print("Environment baseline recorded.")
     elif baseline.is_file():
         if baseline.read_text().strip() != digest:

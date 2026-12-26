@@ -119,45 +119,59 @@ def install(directory: Path, number: str, digest: str, offline: bool) -> Path:
 
 def provision(root: Path, runtime: Path) -> None:
     """Link the selected platform into a separate per-project tools environment."""
-    target = project_environment(root, runtime)
-    python = target / "bin/python"
-    if not python.exists():
-        subprocess.run([str(runtime / "bin/python"), "-I", "-m", "venv", str(target)], check=True)
-    site = next(target.glob("lib/python*/site-packages"))
-    shared = next(runtime.glob("lib/python*/site-packages"))
-    (site / "forgemetalware.pth").write_text(str(shared) + "\n")
-    config = root / "forge-ci.toml"
-    settings = tomllib.loads(config.read_text())
-    language = settings.get("language", "python")
-    env = dict(
-        os.environ,
-        FORGE_CI_PYTHON=str(python),
-        FORGE_PROJECT_PYTHON=str(python),
-        PIP_CACHE_DIR=str(location("cache") / "pip"),
-        PATH=os.pathsep.join((str(python.parent), os.environ.get("PATH", os.defpath))),
+    from forge_ci.environment import (
+        activated_environment,
+        baseline_path,
+        recover_environment,
+        verify_interpreter,
     )
-    from forge_ci.policy import POLICY_VERSION
 
+    target = project_environment(root, runtime)
+    settings = tomllib.loads((root / "forge-ci.toml").read_text())
+    language = settings.get("language", "python")
     setup_installs_tools = (
-        language == "python"
+        language in {"python", "mixed"}
         and settings.get("profile", "library") == "library"
-        and settings.get("policy_version") == POLICY_VERSION
+        and "provision" not in settings.get("consumer", {})
     )
-    if language in {"mixed", "python"} and not setup_installs_tools:
-        subprocess.run(
-            [str(runtime / "bin/forge-ci"), "--repo", str(root), "setup-tools"],
-            cwd=root,
-            env=env,
-            stdout=sys.stderr,
-            check=True,
+    with recover_environment(target, runtime / "bin/python") as python:
+        site = next(target.glob("lib/python*/site-packages"))
+        shared = next(runtime.glob("lib/python*/site-packages"))
+        link = site / "forgemetalware.pth"
+        if link.is_symlink():
+            raise ValueError(f"Unsafe runtime link: {link}")
+        link.write_text(str(shared) + "\n")
+        env = activated_environment(python)
+        env.update(
+            FORGE_CI_PYTHON=str(python),
+            FORGE_PROJECT_PYTHON=str(python),
+            PIP_CACHE_DIR=str(location("cache") / "pip"),
         )
-    subprocess.run(
-        [str(runtime / "bin/forge-ci"), "--repo", str(root), "consumer-setup"],
-        cwd=root,
-        env=env,
-        stdout=sys.stderr,
-        check=True,
-    )
+        verify_interpreter(python)
+        baseline = baseline_path(root, target)
+        baseline.unlink(missing_ok=True)
+
+        def run(action: str) -> None:
+            subprocess.run(
+                [str(python), "-I", "-m", "forge_ci", "--repo", str(root), action],
+                cwd=root,
+                env=env,
+                stdout=sys.stderr,
+                check=True,
+            )
+
+        try:
+            if language in {"mixed", "python"} and not setup_installs_tools:
+                run("setup-tools")
+            run("consumer-setup")
+            # Project provisioning can change dependencies after the initial tool setup.
+            if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
+                run("setup-tools")
+            if language == "mixed":
+                run("doctor")
+        except BaseException:
+            baseline.unlink(missing_ok=True)
+            raise
 
 
 def launch(name: str, args: list[str]) -> int:
@@ -205,12 +219,11 @@ def launch(name: str, args: list[str]) -> int:
     env["PIP_CACHE_DIR"] = str(location("cache") / "pip")
     if name == "forge-ci":
         python = project_environment(root, runtime) / "bin/python"
-        env["FORGE_CI_PYTHON"] = str(python if python.exists() else runtime / "bin/python")
-        if python.exists():
+        # Never substitute the immutable runtime for missing project dependencies.
+        env["FORGE_CI_PYTHON"] = str(python)
+        if python.is_file():
             env["FORGE_PROJECT_PYTHON"] = str(python)
-        if not python.exists() and {"setup", "setup-tools", "sync-tools", "consumer-setup"} & set(
-            args
-        ):
+        elif {"setup", "setup-tools", "sync-tools", "consumer-setup"} & set(args):
             raise ValueError("Use forge init --provision to isolate project dependencies")
     script = runtime / "bin" / name
     if name == "forge-ci" and not consumer and ("validate" in args or "quality" in args):
