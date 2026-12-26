@@ -125,7 +125,9 @@ def verify_checkout_version(root: Path) -> int:
 def main() -> int:
     """Report drift or explicitly record a successfully provisioned environment."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--record", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record", action="store_true")
+    mode.add_argument("--require-baseline", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
     status = host_readiness()
@@ -138,6 +140,7 @@ def main() -> int:
     digest = fingerprint(root, tools=tools)
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
     baseline = Path(sys.prefix) / f".forge-environment-{key}.sha256"
+    drifted = False
     if args.record:
         if sys.prefix == sys.base_prefix:
             parser.error("Recording requires a dedicated virtual environment")
@@ -145,16 +148,18 @@ def main() -> int:
         print("Environment baseline recorded.")
     elif baseline.is_file():
         if baseline.read_text().strip() != digest:
+            drifted = True
             print("Environment drift detected; review forge-ci doctor and setup-tools.")
         else:
             print("Environment matches provisioning baseline.")
     else:
+        drifted = True
         print("No provisioning baseline; run forge-ci setup-tools.")
     print(f"Python: {sys.executable}")
     for name, version in tools.items():
         print(f"Tool {name}: {version}")
     print(f"Environment fingerprint: {digest}")
-    return 0
+    return int(args.require_baseline and drifted)
 
 
 if __name__ == "__main__":
