@@ -198,6 +198,29 @@ class ReleaseStatus:
         )
         return Panel(body, title=title, border_style=theme.BORDER)
 
+    def announce_failures(self) -> None:
+        """Keep causal workflow diagnostics visible after the live display closes."""
+        for number, run in self.runs.items():
+            if outcome(run) not in {"FAIL", "SKIP"}:
+                continue
+            body = Text(style=theme.BODY)
+            body.append(f"Workflow #{number}: {safe(run.get('path', 'Unknown'))}\n")
+            body.append(f"Conclusion: {safe(run.get('conclusion'))}", style=theme.ERROR)
+            for job in self.jobs.get(number, []):
+                if outcome(job) != "FAIL":
+                    continue
+                body.append(f"\nJob: {safe(job.get('name', 'Unknown'))}", style=theme.ERROR)
+                for step in job.get("steps") or []:
+                    if outcome(step) == "FAIL":
+                        body.append(f"\n  Step: {safe(step.get('name', 'Unknown'))}")
+            for line in self.failures.get(number, []):
+                body.append("\n" + line, style=theme.ERROR)
+            if warning := self.warnings.get(number):
+                body.append("\n" + warning, style=theme.WARNING)
+            if url := run.get("html_url"):
+                body.append("\n" + safe(url), style=theme.NAVIGATION)
+            self.console.print(Panel(body, title="Workflow failure", border_style=theme.ERROR))
+
     def reset_observations(self) -> None:
         """Clear earlier workflow details when starting a different phase."""
         self.runs.clear()
@@ -223,3 +246,4 @@ class ReleaseStatus:
             yield
         if screen:
             self.announce()
+        self.announce_failures()
