@@ -47,8 +47,11 @@ def documentation_errors(root: Path, *, paths: list[Path] | None = None) -> tupl
     failures: list[str] = []
     checked_methods = 0
 
-    for path in sorted(root.rglob("*_if.py") if paths is None else paths):
-        if any(
+    from forge_ci_engine.source_scope import validation_files
+
+    root = root.resolve()
+    for path in sorted(validation_files(root, suffixes=(".py",)) if paths is None else paths):
+        if not path.name.endswith("_if.py") or any(
             part in EXCLUDED_PARTS or part.startswith(".venv-")
             for part in path.relative_to(root).parts
         ):
@@ -92,9 +95,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--severity", nargs=2, choices=("warning", "error"))
+    parser.add_argument("--scope-root", type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
-    failures, checked_methods = documentation_errors(root)
+    from forge_ci_engine.source_scope import validation_files
+
+    try:
+        paths = validation_files(root, args.scope_root, suffixes=(".py",))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    paths = [path for path in paths if path.name.endswith("_if.py")]
+    failures, checked_methods = documentation_errors(root, paths=paths)
     if failures:
         print("\n".join(failures), file=sys.stderr)
         print(

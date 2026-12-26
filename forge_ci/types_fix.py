@@ -43,8 +43,12 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
     output: list[str] = []
 
     def run(command: list[str], allowed: tuple[int, ...] = (0,)) -> str:
+        if command[0] == "ruff":
+            command = [ruff_executable(), command[1], "--force-exclude", *command[2:]]
+        if command[:3] == [sys.executable, "-m", "mypy"]:
+            command = [sys.executable, "-I", "-m", "forge_ci.mypy_scope", *command[3:]]
         result = subprocess.run(
-            [ruff_executable(), *command[1:]] if command[0] == "ruff" else command,
+            command,
             cwd=root,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -90,7 +94,7 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
             "--show-error-codes",
             "--no-pretty",
             "--no-color-output",
-            *paths,
+            *authorized,
         ]
         with tempfile.TemporaryDirectory(prefix="forge-types-") as directory:
             log = Path(directory) / "mypy.log"
@@ -145,10 +149,10 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
                     "--line-length",
                     "100",
                     "--",
-                    *paths,
+                    *authorized,
                 ]
             )
-            run(["ruff", "format", "--check", "--line-length", "100", "--", *paths])
+            run(["ruff", "format", "--check", "--line-length", "100", "--", *authorized])
             old, new = diagnostics(before), diagnostics(after)
             for title, delta in (
                 ("Introduced diagnostics", new - old),
@@ -196,10 +200,10 @@ def fix_types(root: Path, paths: list[str], *, push: bool, android: bool) -> int
                         "--line-length",
                         "100",
                         "--",
-                        *paths,
+                        *authorized,
                     ]
                 )
-                run(["ruff", "format", "--check", "--line-length", "100", "--", *paths])
+                run(["ruff", "format", "--check", "--line-length", "100", "--", *authorized])
             if (
                 identity(root) != original
                 or git(root, "diff", "--binary", "HEAD", "--") != corrected

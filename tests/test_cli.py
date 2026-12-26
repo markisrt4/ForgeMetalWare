@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from pytest import MonkeyPatch, mark
@@ -63,8 +64,12 @@ def test_init_preserves_existing_configuration(tmp_path: Path) -> None:
     assert subprocess.run(command, check=False).returncode == 0
     config = tmp_path / "forge-ci.toml"
     original = config.read_bytes()
-    assert original == b'schema_version = 1\nlanguage = "python"\n'
+    settings = tomllib.loads(original.decode())
+    assert settings["language"] == "python"
+    assert settings["policy_version"] == 1
+    assert not missing_stages(settings["quality"]["stages"])
     assert subprocess.run(command, check=False).returncode != 0
+    assert subprocess.run([*command, "--update"], check=False).returncode == 0
     assert config.read_bytes() == original
 
 

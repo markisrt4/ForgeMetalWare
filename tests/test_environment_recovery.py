@@ -71,12 +71,12 @@ class EnvironmentRecoveryTests(unittest.TestCase):
 
     def test_failed_first_provision_is_removed(self) -> None:
         """Do not leave a partial venv that appears reusable."""
-        with patch("forge_ci.environment.subprocess.run", side_effect=self.create):
-            with (
-                self.assertRaisesRegex(ValueError, "setup failed"),
-                recover_environment(self.directory, self.base),
-            ):
-                raise ValueError("setup failed")
+        with (
+            patch("forge_ci.environment.subprocess.run", side_effect=self.create),
+            self.assertRaisesRegex(ValueError, "setup failed"),
+            recover_environment(self.directory, self.base),
+        ):
+            raise ValueError("setup failed")
         self.assertFalse(self.directory.exists())
         self.assertFalse(self.lock.exists())
 

@@ -14,55 +14,11 @@ from typing import Any
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_policy import (
+    build_directory as build_directory,
+    source_directory as source_directory,
+)
 from forge_core.resources import detect
-
-
-def build_directory(root: Path, settings: dict[str, Any]) -> Path:
-    """Validate build settings and return the shared build directory."""
-    if settings.keys() - {
-        "directory",
-        "source_directory",
-        "configuration",
-        "compiler",
-        "jobs",
-        "warnings_as_errors",
-        "sanitizer",
-    }:
-        raise ValueError("Unknown native build settings")
-    directory = settings.get("directory", "build/forge-ci")
-    configuration = settings.get("configuration", "Debug")
-    compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 8)
-    warnings = settings.get("warnings_as_errors", True)
-    if not isinstance(directory, str) or not directory or Path(directory).is_absolute():
-        raise ValueError("Build directory must be repository-relative")
-    target = root / directory
-    if target.resolve() != target or target == root or not target.is_relative_to(root):
-        raise ValueError("Build directory must be a real subdirectory of the repository")
-    if configuration not in ("Debug", "Release", "RelWithDebInfo", "MinSizeRel"):
-        raise ValueError("Invalid CMake configuration")
-    if compiler not in ("default", "gcc", "clang"):
-        raise ValueError("Invalid compiler selection")
-    if type(jobs) is not int or jobs < 1 or type(warnings) is not bool:
-        raise ValueError("Invalid build jobs or warnings_as_errors")
-    sanitizer = settings.get("sanitizer", "none")
-    if sanitizer not in ("none", "address", "undefined", "thread", "address,undefined"):
-        raise ValueError("Invalid or incompatible sanitizer profile")
-    source = source_directory(root, settings)
-    if target == source or source.is_relative_to(target):
-        raise ValueError("Build directory must not contain the CMake source")
-    return target
-
-
-def source_directory(root: Path, settings: dict[str, Any]) -> Path:
-    """Resolve a repository-relative CMake source directory without symlinks."""
-    name = settings.get("source_directory", ".")
-    if not isinstance(name, str) or not name or Path(name).is_absolute():
-        raise ValueError("CMake source directory must be repository-relative")
-    source = root / name
-    if source.resolve() != source or not source.is_relative_to(root) or not source.is_dir():
-        raise ValueError("CMake source directory must be a real repository directory")
-    return source
 
 
 def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:

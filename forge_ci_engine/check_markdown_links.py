@@ -39,9 +39,11 @@ WHITESPACE_PATTERN = re.compile(r"\s+")
 
 def _markdown_files(root: Path | None = None, *, paths: list[Path] | None = None) -> list[Path]:
     """Return Markdown files that belong to the source tree."""
-    root = PROJECT_ROOT if root is None else root
+    from forge_ci_engine.source_scope import validation_files
+
+    root = PROJECT_ROOT if root is None else root.resolve()
     files: list[Path] = []
-    for path in root.rglob("*.md") if paths is None else paths:
+    for path in validation_files(root, suffixes=(".md",)) if paths is None else paths:
         relative = path.relative_to(root)
         if any(part in EXCLUDED_PARTS or part.startswith(".venv-") for part in relative.parts):
             continue
@@ -140,6 +142,9 @@ def inspect_links(
     checked_files = 0
     checked_links = 0
     checked_anchors = 0
+    from forge_ci_engine.source_scope import validation_files
+
+    owned_markdown = set(validation_files(root, suffixes=(".md",)))
     anchor_cache: dict[Path, set[str]] = {}
 
     for path in _markdown_files(root, paths=paths):
@@ -162,7 +167,7 @@ def inspect_links(
                 failures.append(f"{path.relative_to(root)}: missing link target: {destination}")
                 continue
 
-            if not fragment or target.suffix.lower() != ".md":
+            if not fragment or target not in owned_markdown:
                 continue
 
             checked_anchors += 1
@@ -180,8 +185,16 @@ def main() -> int:
     """Fail when a repository-local Markdown link or anchor is invalid."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    root = parser.parse_args().root.resolve()
-    failures, checked_files, checked_links, checked_anchors = inspect_links(root)
+    parser.add_argument("--scope-root", type=Path)
+    args = parser.parse_args()
+    root = args.root.resolve()
+    from forge_ci_engine.source_scope import validation_files
+
+    try:
+        paths = validation_files(root, args.scope_root, suffixes=(".md",))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    failures, checked_files, checked_links, checked_anchors = inspect_links(root, paths=paths)
 
     if failures:
         print("\n".join(failures), file=sys.stderr)

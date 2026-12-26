@@ -26,6 +26,8 @@ def test_review_copies_bytes_without_editing(monkeypatch, tmp_path):
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     scope = configured_scope(tmp_path)
     monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
+    monkeypatch.setattr(advanced_cli, "scoped_commands", lambda root, plan, executable: plan)
+    monkeypatch.setattr(advanced_cli, "ruff_executable", lambda: "ruff")
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     monkeypatch.setattr(clipboard, "copy", transport)
     assert advanced_cli.main(["--repo", str(tmp_path)]) == 1
@@ -54,6 +56,8 @@ def test_apply_rechecks_modified_source(monkeypatch, tmp_path):
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     scope = configured_scope(tmp_path)
     monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
+    monkeypatch.setattr(advanced_cli, "scoped_commands", lambda root, plan, executable: plan)
+    monkeypatch.setattr(advanced_cli, "ruff_executable", lambda: "ruff")
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0
     assert runner.call_count == 2
@@ -78,6 +82,8 @@ def test_fix_reports_review_only_findings(monkeypatch, tmp_path, capsys):
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     scope = configured_scope(tmp_path)
     monkeypatch.setattr("forge_ci.advanced_apply.configured_scope", lambda root: scope)
+    monkeypatch.setattr(advanced_cli, "scoped_commands", lambda root, plan, executable: plan)
+    monkeypatch.setattr(advanced_cli, "ruff_executable", lambda: "ruff")
     monkeypatch.setattr(advanced_cli.subprocess, "run", runner)
     monkeypatch.setattr(clipboard, "copy", transport)
     assert advanced_cli.main(["--repo", str(tmp_path), "--fix"]) == 0

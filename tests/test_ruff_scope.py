@@ -39,6 +39,9 @@ def test_scoped_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     result = scoped_commands(tmp_path, plan, "ruff")
     assert len(result) == len(plan)
     assert all(command[-2:] == ["--", str(tmp_path / "src/main.py")] for command in result)
+    assert scoped_commands(tmp_path, [["ruff", "check", "--", "src"]], "ruff") == [
+        ["ruff", "check", "--", str(tmp_path / "src/main.py")]
+    ]
     with pytest.raises(ValueError, match="Forwarded Ruff"):
         scoped_commands(tmp_path, [["ruff", "check", "--", "excluded.py"]], "ruff")
     empty = scoped_commands(tmp_path, [["ruff", "format", str(tmp_path / "nested")]], "ruff")

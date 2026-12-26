@@ -5,8 +5,10 @@ import subprocess
 from pathlib import Path
 
 from forge_ci.advanced_apply import apply_safe
-from forge_ci.advanced_diagnostics import parse_diagnostics
+from forge_ci.advanced_diagnostics import Diagnostic, parse_diagnostics
 from forge_ci.advanced_plan import Candidate, plan
+from forge_ci.environment import ruff_executable
+from forge_ci.ruff_scope import scoped_commands
 
 
 def format_report(candidates: list[Candidate], label: str) -> str:
@@ -37,23 +39,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.rule:
         command.extend(["--select", ",".join(args.rule)])
     command.append(".")
+    def inspect() -> list[Diagnostic]:
+        diagnostics = []
+        executable = ruff_executable()
+        for selected in scoped_commands(root, [command], executable):
+            if selected[0] != "ruff":
+                continue
+            result = subprocess.run(
+                [executable, *selected[1:]], cwd=root, capture_output=True, text=True, check=False
+            )
+            if result.returncode not in (0, 1):
+                raise ValueError(result.stderr)
+            diagnostics.extend(parse_diagnostics(result.stdout))
+        return diagnostics
+
     try:
-        result = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
-        if result.returncode not in (0, 1):
-            print(result.stderr)
-            return 2
-        diagnostics = parse_diagnostics(result.stdout)
+        diagnostics = inspect()
         if args.fix:
             changed = apply_safe(root, diagnostics)
             print(f"Advanced corrections applied: {changed}")
             if changed:
-                result = subprocess.run(
-                    command, cwd=root, capture_output=True, text=True, check=False
-                )
-                if result.returncode not in (0, 1):
-                    print(result.stderr)
-                    return 2
-                diagnostics = parse_diagnostics(result.stdout)
+                diagnostics = inspect()
             remaining = plan(root, diagnostics)
             report = format_report(remaining, "Advanced verification")
             print(report)
@@ -63,8 +69,8 @@ def main(argv: list[str] | None = None) -> int:
                 copy(report.encode("utf-8"))
             return 0
         candidates = plan(root, diagnostics)
-    except (OSError, ValueError, TypeError, SyntaxError):
-        print("Unable to generate advanced correction plan.")
+    except (OSError, ValueError, TypeError, SyntaxError, subprocess.CalledProcessError) as exc:
+        print(f"Unable to generate advanced correction plan: {exc}")
         return 2
     output = format_report(candidates, "Advanced review")
     print(output)

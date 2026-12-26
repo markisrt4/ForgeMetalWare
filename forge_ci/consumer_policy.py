@@ -1,0 +1,372 @@
+"""Generate and preflight consumer policies without modifying existing choices."""
+
+import argparse
+import copy
+import json
+import os
+import re
+import stat
+import tempfile
+import tomllib
+from pathlib import Path
+from typing import Any, NoReturn
+
+from forge_ci.native_policy import parse_native_policy
+from forge_ci.policy import (
+    DEFAULT_MODULE_LIMIT,
+    MANDATORY_STAGES,
+    POLICY_VERSION,
+    validate_severity,
+)
+from forge_ci.python_policy import parse_python_policy
+from forge_ci_engine.source_scope import scope_settings, validation_scope
+
+NATIVE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+CPP_SUFFIXES = {".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"}
+
+
+class PolicyParser(argparse.ArgumentParser):
+    """Report invalid policy settings as ordinary actionable exceptions."""
+
+    def error(self, message: str) -> NoReturn:
+        raise ValueError(message)
+
+
+def preflight_policy(root: Path, settings: dict[str, Any]) -> None:
+    """Use the same language-specific policy parsers as quality execution."""
+    from forge_ci.consumer import validate_settings
+
+    config = copy.deepcopy(settings)
+    scope_settings(config.pop("scope", {}))
+    validate_settings(root, config)
+    config.pop("consumer", None)
+    display = config.pop("display", {})
+    if (
+        not isinstance(display, dict)
+        or display.keys() - {"mode"}
+        or display.get("mode", "standard") not in ("standard", "advanced")
+    ):
+        raise ValueError("Display configuration requires mode standard or advanced")
+    severity = config.pop("severity", {})
+    parser = PolicyParser()
+    validate_severity(severity, parser)
+    language = config.get("language")
+    if language in {"python", "mixed"}:
+        python_config = config.copy()
+        if language == "mixed":
+            python_config.pop("native", None)
+        python_config["language"] = "python"
+        parse_python_policy(root, python_config, parser, severity=severity)
+    if language in {"c", "cpp", "mixed"}:
+        native_config = (
+            {
+                "schema_version": config.get("schema_version"),
+                "language": "cpp",
+                "profile": config.get("profile", "library"),
+                "native": config.get("native"),
+            }
+            if language == "mixed"
+            else config
+        )
+        parse_native_policy(root, native_config, parser)
+
+
+def defaults(
+    language: str,
+    profile: str,
+    python_roots: list[str],
+    native_roots: list[str],
+    cmake_directory: str,
+    extras: list[str],
+) -> dict[str, Any]:
+    """Construct the canonical complete policy for the chosen project layout."""
+    settings: dict[str, Any] = {
+        "schema_version": 1,
+        "policy_version": POLICY_VERSION,
+        "language": language,
+        "profile": profile,
+        "scope": {"exclude": [], "subsystems": []},
+    }
+    if language in {"python", "mixed"}:
+        roots: dict[str, Any] = (
+            {"module_root": python_roots[0]}
+            if len(python_roots) == 1
+            else {"module_roots": python_roots}
+        )
+        settings.update(
+            quality={
+                **roots,
+                "max_module_lines": DEFAULT_MODULE_LIMIT,
+                "stages": [
+                    stage
+                    for stage in MANDATORY_STAGES
+                    if profile != "application" or stage != "build"
+                ],
+            },
+            documentation={
+                "doxygen_docstrings": True,
+                "interface_contracts": True,
+                "markdown_links": True,
+                "mermaid_legends": True,
+                "mermaid_legend_class": "forge-diagram-legend",
+            },
+            diagnostics={"persist_logs": True, "clipboard_on_failure": True},
+            testing={"parallel": False, "distribution": "loadfile"},
+        )
+    if language in {"c", "cpp", "mixed"}:
+        settings["native"] = {
+            "source_roots": native_roots,
+            "build": {"source_directory": cmake_directory},
+            "documentation": {"config": "Doxyfile"},
+        }
+    settings["consumer"] = {"extras": extras}
+    return settings
+
+
+def _tables(
+    settings: dict[str, Any], prefix: str = ""
+) -> list[tuple[str, dict[str, Any]]]:
+    """Flatten controlled policy tables into scalar records."""
+    tables = [
+        (prefix, {key: value for key, value in settings.items() if not isinstance(value, dict)})
+    ]
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            tables.extend(_tables(value, f"{prefix}.{key}" if prefix else key))
+    return tables
+
+
+def _lines(values: dict[str, Any]) -> str:
+    return "".join(
+        f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in values.items()
+    )
+
+
+def render_policy(settings: dict[str, Any]) -> str:
+    """Serialize canonical defaults as valid readable TOML."""
+    return "\n".join(
+        (f"[{table}]\n" if table else "") + _lines(values)
+        for table, values in _tables(settings)
+        if values
+    )
+
+
+def _contains(previous: dict[str, Any], updated: dict[str, Any]) -> bool:
+    return all(
+        key in updated
+        and (
+            isinstance(updated[key], dict) and _contains(value, updated[key])
+            if isinstance(value, dict)
+            else type(updated[key]) is type(value) and updated[key] == value
+        )
+        for key, value in previous.items()
+    )
+
+
+def complete_policy(original: str, suggested: dict[str, Any]) -> str:
+    """Insert missing keys only, preserving existing values, comments and formatting."""
+    previous = tomllib.loads(original)
+    result = original
+    for table, values in _tables(suggested):
+        current: Any = tomllib.loads(result)
+        for part in table.split(".") if table else ():
+            current = current.get(part, {}) if isinstance(current, dict) else None
+        if not isinstance(current, dict):
+            raise ValueError(f"Cannot extend existing non-table policy setting: {table}")
+        missing = {key: value for key, value in values.items() if key not in current}
+        if table == "quality":
+            # Existing singular or plural roots are equally valid.
+            if "module_root" in current or "module_roots" in current:
+                missing.pop("module_root", None)
+                missing.pop("module_roots", None)
+        if not missing:
+            continue
+        headings = list(re.finditer(r"(?m)^\s*\[([^]\r\n]+)\]\s*(?:#.*)?$", result))
+        start = next((i for i, match in enumerate(headings) if match.group(1) == table), None)
+        if not table:
+            position = headings[0].start() if headings else len(result)
+        elif start is None:
+            if current:
+                raise ValueError(
+                    f"Cannot extend inline or nonstandard table [{table}]; preserve it manually"
+                )
+            result = result.rstrip("\n") + f"\n\n[{table}]\n" + _lines(missing)
+            continue
+        else:
+            position = headings[start + 1].start() if start + 1 < len(headings) else len(result)
+        before, after = result[:position], result[position:]
+        separator = "" if not before or before.endswith("\n") else "\n"
+        result = before + separator + _lines(missing) + after
+    try:
+        updated = tomllib.loads(result)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"Cannot safely extend existing policy: {exc}") from exc
+    if not _contains(previous, updated):
+        raise ValueError("Policy update would change an existing value")
+    return result
+
+
+def _infer_roots(files: list[Path], *, python: bool) -> list[str]:
+    """Prefer src/ or flat package directories; allow single-file layouts."""
+    if python:
+        packages = sorted(
+            {
+                path.parts[0]
+                for path in files
+                if len(path.parts) == 2
+                and path.name == "__init__.py"
+                and path.parts[0] not in {"tests", "ci", "scripts"}
+            }
+        )
+        if any(path.parts[0] == "src" and path.suffix == ".py" for path in files):
+            return ["src"]
+        if packages and not any(len(path.parts) == 1 and path.suffix == ".py" for path in files):
+            return packages
+        return ["."]
+    roots = sorted({path.parts[0] for path in files if len(path.parts) > 1})
+    return ["."] if any(len(path.parts) == 1 for path in files) or not roots else roots
+
+
+def _create_exclusive(path: Path, content: str) -> None:
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(content)
+
+
+def _replace(path: Path, original: str, content: str) -> None:
+    """Atomically update a policy only if its original bytes still match."""
+    if path.is_symlink() or path.read_text(encoding="utf-8") != original:
+        raise ValueError("Consumer policy changed during initialization; retry")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        stream.write(content)
+    try:
+        temporary.chmod(mode)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def initialize(
+    root: Path,
+    *,
+    language: str | None = None,
+    profile: str | None = None,
+    python_roots: list[str] | None = None,
+    native_roots: list[str] | None = None,
+    cmake_directory: str | None = None,
+    update: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Generate or complete a preflight-validated policy without running project code."""
+    root = root.resolve(strict=True)
+    config = root / "forge-ci.toml"
+    if config.is_symlink() or (config.exists() and not config.is_file()):
+        raise ValueError("Unsafe consumer policy path")
+    original = config.read_text(encoding="utf-8") if config.exists() else None
+    if original is not None and not update:
+        raise ValueError(
+            "forge-ci.toml already exists; use init --update --dry-run to review additions"
+        )
+    previous = tomllib.loads(original) if original is not None else {}
+    scope = validation_scope(root, root)
+    owned = list(scope.files)
+    manifest = root / "pyproject.toml"
+    if manifest.is_symlink():
+        raise ValueError("Unsafe pyproject.toml")
+    project = tomllib.loads(manifest.read_text()).get("project", {}) if manifest.is_file() else {}
+    native_files = [path for path in owned if path.suffix.lower() in NATIVE_SUFFIXES]
+    cmake_files = [path for path in owned if path.name == "CMakeLists.txt"]
+    native_settings = previous.get("native", {})
+    if not isinstance(native_settings, dict) or not isinstance(project, dict):
+        raise ValueError("Invalid native or Python project metadata")
+    existing_build = native_settings.get("build", {})
+    if not isinstance(existing_build, dict):
+        raise ValueError("native.build must be a table")
+    if cmake_directory is None:
+        if "." in {str(path.parent) for path in cmake_files}:
+            cmake_directory = "."
+        elif len(cmake_files) == 1:
+            cmake_directory = cmake_files[0].parent.as_posix()
+        else:
+            cmake_directory = existing_build.get("source_directory", ".")
+    cpp = any(path.suffix.lower() in CPP_SUFFIXES for path in native_files)
+    language = language or previous.get("language") or (
+        "mixed"
+        if manifest.is_file() and cmake_files
+        else "python"
+        if manifest.is_file()
+        else "cpp"
+        if cpp
+        else "c"
+    )
+    profile = profile or previous.get("profile", "library")
+    if language not in {"python", "mixed", "cpp", "c"} or profile not in {"library", "application"}:
+        raise ValueError("Select a supported language and project profile")
+    if (
+        previous.get("language", language) != language
+        or previous.get("profile", profile) != profile
+    ):
+        raise ValueError("Update cannot replace the existing language or profile")
+    extras = sorted(set(project.get("optional-dependencies", {})) & {"dev", "quality"})
+    suggested = defaults(
+        language,
+        profile,
+        python_roots or _infer_roots(owned, python=True),
+        native_roots or _infer_roots(native_files, python=False),
+        cmake_directory,
+        extras,
+    )
+    if original is not None:
+        # Existing documentation choices and native build directory remain authoritative.
+        if "doxygen_root" in previous:
+            suggested.get("documentation", {})["doxygen_docstrings"] = True
+        content = complete_policy(original, suggested)
+    else:
+        content = render_policy(suggested)
+    settings = tomllib.loads(content)
+    preflight_policy(root, settings)
+    auxiliary: dict[Path, str] = {}
+    if language in {"c", "cpp", "mixed"}:
+        native = settings["native"]
+        source = root / native.get("build", {}).get("source_directory", ".") / "CMakeLists.txt"
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Missing CMakeLists.txt: {source}; specify --cmake-directory")
+        documentation = native.get("documentation", {})
+        doxyfile = root / documentation.get("config", "Doxyfile")
+        for path, default in (
+            (root / ".clang-format", "BasedOnStyle: LLVM\n"),
+            (
+                doxyfile,
+                "PROJECT_NAME = Consumer\nGENERATE_HTML = NO\nGENERATE_LATEX = NO\nQUIET = YES\n",
+            ),
+        ):
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError(f"Unsafe native configuration file: {path}")
+            if not path.exists():
+                if not path.parent.is_dir():
+                    raise ValueError(f"Missing configuration directory: {path.parent}")
+                auxiliary[path] = default
+    if dry_run:
+        print(f"--- {config.relative_to(root)} ---\n{content}", end="")
+        for path, value in auxiliary.items():
+            print(f"--- {path.relative_to(root)} ---\n{value}", end="")
+        print("Policy preflight passed; no files written.")
+        return 0
+    created: list[Path] = []
+    try:
+        for path, value in auxiliary.items():
+            _create_exclusive(path, value)
+            created.append(path)
+        if original is None:
+            _create_exclusive(config, content)
+        elif original != content:
+            _replace(config, original, content)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    print(f"Policy preflight passed: {config}")
+    return 0

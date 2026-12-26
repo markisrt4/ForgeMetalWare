@@ -10,6 +10,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, action="append", required=True)
     parser.add_argument("--repository-root", type=Path)
+    parser.add_argument("--scope-root", type=Path)
     parser.add_argument("--max-lines", type=int, default=500)
     parser.add_argument("--advisory", action="store_true")
     parser.add_argument("--exceptions", type=Path)
@@ -51,9 +52,15 @@ def main() -> int:
                 exceptions[name] = entry["max_lines"]
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
+    from forge_ci_engine.source_scope import validation_files
+
     failed = False
     for root in roots:
-        for path in sorted(root.rglob("*.py")):
+        try:
+            files = validation_files(root, args.scope_root, suffixes=(".py",))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        for path in files:
             if {"__pycache__", "unit_test"}.intersection(path.relative_to(root).parts):
                 continue
             if path.is_symlink():

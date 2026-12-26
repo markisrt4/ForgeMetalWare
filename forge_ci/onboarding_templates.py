@@ -1,10 +1,9 @@
 """Generate reviewable Python consumer provisioning files."""
 
-import json
 import re
 
 from forge_ci.agent_policy import managed_policy
-from forge_ci.policy import DEFAULT_MODULE_LIMIT, MANDATORY_STAGES, POLICY_VERSION
+from forge_ci.consumer_policy import defaults, render_policy
 from forge_ci.registry import valid_repository
 
 
@@ -37,48 +36,32 @@ def consumer_files(
         or docs not in {"interfaces", "docstrings"}
     ):
         raise ValueError("Invalid consumer static policy")
-    root = json.dumps(module_root)
-    doc_root = f"doxygen_root = {root}\n" if docs == "docstrings" else ""
-    doc_requirements = "doxygen_docstrings = true\ninterface_contracts = true\n"
-    config = (
-        f'schema_version = 1\npolicy_version = {POLICY_VERSION}\nlanguage = "python"\n'
-        'profile = "library"\n'
-        f"{doc_root}\n[documentation]\n{doc_requirements}"
-        "markdown_links = true\nmermaid_legends = true\n"
-        'mermaid_legend_class = "forge-diagram-legend"\n'
-        f"\n[quality]\nmodule_root = {root}\nmax_module_lines = {DEFAULT_MODULE_LIMIT}\n"
-        f"stages = {json.dumps(MANDATORY_STAGES)}\n"
-        "\n[diagnostics]\npersist_logs = true\nclipboard_on_failure = true\n"
-    )
     if language not in {"python", "c", "cpp", "mixed"}:
         raise ValueError("Unsupported consumer language")
-    if language != "python":
-        if not native_root or not all(
+    if language != "python" and (
+        not native_root
+        or not all(
             re.fullmatch(
                 r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
                 path,
             )
             or path == "."
             for path in (native_root, cmake_directory)
-        ):
-            raise ValueError("Explicit native source and CMake directories required")
-        native = (
-            f"\n[native]\nsource_roots = [{json.dumps(native_root)}]\n"
-            f"\n[native.build]\nsource_directory = {json.dumps(cmake_directory)}\n"
-            '\n[native.documentation]\nconfig = "Doxyfile"\n'
         )
-        if language == "mixed":
-            config = config.replace('language = "python"', 'language = "mixed"')
-        else:
-            config = f'schema_version = 1\nlanguage = "{language}"\n'
-        config += native
+    ):
+        raise ValueError("Explicit native source and CMake directories required")
     if manifest and not re.fullmatch("[0-9a-f]{64}", manifest):
         raise ValueError("Invalid release manifest digest")
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "${BASH_SOURCE[0]}")/.."\n'
     extras = ["dev", "quality"] if quality_extras is None else quality_extras
     if any(name not in {"dev", "quality"} for name in extras):
         raise ValueError("Unsupported automatic quality extra")
-    config += "\n[consumer]\nextras = " + json.dumps(extras) + "\n"
+    settings = defaults(
+        language, "library", [module_root], [native_root or "."], cmake_directory, extras
+    )
+    if docs == "docstrings" and language in {"python", "mixed"}:
+        settings["doxygen_root"] = module_root
+    config = render_policy(settings)
     launcher = (
         'exec forge-ci "$@"\n'
         if shared

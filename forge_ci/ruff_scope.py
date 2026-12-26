@@ -29,23 +29,41 @@ def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[
         if command[0] != "ruff":
             result.append(command)
             continue
-        if "--" in command:
-            raise ValueError("Forwarded Ruff arguments require scope-aware target validation")
-        # Managed commands end with one or more existing source directories.
-        split = len(command)
-        while split > 2:
-            target = root / command[split - 1]
-            if not target.is_dir() or command[split - 1].startswith("-"):
-                break
-            split -= 1
-        if split == len(command):
-            raise ValueError("Managed Ruff command has no recognized source directory")
-        targets = [(root / name).resolve() for name in command[split:]]
-        if any(not target.is_relative_to(root) for target in targets):
-            raise ValueError("Ruff target outside consumer repository")
-        selected = [
+        forwarded = "--" in command
+        if forwarded:
+            split = command.index("--")
+            names = command[split + 1 :]
+        else:
+            # Managed commands end with one or more existing source directories.
+            split = len(command)
+            while split > 2:
+                target = root / command[split - 1]
+                if not target.is_dir() or command[split - 1].startswith("-"):
+                    break
+                split -= 1
+            names = command[split:]
+        if not names:
+            raise ValueError("Managed Ruff command has no recognized source target")
+        targets = []
+        for name in names:
+            raw = root / name
+            target = raw.resolve()
+            if (
+                not name
+                or name.startswith(("-", "@"))
+                or ".." in Path(name).parts
+                or not target.is_relative_to(root)
+                or raw != target
+            ):
+                raise ValueError(f"Ruff target outside consumer repository or indirect: {name}")
+            targets.append(target)
+        selected = sorted(
             str(path) for path in files if any(path.is_relative_to(target) for target in targets)
-        ]
+        )
+        if forwarded and any(
+            not any(Path(name).is_relative_to(target) for name in selected) for target in targets
+        ):
+            raise ValueError("Forwarded Ruff target has no owned configured inputs")
         if not selected:
             result.append([sys.executable, "-I", "-c", "print('No owned Ruff inputs')"])
             continue

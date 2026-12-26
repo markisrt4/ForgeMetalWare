@@ -100,7 +100,10 @@ def documentation_errors(
 ) -> list[str]:
     """Return source locations for incomplete Doxygen documentation."""
     errors: list[str] = []
-    for path in sorted(root.rglob("*.py") if paths is None else paths):
+    from forge_ci_engine.source_scope import validation_files
+
+    root = root.resolve()
+    for path in sorted(validation_files(root, suffixes=(".py",)) if paths is None else paths):
         for line, name, node in _public_symbols(path, (proposed or {}).get(path)):
             docstring = ast.get_docstring(node, clean=False)
             location = f"{path}:{line}: {name}"
@@ -307,10 +310,16 @@ def apply_fixes(
     preview: bool = False,
     vocabulary: dict[str, str] | None = None,
     proposed: dict[Path, str] | None = None,
+    paths: list[Path] | None = None,
 ) -> int:
     """Preview or write verified docstring-only changes."""
+    from forge_ci_engine.source_scope import validation_files
+
+    root = root.resolve()
     changed = 0
-    for path in sorted(root.rglob("*.py")):
+    owned = set(validation_files(root, suffixes=(".py",)))
+    selected = owned if paths is None else owned.intersection(path.absolute() for path in paths)
+    for path in sorted(selected):
         original = path.read_bytes().decode("utf-8")
         corrected = documentation_fixes(path, vocabulary, root=root)
         if proposed is not None:
@@ -331,6 +340,8 @@ def apply_fixes(
                 end="",
             )
         else:
+            if path.is_symlink() or path.resolve() != path.absolute():
+                raise ValueError(f"Unsafe documentation correction path: {path}")
             if path.read_bytes() != original.encode("utf-8"):
                 raise ValueError(f"Source changed during correction: {path}")
             path.write_bytes(corrected.encode("utf-8"))
@@ -379,6 +390,7 @@ def main() -> int:
     mode.add_argument("--fix", action="store_true", help="Apply safe structural fixes")
     mode.add_argument("--diff", action="store_true", help="Preview safe structural fixes")
     parser.add_argument("--root", type=Path, default=SOURCE_ROOT)
+    parser.add_argument("--scope-root", type=Path)
     parser.add_argument("--vocabulary", type=Path, help="JSON parameter descriptions")
     parser.add_argument("--severity", nargs=2, choices=("warning", "error"))
     args = parser.parse_args()
@@ -388,13 +400,22 @@ def main() -> int:
             vocabulary = load_vocabulary(args.vocabulary)
         except (TypeError, ValueError, OSError) as exc:
             parser.error(str(exc))
+    from forge_ci_engine.source_scope import validation_files
+
+    args.root = args.root.resolve()
+    try:
+        paths = validation_files(args.root, args.scope_root, suffixes=(".py",))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     proposed: dict[Path, str] = {}
     if args.fix or args.diff:
         changed = apply_fixes(
-            args.root, preview=args.diff, vocabulary=vocabulary, proposed=proposed
+            args.root, preview=args.diff, vocabulary=vocabulary, proposed=proposed, paths=paths
         )
         print(f"{changed} file(s) with safe documentation corrections.")
-    errors = documentation_errors(args.root, proposed=proposed if args.diff else None)
+    errors = documentation_errors(
+        args.root, proposed=proposed if args.diff else None, paths=paths
+    )
     if not errors:
         print("All non-private Python symbols have complete Doxygen documentation.")
         return 0

@@ -22,7 +22,14 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
     commands = []
     if doxygen:
         commands.append(
-            validator("forge_ci_engine.check_docstrings", "--root", str(source), engine=engine)
+            validator(
+                "forge_ci_engine.check_docstrings",
+                "--root",
+                str(source),
+                "--scope-root",
+                str(root),
+                engine=engine,
+            )
         )
     if interfaces:
         commands.append(validator("forge_ci.interface_docs", "--root", str(root), engine=engine))
@@ -36,6 +43,8 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
         "500",
         "--root",
         str(source),
+        "--scope-root",
+        str(root),
         engine=engine,
     )
     if exceptions == "true":

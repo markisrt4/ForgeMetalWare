@@ -51,8 +51,13 @@ def resolve_scope(
     """Resolve tracked and nonignored untracked regular files; fail on Git errors."""
     root = root.resolve(strict=True)
     top = Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel").rstrip(b"\n")))
-    if top.resolve() != root:
-        raise ValueError("Source scope requires a Git repository root")
+    top = top.resolve()
+    if top != root:
+        if not root.is_relative_to(top) or not (root / "forge-ci.toml").is_file():
+            raise ValueError("Source scope requires a Git root or declared subsystem")
+        _, declared = _settings(top)
+        if not _matches(root.relative_to(top), declared):
+            raise ValueError("Source scope requires a Git root or declared subsystem")
     patterns = _patterns(exclusions)
     boundaries = _patterns(subsystems)
     gitlinks = {
@@ -117,11 +122,84 @@ def scope_settings(settings: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return values[0], values[1]
 
 
-def configured_scope(root: Path) -> SourceScope:
-    """Load the same ownership policy for every managed source operation."""
+def _settings(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Read the repository's scope policy without following configuration links."""
     config = root / "forge-ci.toml"
     if config.is_symlink():
         raise ValueError("Unsafe source scope configuration")
     settings = tomllib.loads(config.read_text()) if config.exists() else {}
-    exclusions, subsystems = scope_settings(settings.get("scope", {}))
+    return scope_settings(settings.get("scope", {}))
+
+
+def configured_scope(root: Path) -> SourceScope:
+    """Load the same ownership policy for every managed source operation."""
+    exclusions, subsystems = _settings(root)
     return resolve_scope(root, exclusions=exclusions, subsystems=subsystems)
+
+
+def _unversioned_scope(root: Path) -> SourceScope:
+    """Support standalone validators on source archives without following foreign trees."""
+    exclusions, subsystems = _settings(root)
+    owned: list[Path] = []
+    excluded: list[tuple[Path, str]] = []
+    for directory, children, files in os.walk(root):
+        for name in sorted(children + files):
+            path = (Path(directory) / name).relative_to(root)
+            reason = _exclusion_reason(root, path, set(), exclusions, subsystems)
+            if name in children:
+                if reason == "missing or nonregular file":
+                    reason = ""
+                if name in {".git", ".venv", "venv", "build", "dist", "__pycache__"} or (
+                    name.startswith(".venv-") or name.endswith(".egg-info")
+                ):
+                    reason = "generated or environment directory"
+                if reason:
+                    children.remove(name)
+                    excluded.append((path, reason))
+            elif reason:
+                excluded.append((path, reason))
+            else:
+                owned.append(path)
+    return SourceScope(root, tuple(sorted(owned)), tuple(sorted(excluded)))
+
+
+def validation_scope(target: Path, repository: Path | None = None) -> SourceScope:
+    """Locate the owning policy or a standalone non-Git source tree."""
+    target = target.resolve(strict=True)
+    if repository is None:
+        repository = next(
+            (
+                parent
+                for parent in (target, *target.parents)
+                if os.path.lexists(parent / ".git") or (parent / "forge-ci.toml").is_file()
+            ),
+            target,
+        )
+    root = repository.resolve(strict=True)
+    if not target.is_relative_to(root):
+        raise ValueError(f"Validation target outside consumer repository: {target}")
+    if any(os.path.lexists(parent / ".git") for parent in (root, *root.parents)):
+        return configured_scope(root)
+    return _unversioned_scope(root)
+
+
+def validation_files(
+    target: Path, repository: Path | None = None, *, suffixes: tuple[str, ...] = ()
+) -> list[Path]:
+    """Select owned regular files below a stage's target directory."""
+    scope = validation_scope(target, repository)
+    directory = target.resolve()
+    return [
+        path
+        for name in scope.files
+        if (path := scope.root / name).is_relative_to(directory)
+        and (not suffixes or path.suffix.lower() in suffixes)
+    ]
+
+
+def scope_report(scope: SourceScope) -> str:
+    """Render explicit owned and excluded paths for advanced diagnostics."""
+    lines = [f"Validation scope: {scope.root} ({len(scope.files)} owned files)"]
+    lines.extend(f"  INCLUDE {path}" for path in scope.files)
+    lines.extend(f"  EXCLUDE {path}: {reason}" for path, reason in scope.excluded)
+    return "\n".join(lines)

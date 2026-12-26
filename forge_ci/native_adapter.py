@@ -7,6 +7,7 @@ from pathlib import Path
 
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_policy import source_directories
 from forge_ci_engine.source_scope import configured_scope
 
 SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"})
@@ -15,20 +16,7 @@ SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"})
 def sources(root: Path, source_roots: list[str]) -> list[Path]:
     """Return tracked native files under explicitly configured directories."""
     root = root.resolve()
-    if not source_roots:
-        raise ValueError("Native source_roots must not be empty")
-    directories: list[Path] = []
-    for name in source_roots:
-        directory = root / name
-        if (
-            not name
-            or Path(name).is_absolute()
-            or directory.resolve() != directory
-            or not directory.is_relative_to(root)
-            or not directory.is_dir()
-        ):
-            raise ValueError("Native source roots must be real repository directories")
-        directories.append(directory)
+    directories = source_directories(root, source_roots)
     result = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True)
     scope = configured_scope(root)
     owned = set(scope.files)

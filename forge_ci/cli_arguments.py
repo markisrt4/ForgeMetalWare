@@ -40,6 +40,14 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--update", action="store_true", help="Add missing consumer policy settings"
+    )
+    parser.add_argument("--language", choices=("python", "c", "cpp", "mixed"))
+    parser.add_argument("--project-profile", choices=("library", "application"))
+    parser.add_argument("--module-root", action="append")
+    parser.add_argument("--native-root", action="append")
+    parser.add_argument("--cmake-directory")
     parser.add_argument("--rule", action="append", default=[])
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument(
@@ -83,6 +91,7 @@ def quality_parser() -> argparse.ArgumentParser:
             "docs-build",
             "setup",
             "init",
+            "policy-preflight",
             "size",
             "architecture",
             "cpp-naming",

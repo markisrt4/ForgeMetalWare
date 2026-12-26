@@ -2,8 +2,11 @@
 
 import argparse
 import glob
+import re
 import tomllib
 from pathlib import Path
+
+from forge_ci_engine.source_scope import validation_scope
 
 
 def configured_files(root: Path) -> set[Path]:
@@ -15,32 +18,33 @@ def configured_files(root: Path) -> set[Path]:
         raise ValueError("types-report requires an explicit TOML mypy files list")
     if any((root / name).exists() for name in ("mypy.ini", ".mypy.ini")):
         raise ValueError("types-report cannot resolve competing mypy configuration files")
-    if config.get("exclude") or config.get("exclude_gitignore"):
-        raise ValueError("types-report does not yet support mypy discovery exclusions")
+    patterns = config.get("exclude", [])
+    if isinstance(patterns, str):
+        patterns = [patterns]
+    if not isinstance(patterns, list) or any(not isinstance(item, str) for item in patterns):
+        raise ValueError("Mypy exclude must be a string or list of patterns")
+    owned = validation_scope(root, root).files
     files: set[Path] = set()
     for target in targets:
-        if Path(target).is_absolute():
+        if Path(target).is_absolute() or ".." in Path(target).parts:
             raise ValueError("Mypy targets must be repository-relative")
         matches = glob.glob(str(root / target), recursive=True)
         if not matches:
             raise ValueError(f"Unmatched mypy target: {target}")
-        for match in matches:
-            path = Path(match).resolve()
-            if not path.is_relative_to(root):
-                raise ValueError(f"Mypy target outside repository: {target}")
-            candidates = path.rglob("*") if path.is_dir() else [path]
-            for candidate in candidates:
-                if (
-                    candidate.is_file()
-                    and candidate.suffix in {".py", ".pyi"}
-                    and not candidate.is_symlink()
-                    and candidate.resolve().is_relative_to(root)
-                    and not {"__pycache__", "site-packages"}.intersection(
-                        candidate.relative_to(root).parts
-                    )
-                    and not any(part.startswith(".") for part in candidate.relative_to(root).parts)
-                ):
-                    files.add(candidate.relative_to(root))
+        selected = [(Path(match).absolute(), Path(match).is_file()) for match in matches]
+        for candidate in owned:
+            if candidate.suffix not in {".py", ".pyi"}:
+                continue
+            if any(
+                root / candidate == path
+                or (
+                    not explicit
+                    and (root / candidate).is_relative_to(path)
+                    and not any(re.search(pattern, candidate.as_posix()) for pattern in patterns)
+                )
+                for path, explicit in selected
+            ):
+                files.add(candidate)
     return files
 
 

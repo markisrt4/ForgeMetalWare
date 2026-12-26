@@ -8,10 +8,12 @@ import sys
 import tomllib
 from pathlib import Path
 
+from forge_ci.environment import ruff_executable
 from forge_ci.interface_docs import documentation_errors as interface_errors
 from forge_ci_engine.check_docstrings import documentation_errors
 from forge_ci_engine.check_markdown_links import inspect_links
 from forge_ci_engine.check_mermaid_legends import missing_legends
+from forge_ci_engine.source_scope import configured_scope
 
 
 def changed_paths(root: Path, base: str | None, *, before: str | None = None) -> list[Path]:
@@ -99,18 +101,15 @@ def main() -> int:
     args = parser.parse_args()
     root = Path.cwd().resolve()
     changed = changed_paths(root, args.base, before=args.before)
-    files = [
-        path
-        for path in changed
-        if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
-    ]
+    owned = set(configured_scope(root).files)
+    files = [path for path in changed if path.relative_to(root) in owned]
     print(f"Fast quality checks scoped to {len(files)} changed files", flush=True)
     succeeded = True
     lint_paths = [
         str(path.relative_to(root)) for path in files if path.suffix in {".py", ".pyi", ".ipynb"}
     ]
     if args.ruff and lint_paths:
-        ruff = str(Path(sys.executable).with_name("ruff"))
+        ruff = ruff_executable()
         lint = _run(
             root,
             [

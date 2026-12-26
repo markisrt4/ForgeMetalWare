@@ -21,7 +21,10 @@ MERMAID_FENCE = "```mermaid"
 
 
 def iter_markdown(root: Path, *, paths: list[Path] | None = None) -> Iterator[Path]:
-    for path in root.rglob("*.md") if paths is None else paths:
+    from forge_ci_engine.source_scope import validation_files
+
+    root = root.resolve()
+    for path in validation_files(root, suffixes=(".md",)) if paths is None else paths:
         if any(
             part in EXCLUDED_PARTS or part.startswith(".venv-")
             for part in path.relative_to(root).parts
@@ -54,6 +57,7 @@ def missing_legends(
     root: Path, legend_class: str, *, paths: list[Path] | None = None
 ) -> list[Path]:
     """Find Markdown files containing Mermaid diagrams without the configured legend."""
+    root = root.resolve()
     missing = []
     for path in iter_markdown(root, paths=paths):
         text = path.read_text(encoding="utf-8")
@@ -66,9 +70,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--legend-class", required=True)
+    parser.add_argument("--scope-root", type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
-    missing = missing_legends(root, args.legend_class)
+    from forge_ci_engine.source_scope import validation_files
+
+    try:
+        paths = validation_files(root, args.scope_root, suffixes=(".md",))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    missing = missing_legends(root, args.legend_class, paths=paths)
 
     if missing:
         print(

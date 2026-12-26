@@ -5,6 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from forge_ci_engine.source_scope import configured_scope
+
 
 def changed_tests(root: Path) -> tuple[list[str], str]:
     """Select modified leaf tests only, never infer source coverage from filenames."""
@@ -19,6 +21,10 @@ def changed_tests(root: Path) -> tuple[list[str], str]:
         )
     except (OSError, subprocess.CalledProcessError):
         return [], "Git change information unavailable"
+    try:
+        owned = set(configured_scope(root).files)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return [], "source ownership unavailable"
     if not paths:
         return [], "no working-tree changes"
     selected = []
@@ -26,7 +32,8 @@ def changed_tests(root: Path) -> tuple[list[str], str]:
         path = Path(os.fsdecode(raw))
         file = root / path
         if (
-            not path.match("test_*.py")
+            path not in owned
+            or not path.match("test_*.py")
             or not {"tests", "unit_test", "integration_test"}.intersection(path.parts)
             or not file.is_file()
             or file.resolve() != file
@@ -35,10 +42,10 @@ def changed_tests(root: Path) -> tuple[list[str], str]:
             return [], "source, shared inputs, deletion or unknown dependencies"
         selected.append(path.as_posix())
     try:
-        names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py")
         modules = {Path(item).stem for item in selected}
-        for raw in names:
-            relative = Path(os.fsdecode(raw))
+        for relative in sorted(owned):
+            if relative.suffix != ".py":
+                continue
             if not (
                 {"tests", "integration_test", "unit_test"}.intersection(relative.parts)
                 or relative.name == "conftest.py"

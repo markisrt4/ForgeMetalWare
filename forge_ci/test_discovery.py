@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-EXCLUDED = {".git", ".venv", "venv", "build", "dist", "__pycache__"}
+from forge_ci_engine.source_scope import validation_files
 
 
 def discover(root: Path, suite: str = "all") -> list[str]:
@@ -11,11 +11,8 @@ def discover(root: Path, suite: str = "all") -> list[str]:
     if suite not in {"unit", "integration", "all"}:
         raise ValueError("Unknown test suite")
     kinds = ("unit_test", "integration_test") if suite == "all" else (f"{suite}_test",)
-    for kind in kinds:
-        for path in root.rglob(f"{kind}/test_*.py"):
-            relative = path.relative_to(root)
-            if any(part in EXCLUDED or part.startswith(".venv-") for part in relative.parts):
-                continue
-            if path.is_file() and path.resolve().is_relative_to(root.resolve()):
-                suites.add(relative.parent.as_posix())
+    for path in validation_files(root, root, suffixes=(".py",)):
+        relative = path.relative_to(root.resolve())
+        if relative.parent.name in kinds and path.match("test_*.py"):
+            suites.add(relative.parent.as_posix())
     return sorted(suites)
