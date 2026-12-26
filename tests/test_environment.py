@@ -90,9 +90,7 @@ def test_stale_environment_entrypoint(
         selected_python(tmp_path)
 
 
-def test_foreign_environment_not_selected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_foreign_environment_not_selected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A missing project environment must not select another project's Python."""
     from forge_ci import environment
 
@@ -103,9 +101,7 @@ def test_foreign_environment_not_selected(
     assert selected_python(root) is None
 
 
-def test_incomplete_legacy_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_incomplete_legacy_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Do not silently bypass an incomplete legacy project environment."""
     monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
     (tmp_path / ".venv").mkdir()
