@@ -15,6 +15,7 @@ from typing import Any
 
 from forge_core import theme
 from forge_core.provision_activity import ProvisionActivity
+from forge_core.redaction import sanitize
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,8 @@ class LiveReport:
         self.pytest_active = False
         self.pytest_failed = False
         self.native_progress = ""
+        self.failure_details: dict[str, str] = {}
+        self.error_excerpt = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         if plain:
             return
@@ -306,7 +309,7 @@ class LiveReport:
                 rows.insert(
                     len(rows) - 1,
                     rich_text(
-                        self.partial or (self.activity[-1] if self.activity else ""),
+                        sanitize(self.partial) or (self.activity[-1] if self.activity else ""),
                         style=self.activity_style(),
                         no_wrap=True,
                         overflow="ellipsis",
@@ -406,7 +409,13 @@ class LiveReport:
                     event.outcome,
                     event.elapsed or self.provision.finished - self.stage_started,
                 )
+        if event.outcome == "FAIL":
+            self.observe_error(self.partial)
+            self.failure_details.setdefault(
+                event.name, self.error_excerpt or "Inspect the full diagnostic log."
+            )
         if event.outcome == "RUN":
+            self.error_excerpt = ""
             self.stage_started = time.monotonic()
             if self.provision is not None:
                 self.provision.begin(event.name, self.stage_started)
@@ -449,16 +458,26 @@ class LiveReport:
             if character == "\n":
                 self.observe_pytest(self.partial)
                 self.observe_native(self.partial)
-                self.activity.append(self.partial)
+                self.observe_error(self.partial)
+                self.activity.append(sanitize(self.partial))
                 self.partial = ""
             elif not self.pending_cr:
                 if self.provision is None:
-                    self.partial = (self.partial + character)[-160:]
+                    self.partial = (self.partial + character)[-2048:]
                 elif len(self.partial) < 512:
                     self.partial += character
 
         self.observe_pytest(self.partial)
         self.observe_native(self.partial)
+
+    def observe_error(self, line: str) -> None:
+        """Retain the first recognizable diagnostic in the current stage."""
+        clean = sanitize(line).strip()
+        if not self.error_excerpt and re.search(
+            r"(?:\b(?:ModuleNotFoundError|ImportError|RuntimeError|ValueError):"
+            r"|\b(?:fatal error|error):|^FAILED\s|^ERROR\s)", clean
+        ):
+            self.error_excerpt = clean[:512]
 
     def observe_native(self, line: str) -> None:
         """Display observed build and CTest progress, not estimated stage completion."""
@@ -517,7 +536,7 @@ class LiveReport:
         """Include the unfinished line without treating chunks as new lines."""
         lines = list(self.activity)
         if self.partial:
-            lines.append(self.partial)
+            lines.append(sanitize(self.partial))
         return lines[-12:]
 
     def close(self) -> None:
@@ -530,3 +549,6 @@ class LiveReport:
                 pass
             finally:
                 self.live = None
+            for name, detail in self.failure_details.items():
+                print(f"Failed stage: {sanitize(name)}\n  {detail}", file=sys.stderr)
+            self.failure_details.clear()
