@@ -128,8 +128,10 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
             str(interpreter),
             "-I",
             "-c",
-            "import json, sys; import forge_ci.cli, forge_ci_engine.telemetry, "
-            "forge_release; print(json.dumps([sys.prefix, sys.base_prefix]))",
+            (
+                "import json, sys; import forge_ci.cli, forge_ci_engine.telemetry, "
+                "forge_release; print(json.dumps([sys.prefix, sys.base_prefix]))"
+            ),
         ],
         env=activated_environment(interpreter),
         capture_output=True,
