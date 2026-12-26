@@ -20,7 +20,7 @@ from forge_release.dashboard import git_context
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
-from forge_release.release_status import label
+from forge_release.release_status import label, safe
 
 
 def start_release(args: argparse.Namespace, console: Console) -> None:
@@ -93,9 +93,26 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         if state == "failed"
         else theme.WARNING
     )
-    console.print(Text(f"Release status: {state}", style=style))
+    body = Text(f"Release status: {safe(state)}", style=style)
     if stage := result.get("stage"):
-        console.print(Text(f"Stage: {label(str(stage))}", style=theme.BODY))
+        body.append(f"\nStage: {safe(label(str(stage)))}", style=theme.BODY)
+    if error := result.get("error"):
+        body.append(f"\nError: {safe(error)}", style=theme.ERROR)
+    runs = result.get("runs")
+    if isinstance(runs, list):
+        for run in runs:
+            if not isinstance(run, dict) or run.get("conclusion") == "success":
+                continue
+            body.append(
+                f"\nRun #{safe(run.get('id', '?'))}: "
+                f"{safe(run.get('conclusion') or run.get('status', 'unknown'))}",
+                style=style,
+            )
+            if url := run.get("html_url"):
+                body.append(f"\n{safe(url)}", style=theme.NAVIGATION)
+    if state == "failed":
+        body.append("\nInspect the failed stage before retrying.", style=theme.SECONDARY)
+    console.print(Panel(body, title="Release result", border_style=style))
 
 
 def simple_dashboard(args: argparse.Namespace) -> int:
@@ -186,7 +203,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             else:
                 continue
         except (OSError, ValueError, KeyError) as exc:
-            console.print(Text(sanitize(str(exc)), style=theme.ERROR))
+            show_result(console, {"state": "failed", "error": sanitize(str(exc))})
         except (EOFError, KeyboardInterrupt):
             return 0
         console.input(Text("Enter to return ", style=theme.PROMPT))
