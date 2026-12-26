@@ -83,6 +83,7 @@ class LiveReport:
         self.pytest_percent: int | None = None
         self.pytest_active = False
         self.pytest_failed = False
+        self.native_progress = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         if plain:
             return
@@ -278,6 +279,8 @@ class LiveReport:
                 status = f"{self.pytest_percent}% {status}"
             if active and active.outcome != "RUN":
                 status = f"{active.outcome} {status}"
+            if self.native_progress:
+                status = f"{status} | {self.native_progress}"
             if self.cancelling:
                 status = "Cancelling..."
             current = rich_text(
@@ -350,6 +353,7 @@ class LiveReport:
                     finished_style=progress_style,
                 ),
                 grid,
+                *([rich_text(self.native_progress, style=theme.PRIMARY)] if self.native_progress else []),
                 *(pytest_progress if self.show_pytest else []),
                 panel(activity, title="Recent activity", height=activity_height),
                 stats,
@@ -370,7 +374,8 @@ class LiveReport:
             border_style=theme.BORDER,
             height=activity_height
             + len(events[start : start + visible_count])
-            + (9 if self.show_pytest else 7),
+            + (9 if self.show_pytest else 7)
+            + bool(self.native_progress),
         )
 
     def refresh(self) -> None:
@@ -408,6 +413,7 @@ class LiveReport:
             self.pytest_percent = None
             self.pytest_active = False
             self.pytest_failed = False
+            self.native_progress = ""
         for index, previous in enumerate(self.events):
             if previous.name == event.name and previous.outcome in {"WAIT", "RUN"}:
                 self.events[index] = event
@@ -442,6 +448,7 @@ class LiveReport:
             self.pending_cr = character == "\r"
             if character == "\n":
                 self.observe_pytest(self.partial)
+                self.observe_native(self.partial)
                 self.activity.append(self.partial)
                 self.partial = ""
             elif not self.pending_cr:
@@ -451,6 +458,21 @@ class LiveReport:
                     self.partial += character
 
         self.observe_pytest(self.partial)
+        self.observe_native(self.partial)
+
+    def observe_native(self, line: str) -> None:
+        """Display observed build and CTest progress, not estimated stage completion."""
+        if not any(event.name == "Native matrix" and event.outcome == "RUN" for event in self.events):
+            return
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        if match := re.match(r"\[\s*(\d{1,3})%\]\s+.+", clean):
+            percent = int(match[1])
+            if percent <= 100:
+                self.native_progress = f"Build {percent}%"
+        elif match := re.match(r"(\d+)/(\d+)\s+Test\s+#\d+:.*", clean):
+            done, total = int(match[1]), int(match[2])
+            if 0 < done <= total and re.search(r"(?:Passed|Failed|Timeout|Not Run|Exception)", clean):
+                self.native_progress = f"CTest {done}/{total}"
 
     def observe_pytest(self, line: str) -> None:
         """Track standard pytest progress without clearing observed failures."""
