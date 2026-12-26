@@ -129,8 +129,10 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
             "-I",
             "-c",
             (
-                "import json, sys; import forge_ci.cli, forge_ci_engine.telemetry, "
-                "forge_release; print(json.dumps([sys.prefix, sys.base_prefix]))"
+                "import json, sys, sysconfig; import forge_ci.cli, forge_ci_engine.telemetry, "
+                "forge_release; print(json.dumps([sys.prefix, sys.base_prefix, "
+                "sys._base_executable, list(sys.version_info[:2]), "
+                "sysconfig.get_config_var('SOABI')]))"
             ),
         ],
         env=activated_environment(interpreter),
@@ -141,13 +143,31 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
     )
     if result.returncode:
         raise ValueError("Quality interpreter or engine imports failed; run repository bootstrap")
-    prefix, base = json.loads(result.stdout)
+    prefix, base, executable, version, abi = json.loads(result.stdout)
     if prefix == base and not hosted:
         raise ValueError("Dedicated quality environment required; run repository bootstrap")
     if prefix != base:
         if Path(prefix).resolve() != interpreter.parent.parent.resolve():
             raise ValueError("Quality interpreter prefix mismatch; run repository bootstrap")
         check_environment_path(interpreter)
+        base_result = subprocess.run(
+            [
+                executable,
+                "-I",
+                "-c",
+                (
+                    "import json, sys, sysconfig; print(json.dumps("
+                    "[list(sys.version_info[:2]), sysconfig.get_config_var('SOABI')]))"
+                ),
+            ],
+            env=activated_environment(Path(executable)),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        if base_result.returncode or json.loads(base_result.stdout) != [version, abi]:
+            raise ValueError("Quality Python ABI mismatch; rebuild with repository bootstrap")
 
 
 def activated_environment(interpreter: Path) -> dict[str, str]:
