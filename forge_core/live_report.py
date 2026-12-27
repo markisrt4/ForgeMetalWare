@@ -213,6 +213,7 @@ class LiveReport(LiveProgress):
                 self.provision.begin(event.name, self.stage_started)
             self.pytest_percent = None
             self.pytest_total = None
+            self.pytest_reported = None
             self.pytest_completed.clear()
             self.pytest_workers = 1
             self.pytest_active = False
