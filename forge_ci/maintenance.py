@@ -222,6 +222,7 @@ def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
         report.maintenance(message)
 
     outcome = "BLOCKED"
+    metrics["publication"] = "not attempted"
     try:
         config = policy(root)
         if push is None:
@@ -347,11 +348,24 @@ def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
             outcome = "PARTIAL"
             if publication and patch:
                 report.stage(StageEvent("Publication", "RUN"))
-                code = publication.finish()
+                metrics["publication"] = "failed"
+                try:
+                    code = publication.finish()
+                except BaseException:
+                    report.stage(StageEvent("Publication", "FAIL"))
+                    raise
                 report.stage(StageEvent("Publication", "FAIL" if code else "PASS"))
-                announce("Publication failed" if code else "Publication complete")
+                if not code:
+                    metrics["publication"] = "published"
+                    revision = git(root, "rev-parse", "HEAD").strip().decode()
+                    branch = git(root, "symbolic-ref", "--short", "HEAD").strip().decode()
+                    announce(f"Published {revision} | {branch}")
+                else:
+                    announce("Publication failed")
             else:
                 code = 0
+                metrics["publication"] = "disabled" if patch else "unchanged"
+                announce(f"Publication {metrics['publication']}")
             if code:
                 announce("PARTIAL | publication failed")
             else:
