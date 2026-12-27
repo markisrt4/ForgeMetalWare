@@ -146,3 +146,18 @@ def test_unknown_completed_count(report: LiveReport) -> None:
     report.capture_activity(b"8 workers [101 items]\n")
     report.capture_activity(b".... [ 42%]\n")
     assert report.pytest_status() == "8 workers | 42% | 101 collected"
+
+
+def test_structured_quiet_pytest_progress() -> None:
+    report = LiveReport(plain=True, stages=["Pytest"])
+    report.stage(StageEvent("Pytest", "RUN"))
+    report.capture_activity(b"+ python -m pytest -n 8 -q\n")
+    report.capture_activity(b'\x1eFORGE_TEST [3, 10, 0, "test_a.py::test_a"]\n')
+    assert report.pytest_reported == 3
+    assert report.pytest_percent == 30
+    assert "3/10 tests" in report.pytest_status()
+    report.capture_activity(b'\x1eFORGE_TEST [2, 10, 1, "test_a.py::test_b"]\n')
+    assert report.pytest_reported == 3
+    assert report.pytest_failed
+    report.stage(StageEvent("Other", "RUN"))
+    assert report.pytest_reported is None
