@@ -84,9 +84,10 @@ def command_summary(heading: str) -> str:
 
 def compact_commands(data: bytes) -> bytes:
     """Compact only displayed command headings, leaving the log untouched."""
-    return _COMMAND.sub(
+    data = _COMMAND.sub(
         lambda match: command_summary(match[0].decode(errors="replace")).encode(), data
     )
+    return re.sub(rb"\n(?:[ \t\r]*\n){2,}", b"\n\n", data)
 
 
 def fit_report(data: bytes, limit: int) -> bytes:
