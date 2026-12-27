@@ -13,13 +13,14 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
 from typing import IO
 
 from forge_core.clipboard_progress import compact_pytest
 from forge_core.diagnostic_store import DiagnosticStore, history_json
-from forge_core.diagnostics import fit_report
+from forge_core.diagnostics import compact_commands, fit_report
 
 
 def clipboard_command() -> list[str] | None:
@@ -160,7 +161,7 @@ def summarize(data: bytes) -> bytes:
 def quality_report(
     root: Path,
     log: IO[bytes],
-    ranges: list[tuple[int, int]],
+    ranges: Sequence[tuple[int, int] | tuple[str, int, int]],
     summary: str,
     log_path: str | None,
 ) -> bytes:
@@ -192,13 +193,22 @@ def quality_report(
         return sanitize_report(header)
     if mode == "full":
         log.seek(0)
-        return sanitize_report(header + log.read().removesuffix((summary + "\n").encode()))
+        complete = compact_commands(
+            sanitize_report(header + log.read().removesuffix((summary + "\n").encode()))
+        )
+        if not ranges or len(complete) <= _output_limit(None):
+            return complete
     sections = []
-    for start, end in ranges:
+    for index, entry in enumerate(ranges, 1):
+        if len(entry) == 3:
+            name, start, end = entry
+        else:
+            start, end = entry
+            name = str(index)
         log.seek(start)
         section = summarize(log.read(end - start))
-        sections.append(compact_pytest(section))
-    return sanitize_report(header + b"\n".join(sections))
+        sections.append(f"--- Forge stage: {name} ---\n".encode() + compact_pytest(section))
+    return compact_commands(sanitize_report(header + b"\n".join(sections)))
 
 
 MAX_RELAY_BYTES = 1024 * 1024
@@ -226,8 +236,8 @@ def sanitize_report(data: bytes) -> bytes:
         text,
     )
     text = re.sub(
-        r"(?i)\\b(?:gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|"
-        r"AKIA[A-Z0-9]{16}|Bearer\\s+[a-z0-9._~+/=-]{12,})\\b",
+        r"(?i)\b(?:gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|"
+        r"AKIA[A-Z0-9]{16}|Bearer\s+[a-z0-9._~+/=-]{12,})\b",
         "[REDACTED TOKEN]",
         text,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
+from forge_core.diagnostics import command_summary
 
 
 def prerequisite(command: list[str], action: str) -> bool:
@@ -65,7 +66,7 @@ def stage_name(command: list[str]) -> str:
         index = command.index("-m") + 1
         if index < len(command):
             return labels.get(command[index], command[index])
-    return " ".join(command)
+    return command_summary("+ " + " ".join(command)).removeprefix("+ ")
 
 
 def validation_summary(results: list[tuple[str, str, float, int | None]], status: int) -> str:

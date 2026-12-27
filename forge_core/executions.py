@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import IO
 
+from forge_core.clipboard import sanitize_report
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import findings
 
@@ -73,13 +74,19 @@ def record(
             details: dict[str, list[str]] = {}
             for label, start, end in ranges:
                 log.seek(start)
+                # Start the bounded sample after the argv line, even for huge file lists.
+                if end - start >= 2 and log.read(2) == b"+ ":
+                    log.readline(end - log.tell())
+                    start = log.tell()
+                log.seek(start)
                 text = log.read(min(end - start, 65536)).decode(errors="replace")
                 if end - start > 65536:
                     log.seek(end - 65536)
                     text += "\n[intermediate output omitted]\n" + log.read(65536).decode(
                         errors="replace"
                     )
-                details.setdefault(label, []).extend(findings(label, text))
+                safe = sanitize_report(text.encode()).decode()
+                details.setdefault(label, []).extend(findings(label, safe))
             log.seek(position)
             payload = json.dumps(
                 {

@@ -25,7 +25,7 @@ from forge_ci.aggregate import (
     validation_summary,
 )
 from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
-from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import session, submit
 from forge_ci.command_dispatch import dispatch
 from forge_ci.environment import (
@@ -50,6 +50,7 @@ from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.process_control import cancel_process
@@ -1095,7 +1096,6 @@ def _main(
         results.append(("pytest", "SKIP", 0.0, None))
     blocked = False
     labeled: list[tuple[str, int, int]] = []
-    diagnostic_ranges: list[tuple[int, int]] = []
     clipboard = diagnostics.get("clipboard_on_failure", True)
     from forge_ci.pytest_events import EVENTS_PATH, failure_details
 
@@ -1164,7 +1164,6 @@ def _main(
                     status = 1
                     blocked = True
                     labeled.append(("Publication snapshot", stage_start, log.tell()))
-                    diagnostic_ranges.append((stage_start, log.tell()))
                     results.append(("Publication snapshot", "FAIL", 0.0, 1))
                     results.append((name, "NOT EVALUATED", 0.0, None))
                     continue
@@ -1268,7 +1267,7 @@ def _main(
                     *executable_command[3:],
                 ]
             heading = "+ " + " ".join(executable_command)
-            renderer.output((heading + "\n").encode())
+            renderer.output((command_summary(heading) + "\n").encode())
             log.write((heading + "\n").encode())
             log.flush()
             started = time.monotonic()
@@ -1433,7 +1432,6 @@ def _main(
                 or "forge_ci.advanced_cli" in command
             ):
                 labeled.append((name, stage_start, log.tell()))
-                diagnostic_ranges.append((stage_start, log.tell()))
         was_live = renderer.live is not None
         renderer.close()
         if publication is not None and not status and _publication is None:
@@ -1448,7 +1446,6 @@ def _main(
             results.append(("Publication", "FAIL" if status else "PASS", 0.0, status))
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
-                diagnostic_ranges.append((stage_start, log.tell()))
         status = record(
             root, "python", results, status, log, labeled, repr(arguments), before, args.profile
         )
@@ -1459,9 +1456,9 @@ def _main(
         log.write((summary_text + "\n").encode())
         log.flush()
         if detailed:
-            summary = quality_report(root, log, diagnostic_ranges, summary_text, log_path)
+            summary = quality_report(root, log, labeled, summary_text, log_path)
             if was_live:
-                print(summary.decode("utf-8", errors="replace"), flush=True)
+                print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
             try:
                 store = DiagnosticStore(root)
                 store.append(summary)

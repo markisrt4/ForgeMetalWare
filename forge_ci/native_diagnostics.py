@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import IO, Any
 
 from forge_ci.aggregate import validation_summary
-from forge_ci.clipboard import copy, quality_report
+from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.process_control import run_owned
@@ -58,7 +59,7 @@ def run_logged(
     if log is None:
         return runner(command, **kwargs)
     heading = "+ " + shlex.join(command)
-    print(heading, flush=True)
+    print(command_summary(heading), flush=True)
     log.write((heading + "\n").encode())
     log.flush()
     return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
@@ -141,7 +142,6 @@ def validate_native(
     if profile == "quick":
         results.append(("Native tests", "SKIP", 0.0, None))
     labeled: list[tuple[str, int, int]] = []
-    ranges: list[tuple[int, int]] = []
     status = 0
     with tempfile.NamedTemporaryFile(
         mode="w+b",
@@ -193,7 +193,6 @@ def validate_native(
                     if outcome != "WARN":
                         status = 130 if code == 130 else 1
                     labeled.append((name, start, log.tell()))
-                    ranges.append((start, log.tell()))
         finally:
             was_live = renderer.live is not None
             renderer.close()
@@ -208,9 +207,9 @@ def validate_native(
         log.write((summary + "\n").encode())
         log.flush()
         if status:
-            report = quality_report(root, log, ranges, summary, log.name)
+            report = quality_report(root, log, labeled, summary, log.name)
             if was_live:
-                print(report.decode("utf-8", errors="replace"), flush=True)
+                print(bounded_report(report).decode("utf-8", errors="replace"), flush=True)
             try:
                 store = DiagnosticStore(root)
                 store.append(report)

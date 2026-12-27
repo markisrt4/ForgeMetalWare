@@ -485,8 +485,11 @@ class LiveReport:
     def observe_error(self, line: str) -> None:
         """Retain the first recognizable diagnostic in the current stage."""
         clean = sanitize(line).strip()
+        if clean.startswith("+ "):
+            return
         if not self.error_excerpt and re.search(
             r"(?:\b(?:ModuleNotFoundError|ImportError|RuntimeError|ValueError):"
+            r"|^Would reformat:|: \d+ lines \(limit \d+\)|^E\s+(?:assert\b|AssertionError\b)"
             r"|\b(?:fatal error|error):|^FAILED\s|^ERROR\s)",
             clean,
         ):

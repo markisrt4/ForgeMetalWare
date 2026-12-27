@@ -21,7 +21,10 @@ def findings(stage: str, text: str) -> list[str]:
     if stage.lower() == "pytest":
         failures = [line for line in lines if _TEST.match(line)]
         if failures:
-            return list(dict.fromkeys(failures))
+            assertions = [
+                line for line in lines if re.match(r"^E\s+(?:assert\b|AssertionError\b)", line)
+            ]
+            return list(dict.fromkeys([*failures, *assertions]))
     starts = [
         i
         for i, line in enumerate(lines)
@@ -49,7 +52,64 @@ _FAILURE = re.compile(
 )
 
 
+_COMMAND = re.compile(rb"(?m)^\+ [^\r\n]{160,}")
+_STAGE = re.compile(
+    rb"(?m)^(?:--- Forge stage: [^\r\n]* ---|\[(?:python|native) / [^\r\n]+ / [0-9a-f]{8}\])\n"
+)
+_DETAIL = re.compile(
+    r"^\s*(?:Would reformat:|Would format:|FAILED |ERROR |E\s+(?:assert\b|\w*Error\b)|AssertionError\b)"
+    r"|: \d+ lines \(limit \d+\)"
+)
+
+
+def command_summary(heading: str) -> str:
+    """Show the invocation kind without copying an unbounded target list."""
+    if len(heading.encode()) < 162:
+        return heading
+    words = heading.split(maxsplit=6)
+    if words[:1] == ["+"]:
+        words = words[1:]
+    tool = words[0].rsplit("/", 1)[-1] if words else ""
+    if tool == "ruff" and words[1:2] in (["check"], ["format"]):
+        tool += " " + words[1]
+    elif tool.startswith("python") and "-m" in words[:4]:
+        module = words[words.index("-m") + 1 :][:1]
+        if module:
+            tool += " -m " + module[0]
+    if not re.fullmatch(r"[\w. -]{1,64}", tool):
+        tool = "command"
+    return f"+ {tool} [arguments omitted, {len(heading.encode())} bytes]"
+
+
+def compact_commands(data: bytes) -> bytes:
+    """Compact only displayed command headings, leaving the log untouched."""
+    return _COMMAND.sub(
+        lambda match: command_summary(match[0].decode(errors="replace")).encode(), data
+    )
+
+
 def fit_report(data: bytes, limit: int) -> bytes:
+    """Share the available bytes across stages, redistributing unused space."""
+    data = compact_commands(data)
+    if len(data) <= limit:
+        return data
+    starts = [match.start() for match in _STAGE.finditer(data)]
+    if not starts:
+        return _fit_lines(data, limit)
+    header = _fit_lines(data[: starts[0]], limit // 4)
+    sections = [
+        data[start:end] for start, end in zip(starts, [*starts[1:], len(data)], strict=True)
+    ]
+    remaining = limit - len(header)
+    output = [b""] * len(sections)
+    for count, index in enumerate(sorted(range(len(sections)), key=lambda i: len(sections[i]))):
+        share = remaining // (len(sections) - count)
+        output[index] = _fit_lines(sections[index], share)
+        remaining -= len(output[index])
+    return header + b"".join(output)
+
+
+def _fit_lines(data: bytes, limit: int) -> bytes:
     """Select complete diagnostic lines in source order without changing the log."""
     if len(data) <= limit:
         return data
@@ -58,12 +118,15 @@ def fit_report(data: bytes, limit: int) -> bytes:
     priorities = [3] * len(lines)
     for index, raw in enumerate(lines):
         line = _ANSI.sub("", raw.decode(errors="replace")).rstrip()
-        if _METADATA.match(line):
+        if line.startswith(("+ ", "Stage completed:")):
+            priorities[index] = 4
+        elif _METADATA.match(line) or _DETAIL.search(line) or _STAGE.match(raw):
             priorities[index] = 0
         elif _FAILURE.search(line) or _LOCATION.match(line) or _RUFF.match(line):
             priorities[index] = 1
             for nearby in range(max(0, index - 2), min(len(lines), index + 4)):
-                priorities[nearby] = min(priorities[nearby], 2)
+                if priorities[nearby] == 3:
+                    priorities[nearby] = 2
 
     # Reserve the longest possible marker before allocating any content.
     def marker(count: int, size: int) -> bytes:
@@ -80,7 +143,7 @@ def fit_report(data: bytes, limit: int) -> bytes:
             selected[index] = lines[index]
             remaining -= len(lines[index])
             retained_bytes += len(lines[index])
-        elif priorities[index] == 1 and not partial and remaining >= 128:
+        elif priorities[index] <= 1 and not partial and remaining >= 128:
             excerpt = lines[index][: remaining // 2].decode(errors="ignore").encode()
             selected[index] = excerpt + "…\n".encode()
             remaining -= len(selected[index])
