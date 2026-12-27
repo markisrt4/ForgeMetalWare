@@ -1,13 +1,15 @@
 """Persist release observations, reservations and immutable local validation records."""
 
 import hashlib
+import hmac
 import json
 import os
-import re
+import platform
 import sqlite3
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
@@ -89,75 +91,259 @@ def environment_receipt(root: Path, python: Path) -> Record:
                 "import json; from pathlib import Path; "
                 "from forge_core.toolchain import tool_versions; "
                 "from forge_ci_engine.environment import fingerprint; "
+                "from forge_ci.revisions import declarations, inspect; "
+                "from forge_ci.native_tools import probe; "
+                "from forge_ci.language import repository_language; "
                 "tools = tool_versions(); "
-                "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools))))"
+                "native = ('clang-format','clang-tidy','cmake','ctest','clang','clang++','gcc','g++') "
+                "if repository_language(Path.cwd())!='python' else (); "
+                "deps = [inspect(dep) for dep in declarations(Path.cwd()).values()]; "
+                "tools.update({name:probe(name).version for name in (*native,'doxygen')}); "
+                "tools.update({'dependency:'+d.name:[d.version,d.revision,d.result] for d in deps}); "
+                "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools, portable=True))))"
             ),
         ],
         cwd=root,
         text=True,
         timeout=60,
     )
-    return dict(json.loads(output))
+    observed = dict(json.loads(output))
+    if not observed.get("fingerprint") or not isinstance(observed.get("tools"), dict):
+        raise ValueError("Incomplete qualification environment")
+    return observed
 
 
-def validate(root: Path, repository: str) -> int:
-    """Only the complete local release gate may issue a passing receipt."""
-    sha = checkout(root)
-    scope = f"{repository}@{sha}"
-    runtime = Path(os.environ.get("FORGE_RUNTIME", sys.prefix))
+def interpreter(root: Path) -> Path:
+    """Resolve locally, never execute paths supplied by a receipt."""
+    from forge_ci.environment import selected_python
     from forge_core.platform import project_environment
 
+    runtime = Path(os.environ.get("FORGE_RUNTIME", sys.prefix))
     python = project_environment(root, runtime) / "bin/python"
-    if not python.exists():
-        python = runtime / "bin/python"
-    command = [str(python), "-I", "-m", "forge_ci", "validate", "--profile", "release"]
-    receipt = {
-        "revision": sha,
-        "repository": repository,
-        "tooling": tooling(),
-        "command": command,
-        "root": str(root.resolve()),
-        "environment": environment_receipt(root, python),
-        "state": "failed",
+    return python if python.exists() else selected_python(root) or Path(sys.executable)
+
+
+def binding(root: Path, repository: str, sha: str) -> Record:
+    """Bind a release gate to current local policy, runtime and dependency provenance."""
+    from forge_ci.language import repository_language
+    from forge_release.registry import valid_repository
+
+    if not valid_repository(repository) or checkout(root) != sha:
+        raise ValueError("Repository or checkout revision changed")
+    paths = ["forge-ci.toml", "forge-maintenance.toml", "repositories.toml", "pyproject.toml"]
+    policy = {
+        p: hashlib.sha256((root / p).read_bytes()).hexdigest()
+        for p in paths
+        if (root / p).is_file()
     }
-    record("validation", scope, receipt)
+    return {
+        "repository": repository,
+        "revision": sha,
+        "profile": "release",
+        "clean": True,
+        "language": repository_language(root),
+        "tooling": tooling(),
+        "platform": [
+            sys.platform,
+            platform.machine(),
+            platform.system(),
+            os.environ.get("TERMUX_VERSION", ""),
+        ],
+        "policy": fingerprint(policy),
+        "environment": environment_receipt(root, interpreter(root)),
+    }
+
+
+def check_stages(data: Record) -> None:
+    stages = data.get("stages")
+    expected = {
+        "python": {"python"},
+        "cpp": {"native"},
+        "c": {"native"},
+        "mixed": {"python", "native"},
+    }[data["language"]]
+    if (
+        not isinstance(stages, dict)
+        or set(stages) != expected
+        or data.get("stage_digest") != fingerprint(stages)
+    ):
+        raise ValueError("Missing qualification adapter")
+    for adapter, rows in stages.items():
+        required = (
+            {"pytest", "Dependency revisions", "Tool preflight", "Environment preflight", "mypy"}
+            if adapter == "python"
+            else {"Native matrix", "Native formatting"}
+        )
+        if (
+            not isinstance(rows, list)
+            or any(
+                not isinstance(row, list)
+                or len(row) != 3
+                or not isinstance(row[0], str)
+                or row[1:] != ["PASS", 0]
+                for row in rows
+            )
+            or not required.issubset(row[0] for row in rows)
+        ):
+            raise ValueError(f"Incomplete or unsuccessful {adapter} qualification")
+
+
+def signature(data: Record, key: bytes) -> str:
+    return hmac.digest(key, fingerprint(data).encode(), "sha256").hex()
+
+
+def secret(path: Path | None = None) -> bytes:
+    if path is None:
+        path = location() / "qualification.key"
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            with os.fdopen(
+                os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+            ) as stream:
+                stream.write(os.urandom(32))
+        except FileExistsError:
+            pass
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_mode & 0o077
+        or path.stat().st_uid != os.getuid()
+        or path.stat().st_size != 32
+    ):
+        raise ValueError("Expected a private 32-byte qualification key")
+    return path.read_bytes()
+
+
+def save(data: Record) -> None:
+    record(
+        "validation",
+        f"{data['repository']}@{data['revision']}",
+        dict(data, seal=signature(data, secret())),
+    )
+
+
+def verify(data: Record, expected: Record) -> None:
+    if (
+        data.get("state") != "verified"
+        or type(data.get("issued")) not in (int, float)
+        or not 0 <= time.time() - data["issued"] <= 86400
+    ):
+        raise ValueError("Missing, failed or expired qualification")
+    for key, value in expected.items():
+        if data.get(key) != value:
+            raise ValueError(f"Qualification {key} changed")
+    check_stages(data)
+
+
+def require_local(repository: str, sha: str, *, root: Path | None = None) -> Record:
+    """Only consume authenticated records for the current clean checkout."""
+    data = latest("validation", f"{repository}@{sha}")
+    data.pop("observed", None)
+    seal = data.pop("seal", None)
+    if not isinstance(seal, str) or not hmac.compare_digest(
+        signature(data, secret()).encode(), seal.encode()
+    ):
+        raise ValueError("Missing or untrusted release validation")
+    try:
+        verify(data, binding(root or Path.cwd(), repository, sha))
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"Cannot verify qualification: {exc}") from exc
+    return data
+
+
+def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool = False) -> int:
+    """Collect the actual adapter results only during an unrestricted release run."""
+    from forge_core.executions import Stage, qualification_stages
+    from forge_core.live_report import LiveReport, StageEvent
+
+    sha = checkout(root)
+    if not force:
+        try:
+            require_local(repository, sha, root=root)
+        except ValueError as exc:
+            print(f"Revalidating | {exc}", flush=True)
+        else:
+            report = LiveReport(title="Release qualification")
+            try:
+                report.stage(StageEvent("Local qualification", "CACHED PASS"))
+            finally:
+                report.close()
+            print(f"CACHED PASS | release qualification {sha}", flush=True)
+            return 0
+    else:
+        print("Revalidating | forced", flush=True)
+    scope = f"{repository}@{sha}"
+    record("validation", scope, {"state": "failed"})
+    initial = binding(root, repository, sha)
+    stages: dict[str, list[Stage]] = {}
+    token = qualification_stages.set(stages)
+    try:
+        status = run()
+    finally:
+        qualification_stages.reset(token)
+    if status:
+        return status
+    data: Record = dict(
+        initial,
+        state="verified",
+        issued=time.time(),
+        stages={k: [[n, o, c] for n, o, _, c in v] for k, v in stages.items()},
+    )
+    data["stage_digest"] = fingerprint(data["stages"])
+    verify(data, binding(root, repository, sha))
+    save(data)
+    return 0
+
+
+def validate(root: Path, repository: str, *, force: bool = False) -> int:
+    """Share qualification with the project quality interpreter."""
+    python = interpreter(root)
+    command = [
+        str(python),
+        "-I",
+        "-m",
+        "forge_ci",
+        "validate",
+        "--profile",
+        "release",
+        "--evidence-repository",
+        repository,
+    ]
+    if force:
+        command.append("--force")
     status = subprocess.call(
         command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
     )
-    if (
-        not status
-        and checkout(root) == sha
-        and receipt["environment"] == environment_receipt(root, python)
-    ):
-        receipt["state"] = "verified"
-        record("validation", scope, receipt)
-        return 0
-    return status or 1
+    if not status:
+        require_local(repository, checkout(root), root=root)
+    return status
 
 
-def require_local(repository: str, sha: str) -> Record:
-    """Reject stale, failed, missing or differently tooled evidence."""
-    data = latest("validation", f"{repository}@{sha}")
+def transfer(root: Path, repository: str, path: Path, key_file: Path, *, receive: bool) -> None:
+    """Transfer an authenticated, time-limited receipt without importing runtime paths."""
+    sha = checkout(root)
+    if key_file.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Keep qualification keys outside the checkout")
+    key = secret(key_file)
+    if not receive:
+        data = require_local(repository, sha, root=root)
+        with path.open("x") as stream:
+            json.dump([data, signature(data, key)], stream)
+        return
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 1048576:
+        raise ValueError("Unsafe receipt")
+    envelope = json.loads(path.read_bytes())
     if (
-        not re.fullmatch("[a-f0-9]{40}", sha)
-        or data.get("revision") != sha
-        or data.get("repository") != repository
-        or data.get("tooling") != tooling()
-        or data.get("state") != "verified"
-        or not 0 <= time.time() - data["observed"] <= 86400
+        not isinstance(envelope, list)
+        or len(envelope) != 2
+        or not isinstance(envelope[0], dict)
+        or not isinstance(envelope[1], str)
+        or not hmac.compare_digest(signature(envelope[0], key).encode(), envelope[1].encode())
     ):
-        raise ValueError("Missing or stale release validation. Run forge-release validate")
-    try:
-        python = Path(data["command"][0])
-        if data.get("environment") != environment_receipt(Path(data["root"]), python):
-            raise ValueError("Release validation environment changed; validate again")
-    except (
-        KeyError,
-        IndexError,
-        TypeError,
-        OSError,
-        subprocess.SubprocessError,
-        json.JSONDecodeError,
-    ) as exc:
-        raise ValueError("Cannot verify release validation environment") from exc
-    return data
+        raise ValueError("Untrusted qualification import")
+    data = envelope[0]
+    verify(data, binding(root, repository, sha))
+    previous = latest("validation", f"{repository}@{sha}")
+    if previous.get("observed", 0) > data["issued"]:
+        raise ValueError("Newer local qualification exists")
+    save(data)

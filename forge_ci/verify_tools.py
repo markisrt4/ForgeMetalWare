@@ -31,8 +31,15 @@ def check_tool(tool: str) -> str | None:
     executable = " ".join(command)
     try:
         result = subprocess.run([*command, "--version"], capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return f"{tool}: unavailable or failed to report its version ({executable})"
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = (
+            (exc.stderr or exc.stdout or str(exc))
+            if isinstance(exc, subprocess.CalledProcessError)
+            else str(exc)
+        )
+        return (
+            f"{tool}: unavailable or failed to report its version ({executable})\n{detail.strip()}"
+        )
     expected = TOOL_VERSIONS[tool]
     output = result.stdout.strip()
     parts = output.split()

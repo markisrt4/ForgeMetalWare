@@ -124,7 +124,9 @@ def test_wrong_revision(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
             "environment": environment,
         },
     )
-    assert require_local(REPO, SHA)["state"] == "verified"
+    # Legacy observations lack authenticated stage results.
+    with pytest.raises(ValueError, match="untrusted"):
+        require_local(REPO, SHA)
     record(
         "validation",
         scope,

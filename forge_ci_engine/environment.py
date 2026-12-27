@@ -10,7 +10,7 @@ from pathlib import Path
 from forge_core.toolchain import tool_versions
 
 
-def fingerprint(root: Path, *, tools: dict[str, str] | None = None) -> str:
+def fingerprint(root: Path, *, tools: dict[str, str] | None = None, portable: bool = False) -> str:
     """Hash installed distributions and repository configuration."""
     packages = sorted(
         (
@@ -38,7 +38,7 @@ def fingerprint(root: Path, *, tools: dict[str, str] | None = None) -> str:
             configuration[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     payload = {
         "python": sys.version,
-        "prefix": sys.prefix,
+        "prefix": "" if portable else sys.prefix,
         "packages": packages,
         "tools": tool_versions() if tools is None else tools,
         "configuration": configuration,

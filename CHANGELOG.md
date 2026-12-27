@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.5 (unreleased)
+
+- Add opt-in autonomous correction, bounded revalidation and rollback.
+- Qualify native environments without requiring Python test packages.
+- Share authenticated release qualification across compatible hosts.
+- See the [configuration and upgrade guide](docs/releases/0.12.5.md).
+
 ## 0.12.2 (unreleased)
 
 - Add the user-local `forge` manager, verified side-by-side installations and compatibility contracts.

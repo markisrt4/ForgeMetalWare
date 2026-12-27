@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import IO
 
@@ -14,6 +15,11 @@ from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import findings
 
 Stage = tuple[str, str, float, int | None]
+
+
+qualification_stages: ContextVar[dict[str, list[Stage]] | None] = ContextVar(
+    "qualification_stages", default=None
+)
 
 
 def revision(root: Path) -> tuple[str | None, bool]:
@@ -50,6 +56,9 @@ def record(
         stages.append(("Revision changed during validation", "FAIL", 0.0, 1))
         status = status or 1
     exact = bool(initial and initial == after[0] and not dirty and not after[1])
+    collected = qualification_stages.get()
+    if collected is not None and profile == "release" and exact and not status:
+        collected[adapter] = stages.copy()
     print(f"Validation {profile} | {initial or 'unknown'} | {'clean' if exact else 'unverified'}")
     try:
         config = root / "forge-ci.toml"

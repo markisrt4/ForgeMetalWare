@@ -120,8 +120,12 @@ def _main(
         parser.error("Advanced dry run requires standalone fix without publication")
     if args.advanced and (args.action != "fix" or forwarded or args.extra):
         parser.error("--advanced requires fix without forwarded arguments or extras")
-    if not args.advanced and (args.rule or (args.dry_run and args.action != "init")):
-        parser.error("--dry-run requires init or fix --advanced; --rule requires fix --advanced")
+    if not args.advanced and (
+        args.rule or (not args.autonomous and args.dry_run and args.action != "init")
+    ):
+        parser.error(
+            "--dry-run requires init or advanced/autonomous fix; --rule requires fix --advanced"
+        )
     if args.action != "init" and any(
         (
             args.update,
@@ -143,6 +147,37 @@ def _main(
     complete = validation_profile(
         parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
     )
+    if args.autonomous and (
+        args.action != "fix"
+        or "quality" in arguments[:separator]
+        or hosted
+        or args.advanced
+        or args.sync
+        or forwarded
+        or args.extra
+        or args.include_existing
+        or args.static_only
+        or args.skip_tests
+        or args.suite
+        or (args.dry_run and args.push)
+    ):
+        parser.error("--autonomous requires standalone local fix and clean publication scope")
+    if args.evidence_repository is not None and (
+        not args.evidence_repository
+        or args.action != "validate"
+        or args.profile not in {"full", "release"}
+        or args.push
+        or hosted
+        or args.sync
+        or args.extra
+        or args.suite
+        or args.cache
+        or args.explain_plan
+        or forwarded
+    ):
+        parser.error(
+            "--evidence-repository requires standalone local validate --profile full or release"
+        )
     if args.cache == "preview":
         if (
             args.action != "test"
@@ -239,14 +274,54 @@ def _main(
             parser.error(str(exc))
     if _config is None and not _environment_checked:
         try:
+            if args.autonomous and not args.dry_run:
+                from forge_ci.environment import selected_python
+                from forge_ci.maintenance import tools
+
+                selected = selected_python(root)
+                if selected is not None and selected == Path(sys.executable):
+                    tools(root, selected, push=args.push)
             delegated = qualify_environment(root, args.action, arguments, hosted=hosted)
             if delegated is not None:
                 return delegated
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
             parser.error(str(exc))
+    if args.autonomous:
+        from forge_ci.maintenance import maintain
+
+        try:
+            return maintain(root, dry=args.dry_run, push=args.push, plain=args.plain)
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+    if args.evidence_repository:
+        from forge_release.evidence import qualify
+
+        saved = sys.argv
+        try:
+            sys.argv = [
+                "forge-ci",
+                "--repo",
+                str(root),
+                "validate",
+                "--profile",
+                "release",
+                "--force",
+            ]
+            if args.plain:
+                sys.argv.append("--plain")
+            return qualify(
+                root,
+                args.evidence_repository,
+                lambda: main(_environment_checked=True),
+                force=args.force,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+        finally:
+            sys.argv = saved
     if args.advanced and args.dry_run:
         from forge_ci.advanced_cli import main as advanced_main
 

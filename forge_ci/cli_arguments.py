@@ -39,7 +39,20 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--display", choices=("standard", "advanced"))
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--verbose", action="store_true")
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview initialization or advanced/autonomous corrections",
+    )
+    parser.add_argument(
+        "--autonomous",
+        action="store_true",
+        help="Run fix with tracked forge-maintenance.toml and full revalidation",
+    )
+    parser.add_argument(
+        "--evidence-repository",
+        help="Reuse or record local release validation for owner/name. Use --force to refresh",
+    )
     parser.add_argument(
         "--update", action="store_true", help="Add missing consumer policy settings"
     )

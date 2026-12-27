@@ -1,0 +1,366 @@
+"""Apply approved maintenance in isolation, then qualify the exact candidate."""
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import tomllib
+from contextlib import chdir
+from pathlib import Path
+from typing import Any
+
+from forge_ci.environment import activated_environment
+from forge_ci.maintenance_paths import inventory, regular, rename
+from forge_ci.policy import TOOL_VERSIONS
+from forge_ci.publish import Publication, existing_snapshot, git, status
+from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.live_report import LiveReport, StageEvent
+
+POLICY = "forge-maintenance.toml"
+
+
+def policy(root: Path) -> dict[str, Any]:
+    """Require explicit authority for tool installs, file changes and publication."""
+    if any(
+        os.getenv(name) for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+    ):
+        raise ValueError("Run maintenance outside Git hooks with a standard checkout")
+    if POLICY not in inventory(root) or status(root):
+        raise ValueError("Maintenance requires a clean checkout and tracked forge-maintenance.toml")
+    config = tomllib.loads(regular(root, POLICY).read_text())
+    if config.keys() - {
+        "apply",
+        "publish",
+        "tools",
+        "passes",
+        "rename",
+        "naming",
+        "managed",
+        "executable",
+        "documents",
+        "doxygen",
+    }:
+        raise ValueError("Unknown maintenance setting")
+    for key in ("apply", "publish", "tools"):
+        if type(config.get(key, False)) is not bool:
+            raise ValueError(f"Expected boolean {key}")
+    passes = config.setdefault("passes", 3)
+    if type(passes) is not int or not 1 <= passes <= 5:
+        raise ValueError("Expected 1 to 5 correction passes")
+    for key in ("rename", "managed", "executable", "naming"):
+        if not isinstance(config.setdefault(key, {}), dict):
+            raise TypeError(f"Expected table {key}")
+    for key in ("documents", "doxygen"):
+        if not isinstance(config.setdefault(key, []), list) or not all(
+            isinstance(v, str) for v in config[key]
+        ):
+            raise ValueError(f"Expected paths for {key}")
+    return config
+
+
+def reconcile(root: Path, config: dict[str, Any]) -> None:
+    """Refresh only declared tracked assets, preserving Markdown hard breaks."""
+    from forge_ci_engine.source_scope import configured_scope
+
+    files = inventory(root) & {str(p) for p in configured_scope(root).files}
+
+    def target(name: str) -> Path:
+        if name not in files or name == POLICY:
+            raise ValueError(f"Unmanaged target {name}")
+        return regular(root, name)
+
+    for name, spec in config["managed"].items():
+        if (
+            not isinstance(spec, dict)
+            or set(spec) != {"source", "previous"}
+            or not isinstance(spec["source"], str)
+        ):
+            raise ValueError("Expected managed source and previous SHA256")
+        path = target(name)
+        data = target(spec["source"]).read_bytes()
+        original = path.read_bytes()
+        if data != original:
+            if hashlib.sha256(original).hexdigest() != spec["previous"]:
+                raise ValueError(f"Unrecognized managed content {name}")
+            path.write_bytes(data)
+    for name in config["documents"]:
+        path = target(name)
+        text = path.read_bytes().decode()
+
+        def trim(match: re.Match[str], filename: str = name) -> str:
+            return "  " if filename.endswith(".md") and match[0].endswith("  ") else ""
+
+        text = re.sub(
+            r"[ \t]+(?=\r?$)",
+            trim,
+            text,
+            flags=re.MULTILINE,
+        )
+        path.write_bytes((text.rstrip("\r\n") + ("\r\n" if "\r\n" in text else "\n")).encode())
+    for name, enabled in config["executable"].items():
+        if type(enabled) is not bool:
+            raise ValueError("Expected executable boolean")
+        target(name).chmod(0o755 if enabled else 0o644)
+    for name in config["doxygen"]:
+        from forge_ci.environment import platform_tool
+
+        executable = platform_tool("doxygen")
+        if not executable or name.startswith("-"):
+            raise ValueError("Missing Doxygen or invalid configuration filename")
+        path = target(name)
+        version = (
+            subprocess.check_output([executable, "--version"], text=True, timeout=15)
+            .partition(" ")[0]
+            .strip()
+        )
+        if version != TOOL_VERSIONS["doxygen"]:
+            raise ValueError(f"Unexpected Doxygen {version}")
+        if not path.read_text().startswith(f"# Doxyfile {version}"):
+            subprocess.run([executable, "-u", name], cwd=root, check=True)
+
+
+def correct(root: Path) -> int:
+    """Delegate language handling to the existing fix command."""
+    from forge_ci.cli import main
+
+    saved = sys.argv
+    try:
+        with chdir(root):
+            sys.argv = ["forge-ci", "fix", "--plain"]
+            return main(_environment_checked=True, _correction_scope=True)
+    finally:
+        sys.argv = saved
+
+
+def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
+    """Stream the same full qualification and preserve the child's diagnostics."""
+    from forge_ci.native_diagnostics import run_followed
+
+    with tempfile.NamedTemporaryFile() as log:
+        result = run_followed(
+            log,
+            report,
+            subprocess.run,
+            [sys.executable, "-I", "-m", "forge_ci", "validate", "--profile", "full", "--plain"],
+            cwd=root,
+            env=env,
+            check=False,
+        )
+        if result.returncode and report.live is not None:
+            log.seek(max(0, log.tell() - 4096))
+            print(log.read().decode(errors="replace"), file=sys.stderr)
+        return result.returncode
+
+
+def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
+    config = policy(root)
+    if not dry and not config.get("apply") or push and (dry or not config.get("publish")):
+        raise ValueError("Maintenance authority denied")
+    sha = git(root, "rev-parse", "HEAD").strip()
+    publication = Publication(root, include_existing=True) if push else None
+    events: list[str] = []
+    metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
+    report = LiveReport(plain=plain, title="Repository maintenance")
+
+    def announce(message: str) -> None:
+        events.append(message)
+        report.maintenance(message)
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
+            candidate = Path(directory) / "candidate"
+            git(root, "clone", "--quiet", "--no-local", "--", str(root), str(candidate))
+            if git(candidate, "rev-parse", "HEAD").strip() != sha:
+                raise ValueError("Revision changed")
+            if any(
+                line.startswith(b"160000") for line in git(candidate, "ls-files", "-s").splitlines()
+            ) or any((candidate / name).is_symlink() for name in inventory(candidate)):
+                raise ValueError("Maintenance requires regular files")
+            names = rename(candidate, config["rename"], config["naming"])
+            metrics["renames"] = len(names)
+            for change in names:
+                announce("Rename " + change)
+            git(candidate, "add", "-A")
+            if len(inventory(candidate)) != len(inventory(root)):
+                raise ValueError("Ignored or conflicting rename destination")
+            allowed = inventory(candidate)
+            for index in range(config["passes"]):
+                metrics["passes"] = index + 1
+                label = f"Correction pass {index + 1}"
+                report.stage(StageEvent(label, "RUN"))
+                before = git(candidate, "write-tree")
+                reconcile(candidate, config)
+                code = correct(candidate)
+                git(candidate, "add", "-u")
+                if inventory(candidate) != allowed:
+                    raise ValueError("Unexpected path change")
+                after = git(candidate, "write-tree")
+                changed = git(
+                    candidate,
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    before.strip().decode(),
+                    after.strip().decode(),
+                ).count(b"\0")
+                announce(f"{label} | status {code} | {changed} paths corrected")
+                report.stage(StageEvent(label, "FAIL" if code else "PASS"))
+                if code == 130:
+                    raise KeyboardInterrupt
+                if before == after:
+                    if code:
+                        raise ValueError("Unresolved corrections")
+                    break
+            else:
+                raise ValueError("Correction limit reached without convergence")
+            patch = git(candidate, "diff", "--cached", "--binary", "--no-renames", "HEAD", "--")
+            changes = git(candidate, "diff", "--cached", "--name-status", "HEAD").decode()
+            metrics["changed_paths"] = len(changes.splitlines())
+            announce(
+                f"Resolved {len(changes.splitlines())} paths | {len(names)} renames\n{changes}"
+            )
+            if dry:
+                return 0
+            if status(root) or git(root, "rev-parse", "HEAD").strip() != sha:
+                raise ValueError("Checkout changed during correction")
+            env = activated_environment(Path(sys.executable))
+            env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
+            git(root, "read-tree", "HEAD", env=env)
+            git(root, "update-index", "--refresh", env=env)
+            if patch:
+                subprocess.run(
+                    ["git", "apply", "--index", "--binary"],
+                    input=patch,
+                    cwd=root,
+                    env=env,
+                    check=True,
+                )
+            try:
+                expected = existing_snapshot(root)
+                if expected[1] != patch:
+                    raise ValueError("Candidate differs from planned changes")
+                if publication:
+                    publication.capture()
+                announce("Revalidating all configured stages")
+                report.stage(StageEvent("Revalidation", "RUN"))
+                result = revalidate(root, env, report)
+                report.stage(StageEvent("Revalidation", "FAIL" if result else "PASS"))
+                if (
+                    result
+                    or existing_snapshot(root) != expected
+                    or git(root, "rev-parse", "HEAD").strip() != sha
+                ):
+                    raise ValueError(f"Qualification failed or checkout changed ({result})")
+            except BaseException:
+                if patch:
+                    rollback = subprocess.run(
+                        ["git", "apply", "--index", "--reverse", "--binary"],
+                        cwd=root,
+                        input=patch,
+                        check=False,
+                        env=env,
+                    )
+                    metrics["rollback"] = "blocked" if rollback.returncode else "complete"
+                    announce(
+                        "Rollback blocked by concurrent edits"
+                        if rollback.returncode
+                        else "Rollback complete"
+                    )
+                raise
+            announce("Qualification passed")
+            return publication.finish() if publication else 0
+    except BaseException as exc:
+        announce(f"Maintenance stopped | {type(exc).__name__} | {exc}")
+        raise
+    finally:
+        interactive = report.live is not None
+        report.close()
+        if interactive:
+            print("\n".join(events), flush=True)
+        if not dry:
+            try:
+                from forge_ci.clipboard import sanitize_report
+
+                DiagnosticStore(root).append(
+                    json.dumps(
+                        {
+                            "metrics": metrics,
+                            "maintenance": [
+                                sanitize_report(event.encode()).decode(errors="replace")
+                                for event in events
+                            ],
+                        }
+                    ).encode()
+                )
+            except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+                print(f"Maintenance history unavailable: {exc}", file=sys.stderr)
+
+
+def tools(root: Path, python: Path, *, push: bool = False) -> None:
+    """Repair drift through the normal, platform-aware setup and baseline gates."""
+    from forge_ci.environment import baseline_path, require_baseline, verify_interpreter
+    from forge_ci.language import repository_language
+
+    settings = policy(root)
+    if push and not settings.get("publish"):
+        raise ValueError("Publication authority denied")
+    if not settings.get("tools") or not settings.get("apply"):
+        return
+    verify_interpreter(python)
+    env = activated_environment(python)
+    prefix = python.parent.parent
+    lock = prefix.with_name(prefix.name + ".setup.lock")
+    if lock.exists() or lock.is_symlink():
+        raise ValueError("Quality environment setup active")
+    if settings["doxygen"]:
+        import forge_ci_engine
+        from forge_ci.environment import is_termux, quality_python
+        from forge_ci.native_tools import probe
+
+        version = probe("doxygen").version
+        if not version or version.split()[0] != TOOL_VERSIONS["doxygen"]:
+            if python != quality_python(root) or is_termux():
+                raise ValueError("Install policy Doxygen with a trusted platform package")
+            print(f"Updating Doxygen {version} to {TOOL_VERSIONS['doxygen']}", flush=True)
+            installer = Path(forge_ci_engine.__file__).with_name("install_quality_doxygen.sh")
+            subprocess.run(["bash", str(installer), str(root)], check=True, env=env)
+    checks = ["forge_ci.dependencies", "forge_ci.revisions"]
+    if repository_language(root) in {"python", "mixed"}:
+        checks.append("forge_ci.verify_tools")
+
+    def check_dependencies() -> None:
+        for module in checks:
+            subprocess.run(
+                [
+                    str(python),
+                    "-I",
+                    "-m",
+                    module,
+                    *(["check"] if module.endswith("revisions") else []),
+                ],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+
+    try:
+        require_baseline(root, python)
+        check_dependencies()
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        print(f"Tool and dependency reconciliation | {exc}", flush=True)
+        baseline_path(root, prefix).unlink(missing_ok=True)
+        if repository_language(root) in {"c", "cpp"}:
+            subprocess.run(
+                [str(python), "-I", "-m", "forge_ci.revisions", "sync", "--environment", "quality"],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+        subprocess.run(
+            [str(python), "-I", "-m", "forge_ci", "setup-tools"], cwd=root, env=env, check=True
+        )
+        check_dependencies()

@@ -167,6 +167,8 @@ def provision(root: Path, runtime: Path) -> None:
             # Project provisioning can change dependencies after the initial tool setup.
             if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
                 run("setup-tools")
+            if language in {"python", "mixed"}:
+                verify_interpreter(python, tests=True)
             if language == "mixed":
                 run("doctor")
         except BaseException:

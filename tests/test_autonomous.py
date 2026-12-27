@@ -1,0 +1,278 @@
+"""Exercise transaction, interpreter and release trust boundaries without full validation."""
+
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from forge_ci import environment, maintenance
+from forge_ci.maintenance_paths import rename
+from forge_ci.publish import git, status
+from forge_core.executions import qualification_stages
+from forge_release import evidence
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for name in (
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "CI",
+        "GITHUB_ACTIONS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "off")
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    git(root, "init", "-q")
+    for name, text in {
+        "forge-ci.toml": 'schema_version=1\nlanguage="mixed"\n',
+        "forge-maintenance.toml": 'apply=true\ndocuments=["README.md"]\n[rename]\n"Old.py"="old.py"\n"Src"="src"\n',
+        "README.md": "[source](Src/file.cpp)   \n\n",
+        "Src/file.cpp": '#include "Src/file.h"\n',
+        "Old.py": "x = 1\n",
+        "main.py": "import Old\nprint(Old.x)\n",
+        "CMakeLists.txt": "add_library(app Src/file.cpp)\n",
+        "pyproject.toml": '[project.scripts]\napp="Old:run"\n',
+        ".github/workflows/run.yml": "run: python Old.py\n",
+        "run.sh": "cat Src/file.cpp\n",
+    }.items():
+        (root / name).parent.mkdir(exist_ok=True, parents=True)
+        (root / name).write_text(text)
+    git(root, "add", "-A")
+    git(
+        root,
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "user.name=test",
+        "commit",
+        "-qm",
+        "fixture",
+    )
+    return root
+
+
+def test_transaction(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    run = Mock(return_value=1)
+    monkeypatch.setattr(maintenance, "revalidate", run)
+    assert maintenance.maintain(repo, dry=True, push=False, plain=True) == 0
+    assert not status(repo)
+    run.assert_not_called()
+    with pytest.raises(ValueError, match="Qualification failed"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert not status(repo)
+    run.return_value = 0
+    assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert (repo / "main.py").read_text().startswith("import old as Old")
+    assert (repo / "src/file.cpp").is_file()
+    assert "old:run" in (repo / "pyproject.toml").read_text()
+    assert "old.py" in (repo / ".github/workflows/run.yml").read_text()
+    for name in ("CMakeLists.txt", "run.sh", "README.md"):
+        assert "src/file.cpp" in (repo / name).read_text()
+    assert not git(repo, "diff", "--cached")
+    git(repo, "add", "-A")
+    git(
+        repo,
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "user.name=test",
+        "commit",
+        "-qm",
+        "corrected",
+    )
+    assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert not status(repo)
+
+
+def test_preserve(repo: Path) -> None:
+    with pytest.raises(ValueError, match="collision"):
+        rename(repo, {"Old.py": "MAIN.py"})
+    with pytest.raises(ValueError, match="authority"):
+        maintenance.maintain(repo, dry=False, push=True, plain=True)
+    (repo / "Old.py").write_text("user changes")
+    with pytest.raises(ValueError, match="clean"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert (repo / "Old.py").read_text() == "user changes"
+
+
+@pytest.mark.parametrize("language", ["c", "cpp", "python", "mixed"])
+@pytest.mark.parametrize("termux", [False, True])
+def test_language_gate(
+    repo: Path, language: str, termux: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if termux:
+        monkeypatch.setenv("TERMUX_VERSION", "test")
+    (repo / "forge-ci.toml").write_text(f'schema_version=1\nlanguage="{language}"')
+    monkeypatch.setattr(environment, "selected_python", lambda root: Path(sys.executable))
+    verify = Mock()
+    monkeypatch.setattr(environment, "verify_interpreter", verify)
+    monkeypatch.setattr(environment, "require_baseline", Mock())
+    environment.qualify_environment(repo, "setup-tools", [], hosted=False)
+    assert not verify.call_args.kwargs.get("tests")
+    environment.qualify_environment(repo, "validate", [], hosted=False)
+    assert bool(verify.call_args.kwargs.get("tests")) == (language in {"python", "mixed"})
+
+
+def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    current = {"fingerprint": "abc"}
+    monkeypatch.setattr(evidence, "environment_receipt", lambda *args: current.copy())
+    name = "example/project"
+
+    def run() -> int:
+        stages = qualification_stages.get()
+        assert stages is not None
+        stages["python"] = [
+            ("pytest", "PASS", 1, 0),
+            ("Tool preflight", "PASS", 1, 0),
+            ("Environment preflight", "PASS", 1, 0),
+            ("mypy", "PASS", 1, 0),
+            ("Dependency revisions", "PASS", 1, 0),
+        ]
+        stages["native"] = [("Native formatting", "PASS", 1, 0), ("Native matrix", "PASS", 1, 0)]
+        return 0
+
+    assert evidence.qualify(repo, name, run) == 0
+    assert evidence.qualify(repo, name, lambda: 1) == 0
+    key = tmp_path / "key"
+    key.write_bytes(os.urandom(32))
+    key.chmod(0o600)
+    path = tmp_path / "receipt"
+    evidence.transfer(repo, name, path, key, receive=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "other"))
+    evidence.transfer(repo, name, path, key, receive=True)
+    assert evidence.qualify(repo, name, lambda: 1) == 0
+    path.write_text(path.read_text().replace("pytest", "missing"))
+    with pytest.raises(ValueError, match="Untrusted"):
+        evidence.transfer(repo, name, path, key, receive=True)
+    sha = evidence.checkout(repo)
+    current["fingerprint"] = "different"
+    with pytest.raises(ValueError, match="environment"):
+        evidence.require_local(name, sha, root=repo)
+    assert evidence.qualify(repo, name, lambda: 1, force=True) == 1
+    with pytest.raises(ValueError):
+        evidence.require_local(name, sha, root=repo)
+
+
+def test_native_clean_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise real isolated imports with pytest deliberately unavailable."""
+    real = subprocess.run
+
+    def without_pytest(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "forge_ci.cli" in command[-1]:
+            command[-1] = "import sys;sys.modules['pytest']=None;" + command[-1]
+        return real(command, text=True, capture_output=True, check=False, timeout=30)
+
+    monkeypatch.setattr(subprocess, "run", without_pytest)
+    environment.verify_interpreter(Path(sys.executable), hosted=True)
+    with pytest.raises(ValueError, match="ModuleNotFoundError"):
+        environment.verify_interpreter(Path(sys.executable), hosted=True, tests=True)
+
+
+def test_ruff_preview(repo: Path) -> None:
+    """Run only the existing correction adapter on a disposable Python project."""
+    (repo / "forge-ci.toml").write_text('schema_version=1\nlanguage="python"\n')
+    (repo / "main.py").write_text("import os\nx=1\n")
+    git(repo, "add", "-A")
+    git(
+        repo, "-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "python"
+    )
+    assert maintenance.maintain(repo, dry=True, push=False, plain=True) == 0
+    assert not status(repo)
+
+
+def test_upgrade_and_repair(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refresh once after drift, without pip-installing platform tools directly."""
+    monkeypatch.setattr(
+        maintenance, "policy", lambda root: {"tools": True, "apply": True, "doxygen": []}
+    )
+    monkeypatch.setattr(environment, "verify_interpreter", Mock())
+    monkeypatch.setattr(environment, "require_baseline", Mock(side_effect=ValueError("drift")))
+    monkeypatch.setenv("TERMUX_VERSION", "test")
+    run = Mock()
+    monkeypatch.setattr(subprocess, "run", run)
+    maintenance.tools(repo, repo / "venv/bin/python")
+    calls = [call.args[0] for call in run.call_args_list]
+    assert sum("setup-tools" in command for command in calls) == 1
+    assert any("forge_ci.verify_tools" in command for command in calls)
+    assert all("pip" not in command for command in calls)
+
+
+def test_style_and_ambiguity(repo: Path) -> None:
+    """Reject ambiguous modules before any moves."""
+    from forge_ci.maintenance_paths import conventions
+
+    assert conventions({Path("lib/HTTPClient.py")}, {"lib/*.py": "snake_case"}) == {
+        "lib/HTTPClient.py": "lib/http_client.py"
+    }
+    (repo / "Src/Old.py").touch()
+    git(repo, "add", "Src/Old.py")
+    with pytest.raises(ValueError, match="Ambiguous"):
+        rename(repo, {"Old.py": "old.py"})
+    assert (repo / "Old.py").exists()
+
+
+def test_nonconverging(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Discard oscillating corrections without touching source."""
+
+    def toggle(candidate: Path) -> int:
+        path = candidate / "main.py"
+        path.write_text(path.read_text() + "\n")
+        return 0
+
+    monkeypatch.setattr(maintenance, "correct", toggle)
+    with pytest.raises(ValueError, match="limit"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert not status(repo)
+
+
+def test_managed_assets(repo: Path) -> None:
+    """An approved old revision can be replaced once. Preserve unknown changes."""
+    config = maintenance.policy(repo)
+    path = repo / ".github/workflows/run.yml"
+    config["managed"] = {
+        ".github/workflows/run.yml": {
+            "source": "run.sh",
+            "previous": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+    }
+    config["executable"] = {"run.sh": True}
+    maintenance.reconcile(repo, config)
+    maintenance.reconcile(repo, config)
+    assert path.read_bytes() == (repo / "run.sh").read_bytes()
+    assert (repo / "run.sh").stat().st_mode & 0o111
+    path.write_text("custom")
+    with pytest.raises(ValueError, match="Unrecognized"):
+        maintenance.reconcile(repo, config)
+    assert path.read_text() == "custom"
+
+
+def test_incomplete_and_expired(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail closed even when a runner returns zero with missing adapter results."""
+    monkeypatch.setattr(evidence, "environment_receipt", lambda *args: {"fingerprint": "test"})
+    with pytest.raises(ValueError, match="adapter"):
+        evidence.qualify(repo, "example/project", lambda: 0)
+    with pytest.raises(ValueError, match="expired"):
+        evidence.verify({"state": "verified", "issued": 0}, {})
+    stages = {"native": [["Native formatting", "PASS", 0], ["Native matrix", "SKIP", 0]]}
+    with pytest.raises(ValueError, match="unsuccessful"):
+        evidence.check_stages(
+            {"language": "c", "stages": stages, "stage_digest": evidence.fingerprint(stages)}
+        )
+
+
+def test_tool_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci.verify_tools import check_tool
+
+    failure = subprocess.CalledProcessError(1, ["pytest"], stderr="ImportError: missing plugin")
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=failure))
+    assert "ImportError: missing plugin" in (check_tool("pytest") or "")

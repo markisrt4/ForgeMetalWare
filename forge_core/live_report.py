@@ -356,7 +356,11 @@ class LiveReport:
                     finished_style=progress_style,
                 ),
                 grid,
-                *([rich_text(self.native_progress, style=theme.PRIMARY)] if self.native_progress else []),
+                *(
+                    [rich_text(self.native_progress, style=theme.PRIMARY)]
+                    if self.native_progress
+                    else []
+                ),
                 *(pytest_progress if self.show_pytest else []),
                 panel(activity, title="Recent activity", height=activity_height),
                 stats,
@@ -431,6 +435,14 @@ class LiveReport:
             self.events.append(event)
         self.refresh()
 
+    def maintenance(self, message: str) -> None:
+        """Keep maintenance events visible in interactive and redirected reports."""
+        if self.live is None:
+            print(message, flush=True)
+        else:
+            self.capture_activity((message + "\n").encode())
+            self.refresh()
+
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
         if self.live is None:
@@ -475,13 +487,16 @@ class LiveReport:
         clean = sanitize(line).strip()
         if not self.error_excerpt and re.search(
             r"(?:\b(?:ModuleNotFoundError|ImportError|RuntimeError|ValueError):"
-            r"|\b(?:fatal error|error):|^FAILED\s|^ERROR\s)", clean
+            r"|\b(?:fatal error|error):|^FAILED\s|^ERROR\s)",
+            clean,
         ):
             self.error_excerpt = clean[:512]
 
     def observe_native(self, line: str) -> None:
         """Display observed build and CTest progress, not estimated stage completion."""
-        if not any(event.name == "Native matrix" and event.outcome == "RUN" for event in self.events):
+        if not any(
+            event.name == "Native matrix" and event.outcome == "RUN" for event in self.events
+        ):
             return
         clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
         if match := re.match(r"\[\s*(\d{1,3})%\]\s+.+", clean):
@@ -490,7 +505,9 @@ class LiveReport:
                 self.native_progress = f"Build {percent}%"
         elif match := re.match(r"(\d+)/(\d+)\s+Test\s+#\d+:.*", clean):
             done, total = int(match[1]), int(match[2])
-            if 0 < done <= total and re.search(r"(?:Passed|Failed|Timeout|Not Run|Exception)", clean):
+            if 0 < done <= total and re.search(
+                r"(?:Passed|Failed|Timeout|Not Run|Exception)", clean
+            ):
                 self.native_progress = f"CTest {done}/{total}"
 
     def observe_pytest(self, line: str) -> None:
@@ -536,7 +553,7 @@ class LiveReport:
         """Include the unfinished line without treating chunks as new lines."""
         lines = list(self.activity)
         if self.partial:
-            lines.append(sanitize(self.partial))
+            lines.append(sanitize(self.partial)[-160:])
         return lines[-12:]
 
     def close(self) -> None:

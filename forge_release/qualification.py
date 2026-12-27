@@ -18,7 +18,9 @@ def qualification_plan(
     try:
         require_local(repository, revision)
         local = "verified"
-    except ValueError:
+        reason = "Verified local release gate"
+    except ValueError as exc:
+        reason = str(exc)
         local = "required"
     stages: list[Record] = []
     for workflow in required:
@@ -44,4 +46,4 @@ def qualification_plan(
         if stage["state"] == "required":
             workflow_schema(provider, workflow, revision)
         stages.append(stage)
-    return {"local": local, "hosted": stages}
+    return {"local": local, "local_reason": reason, "hosted": stages}

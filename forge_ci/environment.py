@@ -148,7 +148,7 @@ def selected_python(root: Path) -> Path | None:
     return None
 
 
-def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
+def verify_interpreter(interpreter: Path, *, hosted: bool = False, tests: bool = False) -> None:
     """Verify isolated interpreter identity and required engine imports."""
     result = subprocess.run(
         [
@@ -156,7 +156,8 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
             "-I",
             "-c",
             (
-                "import json, sys, sysconfig; import forge_ci.cli, forge_ci_engine.telemetry, "
+                ("import forge_ci_engine.telemetry; " if tests else "")
+                + "import json, sys, sysconfig; import forge_ci.cli, "
                 "forge_release; print(json.dumps([sys.prefix, sys.base_prefix, "
                 "sys._base_executable, list(sys.version_info[:2]), "
                 "sysconfig.get_config_var('SOABI')]))"
@@ -169,7 +170,10 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
         timeout=30,
     )
     if result.returncode:
-        raise ValueError("Quality interpreter or engine imports failed; run repository bootstrap")
+        raise ValueError(
+            "Quality interpreter or engine imports failed; run repository bootstrap\n"
+            + result.stderr.strip()
+        )
     prefix, base, executable, version, abi = json.loads(result.stdout)
     if prefix == base and not hosted:
         raise ValueError("Dedicated quality environment required; run repository bootstrap")
@@ -194,7 +198,10 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False) -> None:
             timeout=30,
         )
         if base_result.returncode or json.loads(base_result.stdout) != [version, abi]:
-            raise ValueError("Quality Python ABI mismatch; rebuild with repository bootstrap")
+            raise ValueError(
+                "Quality Python ABI mismatch; rebuild with repository bootstrap\n"
+                + base_result.stderr.strip()
+            )
 
 
 def activated_environment(interpreter: Path) -> dict[str, str]:
@@ -286,8 +293,31 @@ def qualify_environment(
     selected = interpreter or Path(sys.executable)
     switching = selected != Path(sys.executable)
     if action != "doctor" or switching:
-        verify_interpreter(selected, hosted=hosted)
-    if action not in {"doctor", "setup", "setup-tools", "sync-tools"} and not hosted:
+        from forge_ci.language import repository_language
+
+        options = arguments[: arguments.index("--")] if "--" in arguments else arguments
+        delegate_repair = (
+            switching
+            and action == "fix"
+            and "--autonomous" in options
+            and "--dry-run" not in options
+            and not hosted
+        )
+        setup = action in {"doctor", "setup", "setup-tools", "sync-tools"}
+        tests = (
+            not setup
+            and (root / "forge-ci.toml").is_file()
+            and repository_language(root) in {"python", "mixed"}
+        )
+        if tests and not delegate_repair:
+            verify_interpreter(selected, hosted=hosted, tests=True)
+        else:
+            verify_interpreter(selected, hosted=hosted)
+    if (
+        action not in {"doctor", "setup", "setup-tools", "sync-tools"}
+        and not hosted
+        and not delegate_repair
+    ):
         require_baseline(root, selected)
     if switching:
         print(f"Quality interpreter: {selected}", flush=True)

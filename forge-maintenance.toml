@@ -1,0 +1,5 @@
+# Applies only to an explicit local fix --autonomous invocation.
+apply = true
+publish = false
+tools = true
+passes = 3

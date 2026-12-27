@@ -101,9 +101,29 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--bump", choices=("patch", "minor", "major"))
     parser.add_argument("--version")
     parser.add_argument("--hosted", action="store_true")
+    parser.add_argument(
+        "--force", action="store_true", help="Always rerun local release validation"
+    )
+    transfer = parser.add_mutually_exclusive_group()
+    transfer.add_argument("--export-evidence", type=Path)
+    transfer.add_argument("--import-evidence", type=Path)
+    parser.add_argument(
+        "--evidence-key",
+        type=Path,
+        help="Private shared key file for authenticated validation transfer",
+    )
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
-    return parser.parse_args(arguments)
+    args = parser.parse_args(arguments)
+    if (
+        args.force or args.export_evidence or args.import_evidence or args.evidence_key
+    ) and args.action != "validate":
+        parser.error("Evidence controls require validate")
+    if bool(args.export_evidence or args.import_evidence) != bool(args.evidence_key) or (
+        args.force and args.import_evidence
+    ):
+        parser.error("Transfer requires --evidence-key and imports cannot be forced")
+    return args
 
 
 def candidate(args: argparse.Namespace) -> Record:
@@ -360,7 +380,18 @@ def execute(args: argparse.Namespace) -> Record:
         )
         return result
     if args.action == "validate":
-        status = validate(Path.cwd(), args.repository)
+        from forge_release.evidence import transfer
+
+        if args.import_evidence:
+            transfer(
+                Path.cwd(), args.repository, args.import_evidence, args.evidence_key, receive=True
+            )
+            return {"state": "verified", "source": "import"}
+        status = validate(Path.cwd(), args.repository, force=args.force)
+        if not status and args.export_evidence:
+            transfer(
+                Path.cwd(), args.repository, args.export_evidence, args.evidence_key, receive=False
+            )
         return {"state": "failed" if status else "verified", "tooling": tooling()}
     return hosted(provider, args, policy)
 
