@@ -19,7 +19,7 @@ from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
-from forge_core.clipboard_progress import stage_record
+from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
@@ -92,7 +92,9 @@ def run_followed(
                         pending += chunk
                         while b"\n" in pending:
                             line, pending = pending.split(b"\n", 1)
-                            if transition := stage_record(line):
+                            if (plan := plan_record(line)) is not None:
+                                renderer.plan(plan)
+                            elif transition := stage_record(line):
                                 renderer.stage(StageEvent(*transition))
                             else:
                                 renderer.output(line + b"\n")

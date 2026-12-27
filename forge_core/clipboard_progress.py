@@ -32,6 +32,18 @@ def compact_pytest(section: bytes) -> bytes:
     return ("\n".join(kept) + "\n").encode()
 
 
+def plan_record(line: bytes) -> list[str] | None:
+    """Decode a complete stage plan without interpreting malformed output."""
+    if line.startswith(b"FORGE_PLAN "):
+        try:
+            stages = json.loads(line[11:])
+            if isinstance(stages, list) and all(isinstance(name, str) for name in stages):
+                return stages
+        except (ValueError, TypeError):
+            pass
+    return None
+
+
 def stage_record(line: bytes) -> tuple[str, str, float] | None:
     """Decode a streamed transition, retaining malformed records as output."""
     if line.startswith(b"FORGE_STAGE "):
@@ -55,6 +67,8 @@ def qualification_report(data: bytes) -> bytes:
     pending = bytearray()
     active = ""
     for line in data.splitlines(keepends=True):
+        if plan_record(line) is not None:
+            continue
         transition = stage_record(line)
         if transition is None:
             (pending if active else outside).extend(line)

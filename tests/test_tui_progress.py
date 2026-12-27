@@ -3,6 +3,7 @@
 import pytest
 
 from forge_ci.aggregate import validation_summary
+from forge_core.clipboard_progress import plan_record
 from forge_core.live_layout import short_activity
 from forge_core.live_report import LiveReport, StageEvent
 
@@ -97,3 +98,26 @@ def test_standard_activity_hides_arguments() -> None:
         "+ python -m pytest tests/test_example.py"
     )
     assert short_activity("FAILED tests/test_example.py") == "FAILED tests/test_example.py"
+
+
+def test_streamed_plan(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Announce pending stages before any execution transitions."""
+    monkeypatch.setenv("FORGE_STAGE_STREAM", "1")
+    LiveReport(plain=True, stages=["lint", "pytest"])
+    assert plan_record(capsys.readouterr().out.strip().encode()) == ["lint", "pytest"]
+    assert plan_record(b'FORGE_PLAN ["lint", 1]') is None
+
+
+def test_revalidation_plan() -> None:
+    """Reset qualification stages without duplicating earlier maintenance."""
+    report = LiveReport(plain=True)
+    report.stage(StageEvent("Correction", "PASS"))
+    report.plan(["lint", "pytest"])
+    report.stage(StageEvent("lint", "PASS"))
+    report.phase("Revalidation")
+    report.plan(["lint", "pytest"])
+    assert report.events == [
+        StageEvent("Correction", "PASS"),
+        StageEvent("lint", "WAIT"),
+        StageEvent("pytest", "WAIT"),
+    ]

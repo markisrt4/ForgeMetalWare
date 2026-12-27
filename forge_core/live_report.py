@@ -50,9 +50,11 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.live = self.parent.live
             self.parent.phase("Provisioning" if provisioning else title.split(" | ")[-1])
-            for event in self.events:
-                self.parent.stage(event)
+            if stages:
+                self.parent.plan(stages)
             return
+        if stages and os.getenv("FORGE_STAGE_STREAM") == "1":
+            self.plan(stages)
         if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
             return
         if any(
@@ -151,6 +153,21 @@ class LiveReport(LiveProgress):
             return
         self.revalidating = label == "Revalidation"
         self.title = f"{self.title.split(' | ')[0]} | {label}"
+        self.refresh()
+
+    def plan(self, stages: list[str]) -> None:
+        """Register pending stages before executing a qualification batch."""
+        if self.parent is not None:
+            self.parent.plan(stages)
+            return
+        if os.getenv("FORGE_STAGE_STREAM") == "1":
+            print("FORGE_PLAN " + json.dumps(stages), flush=True)
+        for name in stages:
+            if self.revalidating:
+                self.events = [event for event in self.events if event.name != name]
+            if not any(event.name == name for event in self.events):
+                self.events.append(StageEvent(name, "WAIT"))
+        self.planned = bool(stages)
         self.refresh()
 
     def stage(self, event: StageEvent) -> None:
