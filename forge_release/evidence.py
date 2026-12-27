@@ -295,7 +295,9 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     return 0
 
 
-def validate(root: Path, repository: str, *, force: bool = False) -> int:
+def validate(
+    root: Path, repository: str, *, force: bool = False, workers: str | None = None
+) -> int:
     """Share qualification with the project quality interpreter."""
     python = interpreter(root)
     command = [
@@ -311,6 +313,8 @@ def validate(root: Path, repository: str, *, force: bool = False) -> int:
     ]
     if force:
         command.append("--force")
+    if workers is not None:
+        command.extend(["--workers", workers])
     status = subprocess.call(
         command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
     )

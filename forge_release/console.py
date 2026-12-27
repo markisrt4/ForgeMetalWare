@@ -104,6 +104,9 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--force", action="store_true", help="Always rerun local release validation"
     )
+    workers = parser.add_mutually_exclusive_group()
+    workers.add_argument("--workers", help="Worker allocation for local qualification")
+    workers.add_argument("--serial", dest="workers", action="store_const", const="1")
     transfer = parser.add_mutually_exclusive_group()
     transfer.add_argument("--export-evidence", type=Path)
     transfer.add_argument("--import-evidence", type=Path)
@@ -123,6 +126,10 @@ def options(arguments: list[str]) -> argparse.Namespace:
         args.force and args.import_evidence
     ):
         parser.error("Transfer requires --evidence-key and imports cannot be forced")
+    if args.workers is not None and (
+        args.action not in {"validate", "prepare-release", "release"} or args.import_evidence
+    ):
+        parser.error("Worker selection requires local release qualification")
     return args
 
 
@@ -387,7 +394,7 @@ def execute(args: argparse.Namespace) -> Record:
                 Path.cwd(), args.repository, args.import_evidence, args.evidence_key, receive=True
             )
             return {"state": "verified", "source": "import"}
-        status = validate(Path.cwd(), args.repository, force=args.force)
+        status = validate(Path.cwd(), args.repository, force=args.force, workers=args.workers)
         if not status and args.export_evidence:
             transfer(
                 Path.cwd(), args.repository, args.export_evidence, args.evidence_key, receive=False

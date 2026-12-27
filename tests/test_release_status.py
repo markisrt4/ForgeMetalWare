@@ -206,3 +206,10 @@ def test_native_skip_diagnostic_not_displaced_by_build_output(
     assert "Native integration tests skipped" in diagnostic
     assert "Doxygen unavailable" in diagnostic
     assert len(diagnostic) < 1000
+
+
+def test_release_worker_options() -> None:
+    from forge_release.console import options
+
+    assert options(["validate", "--workers", "8"]).workers == "8"
+    assert options(["prepare-release", "--serial"]).workers == "1"

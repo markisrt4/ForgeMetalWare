@@ -49,7 +49,13 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
         if display:
             display.mark("Local qualification", "RUN")
             display.announce()
-        if validate(Path.cwd(), repo):
+        workers = getattr(args, "workers", None)
+        status = (
+            validate(Path.cwd(), repo, workers=workers)
+            if workers is not None
+            else validate(Path.cwd(), repo)
+        )
+        if status:
             if display:
                 display.mark("Local qualification", "FAIL")
                 display.announce()
