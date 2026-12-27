@@ -66,11 +66,13 @@ def grouped_stages(events: list[StageEvent]) -> dict[str, list[StageEvent]]:
     }
 
 
-def short_activity(line: str) -> str:
+def short_activity(line: str, advanced: bool = False) -> str:
     """Keep executable names visible on narrow terminals."""
     if line.startswith("+ "):
         executable, _, arguments = line[2:].partition(" ")
-        return "+ " + os.path.basename(executable) + (" " + arguments if arguments else "")
+        return "+ " + os.path.basename(executable) + (
+            " " + arguments if advanced and arguments else ""
+        )
     return line
 
 
@@ -131,11 +133,16 @@ def dashboard(self: LiveReport) -> Any:
     heading = rich_text(
         (
             f"{completed}/{total}  {int(100 * completed / max(total, 1))}% | {duration:.1f}s"
-            if self.planned
+            if self.planned and total
             else f"{completed} done | {duration:.1f}s"
         )
         if narrow
-        else f"{self.title} | {duration:.1f}s | {completed} completed",
+        else (
+            f"{self.title} | {duration:.1f}s | {completed}/{total} "
+            f"({100 * completed // total}%)"
+            if self.planned and total
+            else f"{self.title} | {duration:.1f}s | {completed} completed"
+        ),
         style=theme.PRIMARY,
         no_wrap=True,
         overflow="ellipsis",
@@ -247,7 +254,7 @@ def dashboard(self: LiveReport) -> Any:
         ]
         if height >= 12:
             rows.append(grid)
-        if height >= 9 and (self.planned or any(event.outcome == "WAIT" for event in events)):
+        if height >= 9 and self.planned and total:
             rows.insert(
                 1,
                 bar(
@@ -267,7 +274,8 @@ def dashboard(self: LiveReport) -> Any:
                 len(rows) - 1,
                 rich_text(
                     short_activity(
-                        sanitize(self.partial) or (self.activity[-1] if self.activity else "")
+                        sanitize(self.partial) or (self.activity[-1] if self.activity else ""),
+                        self.advanced,
                     ),
                     style=self.activity_style(),
                     no_wrap=True,
@@ -280,7 +288,10 @@ def dashboard(self: LiveReport) -> Any:
             border_style=theme.BORDER,
         )
     activity = rich_text(
-        "\n".join(self.recent_lines()[-(activity_height - 2) :]) or "Waiting for output...",
+        "\n".join(
+            short_activity(line, self.advanced)
+            for line in self.recent_lines()[-(activity_height - 2) :]
+        ) or "Waiting for output...",
         no_wrap=True,
         overflow="ellipsis",
         style=self.activity_style(),
@@ -312,7 +323,7 @@ def dashboard(self: LiveReport) -> Any:
             heading,
             *(
                 [bar(total=max(total, 1), completed=completed, complete_style=progress_style)]
-                if self.planned
+                if self.planned and total
                 else []
             ),
             stats,
