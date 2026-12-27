@@ -295,7 +295,12 @@ def _main(
         from forge_ci.maintenance import maintain
 
         try:
-            return maintain(root, dry=args.dry_run, push=args.push, plain=args.plain)
+            return maintain(
+                root,
+                dry=args.dry_run,
+                push=False if args.no_push else (True if args.push else None),
+                plain=args.plain,
+            )
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Maintenance failed | {exc}")
     if args.evidence_repository:
