@@ -204,9 +204,15 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
             env=env,
             check=False,
         )
+        from forge_ci.clipboard import copy, sanitize_report
+        from forge_ci.clipboard_session import submit
+        from forge_core.diagnostics import compact_commands
+
+        log.seek(0)
+        diagnostic = compact_commands(sanitize_report(log.read()))
+        submit(diagnostic, copy)
         if result.returncode and report.live is not None:
-            log.seek(max(0, log.tell() - 4096))
-            print(log.read().decode(errors="replace"), file=sys.stderr)
+            print(diagnostic[-4096:].decode(errors="replace"), file=sys.stderr)
         return result.returncode
 
 
@@ -388,7 +394,7 @@ def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
         if not dry:
             try:
                 from forge_ci.clipboard import copy, sanitize_report
-                from forge_ci.clipboard_session import replace_pending
+                from forge_ci.clipboard_session import combined_pending, replace_pending
 
                 store = DiagnosticStore(root)
                 payload = json.dumps(
@@ -400,6 +406,7 @@ def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
                         ],
                     }
                 ).encode()
+                payload = combined_pending(payload)
                 store.append(payload)
                 replace_pending(payload, copy)
             except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
