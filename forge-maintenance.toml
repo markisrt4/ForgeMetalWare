@@ -1,5 +1,5 @@
 # Local validate and fix use this policy unless --no-fix is requested.
 apply = true
-publish = false
+publish = true
 tools = true
 passes = 3
