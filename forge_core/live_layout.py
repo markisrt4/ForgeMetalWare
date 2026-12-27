@@ -296,9 +296,13 @@ def dashboard(self: LiveReport) -> Any:
         overflow="ellipsis",
         style=self.activity_style(),
     )
-    pytest_progress = (
-        [rich_text(self.pytest_status(), style=theme.SECONDARY)] if self.pytest_active else []
-    )
+    pytest_progress = [
+        rich_text(
+            self.pytest_status() if self.pytest_active else "Waiting for test progress",
+            style=theme.SECONDARY,
+        ),
+        bar(total=100, completed=0, complete_style=progress_style),
+    ]
     if self.pytest_active and self.pytest_percent is not None:
         pytest_progress = [
             rich_text(
