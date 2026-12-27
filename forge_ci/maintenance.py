@@ -185,6 +185,7 @@ def maintain(
     profile: str = "full",
     no_cache_results: bool = False,
     live_tests: bool = False,
+    workers: str | None = None,
 ) -> int:
     """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
@@ -295,6 +296,8 @@ def maintain(
                     )
                     if enabled
                 )
+                if workers is not None:
+                    validation_env["FORGE_MAINTENANCE_OPTIONS"] += f" --workers {workers}"
                 announce(f"Revalidating all configured stages | {selected_profile}")
                 report.phase("Revalidation")
                 result = revalidate(root, validation_env, report)
