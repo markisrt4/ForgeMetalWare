@@ -91,6 +91,16 @@ def dashboard(self: LiveReport) -> Any:
         for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "NOT EVALUATED", "CANCELLED")
     )
     total = len(events)
+    progress_events = [
+        event
+        for event in events
+        if not event.name.startswith("Correction")
+        and event.name not in {"Publication", "Commit", "Push"}
+    ]
+    progress_total = len(progress_events)
+    progress_completed = sum(
+        event.outcome not in {"WAIT", "RUN"} for event in progress_events
+    )
     progress_style = (
         theme.WARNING
         if self.cancelling or counts["CANCELLED"]
@@ -132,15 +142,17 @@ def dashboard(self: LiveReport) -> Any:
         return panel(group(*rows), title="Provisioning", border_style=progress_style)
     heading = rich_text(
         (
-            f"{completed}/{total}  {int(100 * completed / max(total, 1))}% | {duration:.1f}s"
-            if self.planned and total
+            f"{progress_completed}/{progress_total}  "
+            f"{100 * progress_completed // progress_total}% | {duration:.1f}s"
+            if self.planned and progress_total
             else f"{completed} done | {duration:.1f}s"
         )
         if narrow
         else (
-            f"{self.title} | {duration:.1f}s | {completed}/{total} "
-            f"({100 * completed // total}%)"
-            if self.planned and total
+            f"{self.title} | {duration:.1f}s | "
+            f"{progress_completed}/{progress_total} "
+            f"({100 * progress_completed // progress_total}%)"
+            if self.planned and progress_total
             else f"{self.title} | {duration:.1f}s | {completed} completed"
         ),
         style=theme.PRIMARY,
@@ -210,6 +222,7 @@ def dashboard(self: LiveReport) -> Any:
     stats.append(f"✓ {counts['PASS']}  ", style=theme.SUCCESS)
     stats.append(f"! {counts['WARN']}  ", style=theme.WARNING)
     stats.append(f"✗ {counts['FAIL']}  ", style=theme.ERROR)
+    stats.append(f"▶ {counts['RUN']}  ○ {counts['WAIT']}  ", style=theme.SECONDARY)
     compact = width < 90 or narrow
     for key in (
         "PASS",
@@ -221,7 +234,7 @@ def dashboard(self: LiveReport) -> Any:
         "CANCELLED",
         "WAIT",
     ):
-        if key in {"PASS", "WARN", "FAIL"} and not self.advanced:
+        if key in {"PASS", "WARN", "FAIL", "WAIT"}:
             continue
         if compact and (not counts[key] or key == "WAIT"):
             continue
@@ -254,12 +267,12 @@ def dashboard(self: LiveReport) -> Any:
         ]
         if height >= 12:
             rows.append(grid)
-        if height >= 9 and self.planned and total:
+        if height >= 9 and self.planned and progress_total:
             rows.insert(
                 1,
                 bar(
-                    total=max(total, 1),
-                    completed=completed,
+                    total=max(progress_total, 1),
+                    completed=progress_completed,
                     complete_style=progress_style,
                     finished_style=progress_style,
                 ),
@@ -324,8 +337,14 @@ def dashboard(self: LiveReport) -> Any:
         group(
             heading,
             *(
-                [bar(total=max(total, 1), completed=completed, complete_style=progress_style)]
-                if self.planned and total
+                [
+                    bar(
+                        total=max(progress_total, 1),
+                        completed=progress_completed,
+                        complete_style=progress_style,
+                    )
+                ]
+                if self.planned and progress_total
                 else []
             ),
             stats,
