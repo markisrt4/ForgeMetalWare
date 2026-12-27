@@ -33,6 +33,7 @@ class LiveProgress:
         self.cancelling = False
         self.pytest_percent: int | None = None
         self.pytest_active = False
+        self.pytest_workers = 1
         self.pytest_failed = False
         self.native_progress = ""
         self.failure_details: dict[str, str] = {}
@@ -104,8 +105,12 @@ class LiveProgress:
         clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
         if clean.startswith("+ ") and re.search(r"(?:^|\s)-m\s+pytest(?:\s|$)", clean):
             self.pytest_active = True
+            workers = re.search(r"(?:^|\s)-n\s+(\d+)(?:\s|$)", clean)
+            self.pytest_workers = int(workers[1]) if workers else 1
         if not self.pytest_active:
             return
+        if match := re.search(r"\b(\d+) workers? \[\d+ items\]", clean):
+            self.pytest_workers = int(match[1])
         percentage = re.fullmatch(
             r"(?:\S+\.py\s+)?[.FEsxX]+\s+"
             r"\[\s*(\d{1,3})%\]\s*"
