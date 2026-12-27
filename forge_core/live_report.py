@@ -46,6 +46,8 @@ class LiveReport(LiveProgress):
         self.stage_started = self.started = time.monotonic()
         if self.parent is not None:
             self.live = self.parent.live
+            for event in self.events:
+                self.parent.stage(StageEvent(f"{self.title}: {event.name}", event.outcome))
             return
         if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
             return
@@ -129,6 +131,9 @@ class LiveReport(LiveProgress):
 
     def refresh(self) -> None:
         """Refresh the display without interpreting subprocess markup."""
+        if self.parent is not None:
+            self.parent.refresh()
+            return
         if self.live is not None:
             try:
                 self.live.refresh()
@@ -191,6 +196,9 @@ class LiveReport(LiveProgress):
 
     def maintenance(self, message: str) -> None:
         """Keep maintenance events visible in interactive and redirected reports."""
+        if self.parent is not None:
+            self.parent.maintenance(message)
+            return
         if self.live is None:
             print(message, flush=True)
         else:
