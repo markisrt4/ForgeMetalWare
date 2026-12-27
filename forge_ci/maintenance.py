@@ -19,7 +19,7 @@ from forge_ci.maintenance_paths import inventory, regular, rename
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.publish import Publication, existing_snapshot, git, status
 from forge_core.diagnostic_store import DiagnosticStore
-from forge_core.live_report import LiveReport, StageEvent
+from forge_core.live_report import LiveReport, StageEvent, active_report
 
 POLICY = "forge-maintenance.toml"
 
@@ -183,6 +183,7 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
     """Stream the same full qualification and preserve the child's diagnostics."""
     from forge_ci.native_diagnostics import run_followed
 
+    env = {**env, "FORGE_STAGE_STREAM": "1", "FORGE_CLIPBOARD_MODE": "off"}
     with tempfile.NamedTemporaryFile() as log:
         result = run_followed(
             log,
@@ -213,7 +214,8 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
     """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
-    report = LiveReport(plain=plain, title="Repository maintenance")
+    report = LiveReport(plain=plain, title=f"{root.name} | Repository maintenance")
+    token = active_report.set(report)
 
     def announce(message: str) -> None:
         events.append(message)
@@ -357,15 +359,17 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
     finally:
         metrics["outcome"] = outcome
         interactive = report.live is not None
+        active_report.reset(token)
         report.close()
         if interactive:
             print("\n".join(events), flush=True)
         if not dry:
             try:
-                from forge_ci.clipboard import sanitize_report
+                from forge_ci.clipboard import copy, sanitize_report
+                from forge_ci.clipboard_session import replace_pending
 
-                DiagnosticStore(root).append(
-                    json.dumps(
+                store = DiagnosticStore(root)
+                payload = json.dumps(
                         {
                             "metrics": metrics,
                             "maintenance": [
@@ -374,7 +378,8 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                             ],
                         }
                     ).encode()
-                )
+                store.append(payload)
+                replace_pending(payload, copy)
             except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
                 print(f"Maintenance history unavailable: {exc}", file=sys.stderr)
 
