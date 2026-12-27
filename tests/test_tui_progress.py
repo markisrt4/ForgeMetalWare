@@ -94,9 +94,7 @@ def test_standard_activity_hides_arguments() -> None:
     """Keep verbose commands out of the standard dashboard."""
     command = "+ /usr/bin/python -m pytest tests/test_example.py"
     assert short_activity(command) == "+ python"
-    assert short_activity(command, advanced=True) == (
-        "+ python -m pytest tests/test_example.py"
-    )
+    assert short_activity(command, advanced=True) == ("+ python -m pytest tests/test_example.py")
     assert short_activity("FAILED tests/test_example.py") == "FAILED tests/test_example.py"
 
 
