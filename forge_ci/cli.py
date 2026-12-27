@@ -320,6 +320,9 @@ def _main(
                 dry=args.dry_run,
                 push=False if args.no_push else (True if args.push else None),
                 plain=args.plain,
+                profile=args.profile,
+                no_cache_results=args.no_cache_results or args.force,
+                live_tests=args.live_tests,
             )
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Maintenance failed | {exc}")
