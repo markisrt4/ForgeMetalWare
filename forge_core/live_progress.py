@@ -1,6 +1,7 @@
 """Track stage activity and parse native and pytest progress across output chunks."""
 
 import codecs
+import json
 import re
 from collections import deque
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ class LiveProgress:
         self.pytest_active = False
         self.pytest_workers = 1
         self.pytest_total: int | None = None
+        self.pytest_reported: int | None = None
         self.pytest_completed: set[str] = set()
         self.pytest_failed = False
         self.native_progress = ""
@@ -110,6 +112,28 @@ class LiveProgress:
             self.pytest_active = True
             workers = re.search(r"(?:^|\s)-n\s+(\d+)(?:\s|$)", clean)
             self.pytest_workers = int(workers[1]) if workers else 1
+        if clean.startswith("\x1eFORGE_TEST "):
+            try:
+                completed, total, failed, nodeid = json.loads(clean[12:])
+                if (
+                    type(completed) is int
+                    and type(total) is int
+                    and type(failed) is int
+                    and isinstance(nodeid, str)
+                    and 0 <= completed <= total
+                    and failed >= 0
+                ):
+                    self.pytest_active = True
+                    self.pytest_total = total
+                    self.pytest_reported = max(self.pytest_reported or 0, completed)
+                    if total:
+                        self.pytest_percent = max(
+                            self.pytest_percent or 0, 100 * completed // total
+                        )
+                    self.pytest_failed |= failed > 0
+            except (ValueError, TypeError):
+                pass
+            return
         if not self.pytest_active:
             return
         if match := re.search(r"\b(\d+) workers? \[(\d+) items\]", clean):
@@ -171,7 +195,9 @@ class LiveProgress:
         if self.pytest_percent is not None:
             parts.append(f"{self.pytest_percent}%")
         if self.pytest_total is not None:
-            if self.pytest_completed:
+            if self.pytest_reported is not None:
+                parts.append(f"{self.pytest_reported}/{self.pytest_total} tests")
+            elif self.pytest_completed:
                 parts.append(f"{len(self.pytest_completed)}/{self.pytest_total} tests")
             else:
                 parts.append(f"{self.pytest_total} collected")
