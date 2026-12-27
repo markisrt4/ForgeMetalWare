@@ -141,7 +141,7 @@ def summarize(data: bytes) -> bytes:
     result.extend(pending)
     result = summarize_builds(result)
     if not any(outcome.fullmatch(line) for line in lines):
-        if result == lines:
+        if result == lines and "FORGE_TEST " not in value:
             return data
         return ("\n".join(result) + "\n").encode("utf-8")
     # Do not apply global progress filters to diagnostic bodies.

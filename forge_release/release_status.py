@@ -139,7 +139,10 @@ class ReleaseStatus:
         )
         if self.phases:
             done_phases = theme.completed_count(self.phases.values())
-            body.append(f"Progress: {done_phases}/{len(self.phases)} phases\n", style=theme.PRIMARY)
+            body.append(
+                f"Progress: {theme.progress_label(done_phases, len(self.phases))} phases\n",
+                style=theme.PRIMARY,
+            )
         for number, run in self.runs.items():
             state = outcome(run)
             if state == "SKIP":

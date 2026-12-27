@@ -145,8 +145,7 @@ def dashboard(self: LiveReport) -> Any:
         if narrow
         else (
             f"{self.title} | {duration:.1f}s | "
-            f"{progress_completed}/{progress_total} "
-            f"({100 * progress_completed // progress_total}%)"
+            f"{theme.progress_label(progress_completed, progress_total)}"
             if self.planned and progress_total
             else f"{self.title} | {duration:.1f}s | {completed} completed"
         ),

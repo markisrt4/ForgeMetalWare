@@ -46,3 +46,10 @@ STATUS_STYLES = {
 def completed_count(states: Iterable[str]) -> int:
     """Count terminal states consistently across CI and release displays."""
     return sum(state not in {"WAIT", "RUN"} for state in states)
+
+
+def progress_label(completed: int, total: int) -> str:
+    """Format observed progress without inventing a percentage for unknown totals."""
+    if total <= 0:
+        return f"{completed} completed"
+    return f"{completed}/{total} ({100 * completed // total}%)"
