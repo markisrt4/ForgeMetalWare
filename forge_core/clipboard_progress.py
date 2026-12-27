@@ -9,7 +9,7 @@ from forge_core.diagnostics import passed_test, routine_build
 def compact_pytest(section: bytes) -> bytes:
     """Remove routine progress while preserving diagnostic bodies."""
     lines = section.decode("utf-8", errors="replace").split("\n")
-    lines = [line for line in lines if not line.startswith("\x1eFORGE_TEST ")]
+    lines = [line for line in lines if not line.startswith(("\x1eFORGE_TEST ", "FORGE_TEST "))]
     if lines and not lines[-1]:
         lines.pop()
     boundary = next(
@@ -30,7 +30,7 @@ def compact_pytest(section: bytes) -> bytes:
         for i, line in enumerate(lines)
         if i >= boundary or not (progress.search(line) or passed_test(line) or routine_build(line))
     ]
-    if kept == lines and b"\x1eFORGE_TEST " not in section:
+    if kept == lines and b"FORGE_TEST " not in section:
         return section
     return ("\n".join(kept) + "\n").encode()
 

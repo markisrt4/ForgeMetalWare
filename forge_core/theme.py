@@ -1,5 +1,7 @@
 """Shared TechForge terminal palette and semantic Rich styles."""
 
+from collections.abc import Iterable
+
 FORGE_BLUE = "#0A6DFF"
 ACCENT_DARK = "#153D77"
 HOTMETAL = "#F5B841"
@@ -39,3 +41,8 @@ STATUS_STYLES = {
     "SKIP": SECONDARY,
     "NOT EVALUATED": SECONDARY,
 }
+
+
+def completed_count(states: Iterable[str]) -> int:
+    """Count terminal states consistently across CI and release displays."""
+    return sum(state not in {"WAIT", "RUN"} for state in states)

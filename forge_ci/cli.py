@@ -1295,10 +1295,12 @@ def _main(
                     "-p",
                     "forge_ci.pytest_events",
                     "-p",
-                    "forge_ci.pytest_live",
-                    "-p",
                     "forge_ci_engine.testmon_adapter",
                 ]
+            if cache_stage == "pytest" and (
+                live_tests or renderer.live is not None or os.getenv("FORGE_STAGE_STREAM") == "1"
+            ):
+                executable_command[3:3] = ["-p", "forge_ci.pytest_live"]
             if live_tests:
                 executable_command = [
                     *executable_command[:3],

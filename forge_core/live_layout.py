@@ -95,7 +95,7 @@ def dashboard(self: LiveReport) -> Any:
     total = len(events)
     progress_events = [event for event in events if event.name in self.planned_names]
     progress_total = len(progress_events)
-    progress_completed = sum(event.outcome not in {"WAIT", "RUN"} for event in progress_events)
+    progress_completed = theme.completed_count(event.outcome for event in progress_events)
     progress_style = (
         theme.WARNING
         if self.cancelling or counts["CANCELLED"]

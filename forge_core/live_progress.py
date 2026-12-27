@@ -63,7 +63,8 @@ class LiveProgress:
                 self.observe_test_completion(self.partial)
                 self.observe_native(self.partial)
                 self.observe_error(self.partial)
-                self.activity.append(sanitize(self.partial))
+                if not self.partial.startswith("\x1eFORGE_TEST "):
+                    self.activity.append(sanitize(self.partial))
                 self.partial = ""
             elif not self.pending_cr:
                 if self.provision is None:

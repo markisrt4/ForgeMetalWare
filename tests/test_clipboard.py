@@ -324,3 +324,12 @@ def test_compact_verbose_pytest_preserves_failures() -> None:
         b"=== FAILURES ===\n"
         b"[gw0] [ 10%] PASSED assertion text\n"
     )
+
+
+def test_summary_omits_structured_progress() -> None:
+    from forge_core.clipboard import summarize
+
+    log = b'\x1eFORGE_TEST [1, 2, 0, "test_one"]\nImportError: missing dependency\n'
+    result = summarize(log)
+    assert b"FORGE_TEST" not in result
+    assert b"ImportError: missing dependency" in result

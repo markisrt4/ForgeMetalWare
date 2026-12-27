@@ -86,6 +86,7 @@ def summarize(data: bytes) -> bytes:
     except UnicodeDecodeError:
         return data
     lines = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value).splitlines()
+    lines = [line for line in lines if not line.startswith("FORGE_TEST ")]
     outcome = re.compile(
         r"^(?:=+\s*)?\d+ (?:passed|failed|skipped|error[s]?|xfailed|xpassed|deselected)"
         r".*\bin \d+(?:\.\d+)?s(?: \(\d+:\d+:\d+\))?(?:\s*=+)?$"
