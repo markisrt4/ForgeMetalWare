@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import select
 import sys
 import time
 from collections import Counter
+from contextvars import ContextVar
 from typing import Any
 
 from forge_core import theme
 from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
 
-__all__ = ["LiveProgress", "LiveReport", "STAGE_LABELS", "StageEvent", "display_stage"]
+__all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_stage"]
+
+active_report: ContextVar["LiveReport | None"] = ContextVar("active_report", default=None)
 
 STAGE_LABELS = {
     "Dependency revisions": "Dependency verification",
@@ -57,6 +61,7 @@ class LiveReport(LiveProgress):
         provisioning: bool = False,
     ) -> None:
         super().__init__(stages, provisioning)
+        self.parent = active_report.get()
         self.live: Any = None
         self.input_fd: int | None = None
         self.input_settings: Any = None
@@ -64,7 +69,10 @@ class LiveReport(LiveProgress):
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
-        if plain:
+        if self.parent is not None:
+            self.live = self.parent.live
+            return
+        if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
@@ -371,6 +379,11 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
+        if self.parent is not None:
+            self.parent.stage(StageEvent(f"{self.title}: {event.name}", event.outcome, event.elapsed))
+            return
+        if os.getenv("FORGE_STAGE_STREAM") == "1":
+            print("FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True)
         if self.provision is not None:
             self.partial += self.decoder.decode(b"", final=True)
             self.decoder.reset()
@@ -421,6 +434,9 @@ class LiveReport(LiveProgress):
 
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
+        if self.parent is not None:
+            self.parent.output(chunk)
+            return
         if self.live is None:
             sys.stdout.buffer.write(chunk)
             sys.stdout.buffer.flush()
@@ -431,11 +447,17 @@ class LiveReport(LiveProgress):
 
     def cancel(self) -> None:
         """Show cancellation while subprocess cleanup is in progress."""
+        if self.parent is not None:
+            self.parent.cancel()
+            return
         self.cancelling = True
         self.refresh()
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
+        if self.parent is not None:
+            self.live = None
+            return
         self.restore_keys()
         if self.live is not None:
             try:
