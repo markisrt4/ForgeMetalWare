@@ -180,10 +180,12 @@ def correct(root: Path) -> int:
 
 
 def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
-    """Stream the same full qualification and preserve the child's diagnostics."""
+    """Stream qualification and preserve the child's diagnostics."""
     from forge_ci.native_diagnostics import run_followed
 
     env = {**env, "FORGE_STAGE_STREAM": "1", "FORGE_CLIPBOARD_MODE": "off"}
+    profile = env.pop("FORGE_MAINTENANCE_PROFILE", "full")
+    options = env.pop("FORGE_MAINTENANCE_OPTIONS", "").split()
     with tempfile.NamedTemporaryFile() as log:
         result = run_followed(
             log,
@@ -197,8 +199,9 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
                 "validate",
                 "--no-fix",
                 "--profile",
-                "full",
+                profile,
                 "--plain",
+                *options,
             ],
             cwd=root,
             env=env,
@@ -216,7 +219,10 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
         return result.returncode
 
 
-def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
+def maintain(
+    root: Path, *, dry: bool, push: bool | None, plain: bool,
+    profile: str = "full", no_cache_results: bool = False, live_tests: bool = False,
+) -> int:
     """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
@@ -314,7 +320,14 @@ def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
                     raise ValueError("Candidate differs from planned changes")
                 if publication:
                     publication.capture()
-                announce("Revalidating all configured stages")
+                selected_profile = "full" if patch or profile != "smart" else "smart"
+                validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
+                validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
+                    flag for flag, enabled in (
+                        ("--no-cache-results", no_cache_results), ("--live-tests", live_tests)
+                    ) if enabled
+                )
+                announce(f"Revalidating all configured stages | {selected_profile}")
                 report.stage(StageEvent("Revalidation", "RUN"))
                 result = revalidate(root, validation_env, report)
                 report.stage(StageEvent("Revalidation", "FAIL" if result else "PASS"))
