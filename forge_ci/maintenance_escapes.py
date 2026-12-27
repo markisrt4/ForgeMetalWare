@@ -39,7 +39,7 @@ def repair(source: str) -> tuple[str, list[tuple[int, str]]]:
 def reconcile_escapes(root: Path) -> list[str]:
     """Correct tracked, owned Python files while preserving their encoding."""
     tracked = inventory(root)
-    messages = []
+    messages: list[str] = []
     for name in configured_scope(root).files:
         if name.suffix not in (".py", ".pyi") or name.as_posix() not in tracked:
             continue
