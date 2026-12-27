@@ -57,6 +57,7 @@ class ReleaseStatus:
         self.failures: dict[int, list[str]] = {}
         self.active_phase = ""
         self.hidden_runs = 0
+        self.live: Live | None = None
         self.started = time.monotonic()
         self.updated: float | None = None
 
@@ -83,7 +84,10 @@ class ReleaseStatus:
 
     def announce(self) -> None:
         """Show checkpoints outside hosted polling (no nested live displays)."""
-        self.console.print(self.render())
+        if self.live is not None:
+            self.live.refresh()
+        else:
+            self.console.print(self.render())
 
     def observe(self, provider: Provider, observations: list[Record]) -> None:
         """Read live job details; unavailable diagnostics never change gate outcomes."""
@@ -233,7 +237,16 @@ class ReleaseStatus:
     @contextmanager
     def watching(self) -> Iterator[None]:
         """Restore the terminal and keep the final observed frame visible."""
+        if self.live is not None:
+            yield
+            return
         self.reset_observations()
+        with self.lifecycle():
+            yield
+
+    @contextmanager
+    def lifecycle(self) -> Iterator[None]:
+        """Own a single terminal display across all release phases."""
         screen = bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android"
         with Live(
             get_renderable=self.render,
@@ -242,8 +255,12 @@ class ReleaseStatus:
             transient=False,
             screen=screen,
             vertical_overflow="ellipsis",
-        ):
-            yield
+        ) as live:
+            self.live = live
+            try:
+                yield
+            finally:
+                self.live = None
         if screen:
             self.announce()
         self.announce_failures()

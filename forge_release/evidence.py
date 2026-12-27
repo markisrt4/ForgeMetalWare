@@ -296,7 +296,12 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
 
 
 def validate(
-    root: Path, repository: str, *, force: bool = False, workers: str | None = None
+    root: Path,
+    repository: str,
+    *,
+    force: bool = False,
+    workers: str | None = None,
+    plain: bool = False,
 ) -> int:
     """Share qualification with the project quality interpreter."""
     python = interpreter(root)
@@ -311,6 +316,8 @@ def validate(
         "--evidence-repository",
         repository,
     ]
+    if plain:
+        command.append("--plain")
     if force:
         command.append("--force")
     if workers is not None:

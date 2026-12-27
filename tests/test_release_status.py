@@ -239,3 +239,15 @@ def test_release_qualification_worker_forwarding(
     else:
         assert command[-2:] == ["--workers", workers]
     receipt.assert_not_called()
+
+
+def test_nested_watching_reuses_release_lifecycle() -> None:
+    """Hosted polling must not start a second terminal display."""
+    display = ReleaseStatus(Console(file=StringIO()), REPO, SHA)
+    with display.lifecycle():
+        live = display.live
+        assert live is not None
+        with display.watching():
+            assert display.live is live
+        assert display.live is live
+    assert display.live is None
