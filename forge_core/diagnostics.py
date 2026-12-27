@@ -130,7 +130,9 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
         if _OUTCOME.match(line):
             priorities[index] = -1
         elif (
-            passed_test(line) or routine_build(line) or line.startswith(("+ ", "Stage completed:", "FORGE_TEST ", "\x1eFORGE_TEST "))
+            passed_test(line)
+            or routine_build(line)
+            or line.startswith(("+ ", "Stage completed:", "FORGE_TEST ", "\x1eFORGE_TEST "))
         ):
             priorities[index] = 4
         elif line.startswith('{"metrics":'):

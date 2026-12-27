@@ -70,8 +70,10 @@ def short_activity(line: str, advanced: bool = False) -> str:
     """Keep executable names visible on narrow terminals."""
     if line.startswith("+ "):
         executable, _, arguments = line[2:].partition(" ")
-        return "+ " + os.path.basename(executable) + (
-            " " + arguments if advanced and arguments else ""
+        return (
+            "+ "
+            + os.path.basename(executable)
+            + (" " + arguments if advanced and arguments else "")
         )
     return line
 
@@ -93,9 +95,7 @@ def dashboard(self: LiveReport) -> Any:
     total = len(events)
     progress_events = [event for event in events if event.name in self.planned_names]
     progress_total = len(progress_events)
-    progress_completed = sum(
-        event.outcome not in {"WAIT", "RUN"} for event in progress_events
-    )
+    progress_completed = sum(event.outcome not in {"WAIT", "RUN"} for event in progress_events)
     progress_style = (
         theme.WARNING
         if self.cancelling or counts["CANCELLED"]
@@ -299,7 +299,8 @@ def dashboard(self: LiveReport) -> Any:
         "\n".join(
             short_activity(line, self.advanced)
             for line in self.recent_lines()[-(activity_height - 2) :]
-        ) or "Waiting for output...",
+        )
+        or "Waiting for output...",
         no_wrap=True,
         overflow="ellipsis",
         style=self.activity_style(),
@@ -316,9 +317,7 @@ def dashboard(self: LiveReport) -> Any:
             rich_text(
                 f"pytest {self.pytest_percent}%"
                 if narrow
-                else (
-                    f"{display_stage('pytest', self.advanced)}: {self.pytest_status()}"
-                ),
+                else (f"{display_stage('pytest', self.advanced)}: {self.pytest_status()}"),
                 style=theme.PRIMARY,
             ),
             bar(
