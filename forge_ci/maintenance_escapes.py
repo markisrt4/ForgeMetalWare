@@ -29,19 +29,6 @@ def repair(source: str) -> tuple[str, list[tuple[int, str]]]:
             match = _SUFFIX.search(line)
             if match is None or exc.offset not in (match.start() + 1, match.start() + 2):
                 break
-            # Require the parser's offending backslash to be a standalone error token.
-            try:
-                tokens = tokenize.generate_tokens(io.StringIO(candidate).readline)
-                confirmed = any(
-                    token.type == tokenize.ERRORTOKEN
-                    and token.string == "\\"
-                    and token.start == (exc.lineno, match.start())
-                    for token in tokens
-                )
-            except (tokenize.TokenError, SyntaxError):
-                break
-            if not confirmed:
-                break
             lines[exc.lineno - 1] = line[: match.start()] + (match[3] or "")
             changes.append((exc.lineno, "FCW002" if match[1] == r"\r\n" else "FCW001"))
         else:
@@ -68,5 +55,7 @@ def reconcile_escapes(root: Path) -> list[str]:
         corrected, changes = repair(source)
         if changes:
             path.write_bytes(corrected.encode(encoding))
-            messages.extend(f"{code} {name}:{line} | removed literal newline escape" for line, code in changes)
+            messages.extend(
+                f"{code} {name}:{line} | removed literal newline escape" for line, code in changes
+            )
     return messages
