@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from forge_core import theme
+from forge_core.diagnostics import passed_test
 from forge_core.provision_activity import ProvisionActivity
 from forge_core.redaction import sanitize
 
@@ -70,12 +71,12 @@ class LiveProgress:
     def observe_error(self, line: str) -> None:
         """Retain the first recognizable diagnostic in the current stage."""
         clean = sanitize(line).strip()
-        if clean.startswith("+ "):
+        if clean.startswith("+ ") or passed_test(clean):
             return
         if not self.error_excerpt and re.search(
             r"(?:\b(?:ModuleNotFoundError|ImportError|RuntimeError|ValueError):"
             r"|^Would reformat:|: \d+ lines \(limit \d+\)|^E\s+(?:assert\b|AssertionError\b)"
-            r"|\b(?:fatal error|error):|^FAILED\s|^ERROR\s)",
+            r"|\b(?:fatal error|error):|^(?:FAILED|ERROR)\s|\] (?:FAILED|ERROR) |\.py::.* (?:FAILED|ERROR) \[)",
             clean,
         ):
             self.error_excerpt = clean[:512]
@@ -117,11 +118,14 @@ class LiveProgress:
             value = int(percentage[1] or percentage[2])
             if 0 <= value <= 100:
                 self.pytest_percent = max(self.pytest_percent or 0, value)
+        if passed_test(clean):
+            return
         progress = re.fullmatch(r"(?:\S+\.py\s+)?([.FEsxX]+)(?:\s+\[\s*\d+%\])?\s*", clean)
         if (
             progress
             and any(marker in progress[1] for marker in "FEX")
             or re.match(r"^\s*(?:FAILED|ERROR)\s+", clean)
+            or re.search(r"\] (?:FAILED|ERROR) |\.py::.* (?:FAILED|ERROR) \[", clean)
             or re.search(r"\b[1-9]\d* (?:failed|errors?)\b", clean)
         ):
             self.pytest_failed = True

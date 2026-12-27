@@ -75,20 +75,8 @@ def main(
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
         with session(), ExitStack() as stack:
-            arguments = sys.argv[1:]
-            if (
-                active_report.get() is None
-                and arguments
-                and arguments[0] in {"validate", "fix", "quality", "test"}
-                and sys.stdout.isatty()
-                and not any(flag in arguments for flag in ("--plain", "--quiet", "--verbose", "--help", "-h"))
-                and not hosted_display()
-            ):
-                owner = LiveReport(title=f"{Path.cwd().name} | Forge CI")
-                stack.callback(owner.close)
-                token = active_report.set(owner)
-                stack.callback(active_report.reset, token)
             return _main(
+                stack,
                 _config=_config,
                 _publication=_publication,
                 _correction_scope=_correction_scope,
@@ -102,6 +90,7 @@ def main(
 
 
 def _main(
+    dashboard_stack: ExitStack,
     *,
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
@@ -291,6 +280,20 @@ def _main(
             )
         except (OSError, ValueError, TypeError, subprocess.CalledProcessError) as exc:
             parser.error(str(exc))
+
+    def start_dashboard() -> None:
+        """Only the selected interpreter owns the interactive terminal."""
+        if (
+            active_report.get() is None
+            and args.action in {"validate", "fix", "quality", "test", "check"}
+            and sys.stdout.isatty()
+            and not (args.plain or args.verbose or hosted_display())
+        ):
+            owner = LiveReport(title=f"{root.name} | {args.action}")
+            dashboard_stack.callback(owner.close)
+            token = active_report.set(owner)
+            dashboard_stack.callback(active_report.reset, token)
+
     if _config is None and not _environment_checked:
         try:
             if args.autonomous and not args.dry_run:
@@ -299,6 +302,7 @@ def _main(
 
                 selected = selected_python(root)
                 if selected is not None and selected == Path(sys.executable):
+                    start_dashboard()
                     tools(root, selected, push=args.push)
             delegation = arguments
             if args.autonomous and "--autonomous" not in arguments[:separator]:
@@ -307,12 +311,16 @@ def _main(
             if delegated is not None:
                 return delegated
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+            if args.autonomous and isinstance(exc, subprocess.CalledProcessError):
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return exc.returncode
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
             parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
+    start_dashboard()
     if args.autonomous:
-        from forge_ci.maintenance import maintain
+        from forge_ci.maintenance import QualificationFailure, maintain
 
         try:
             return maintain(
@@ -324,6 +332,9 @@ def _main(
                 no_cache_results=args.no_cache_results or args.force,
                 live_tests=args.live_tests,
             )
+        except QualificationFailure as exc:
+            print(exc, file=sys.stderr)
+            return exc.status
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Maintenance failed | {exc}")
     if args.evidence_repository:

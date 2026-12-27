@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from forge_ci import environment, maintenance
+from forge_ci.maintenance_assets import reconcile
 from forge_ci.maintenance_paths import rename
 from forge_ci.publish import git, status
 from forge_core.executions import qualification_stages
@@ -267,13 +268,13 @@ def test_managed_assets(repo: Path) -> None:
         }
     }
     config["executable"] = {"run.sh": True}
-    maintenance.reconcile(repo, config)
-    maintenance.reconcile(repo, config)
+    reconcile(repo, config)
+    reconcile(repo, config)
     assert path.read_bytes() == (repo / "run.sh").read_bytes()
     assert (repo / "run.sh").stat().st_mode & 0o111
     path.write_text("custom")
     with pytest.raises(ValueError, match="Unrecognized"):
-        maintenance.reconcile(repo, config)
+        reconcile(repo, config)
     assert path.read_text() == "custom"
 
 
@@ -372,3 +373,62 @@ def test_policy_publication(
     assert maintenance.maintain(repo, dry=dry, push=preference, plain=True) == 0
     assert publication.called is expected
     assert publication.return_value.finish.called is expected
+
+
+def test_escape_transaction(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise scope, failed qualification, cancellation and convergence together."""
+    (repo / "forge-maintenance.toml").write_text("apply=true\n")
+    (repo / "forge-ci.toml").write_text(
+        'schema_version=1\nlanguage="python"\n[scope]\nexclude=["ignored.py"]\n'
+    )
+    source = b"x = 1\\n\n"
+    for name in ("owned.py", "ignored.py"):
+        (repo / name).write_bytes(source)
+    git(repo, "add", "-A")
+    commit = ("-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm")
+    git(repo, *commit, "escape fixture")
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    qualify = Mock(side_effect=[1, 130, 0, 0])
+    monkeypatch.setattr(maintenance, "revalidate", qualify)
+    for code in (1, 130):
+        with pytest.raises(maintenance.QualificationFailure) as failure:
+            maintenance.maintain(repo, dry=False, push=False, plain=True)
+        assert failure.value.status == code
+        assert not status(repo)
+        assert (repo / "owned.py").read_bytes() == source
+    assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert (repo / "owned.py").read_bytes() == b"x = 1\n"
+    assert (repo / "ignored.py").read_bytes() == source
+    git(repo, "add", "-A")
+    git(repo, *commit, "qualified")
+    assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert not status(repo)
+    assert qualify.call_count == 4
+
+
+def test_interactive_repair_uses_owner(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stream automatic provisioning without starting a second Rich session."""
+    from forge_core.live_report import LiveReport, active_report
+
+    monkeypatch.setattr(
+        maintenance, "policy", lambda root: {"tools": True, "apply": True, "doxygen": []}
+    )
+    monkeypatch.setattr(environment, "verify_interpreter", Mock())
+    monkeypatch.setattr(environment, "require_baseline", Mock(side_effect=ValueError("drift")))
+    monkeypatch.setattr(subprocess, "run", Mock())
+    follow = Mock(return_value=subprocess.CompletedProcess([], 130))
+    monkeypatch.setattr("forge_ci.native_diagnostics.run_followed", follow)
+    owner = LiveReport(plain=True)
+    owner.live = Mock()
+    token = active_report.set(owner)
+    try:
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            maintenance.tools(repo, repo / "venv/bin/python")
+        assert failure.value.returncode == 130
+        assert follow.call_args.args[1] is owner
+        assert follow.call_args.args[3][-1] == "setup-tools"
+        assert follow.call_args.kwargs["env"]["FORGE_STAGE_STREAM"] == "1"
+        owner.live.stop.assert_not_called()
+    finally:
+        active_report.reset(token)
+        owner.close()

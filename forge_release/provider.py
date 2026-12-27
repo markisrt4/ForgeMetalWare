@@ -10,6 +10,7 @@ import time
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
+from forge_core.diagnostics import failed_diagnostics
 from forge_core.ecosystem import Record
 from forge_core.redaction import sanitize
 from forge_release.registry import valid_repository
@@ -18,23 +19,8 @@ from forge_release.registry import valid_repository
 def failure_excerpt(logs: str) -> list[str]:
     """Extract bounded error lines before verbose build output can displace them."""
 
-    def clean(line: str) -> str:
-        return " ".join(line.split())[-240:]
-
-    lines = sanitize(logs).splitlines()
-    causes = [
-        clean(line)
-        for line in lines
-        if "Native integration tests skipped" in line
-        or ("test_native_" in line and " SKIPPED " in line)
-        or re.search(r"\b(?:[A-Za-z]+Error|Exception):\s*\S", line)
-    ]
-    errors = [
-        clean(line)
-        for line in lines
-        if "##[error]" in line or "::error" in line or "Process completed with exit code" in line
-    ]
-    return list(dict.fromkeys(causes or errors))[:3]
+    messages = failed_diagnostics("\n".join(line.split("\t", 2)[-1] for line in logs.splitlines()))
+    return [" ".join(line.split())[:240] for line in messages[:3]]
 
 
 class Provider(Protocol):

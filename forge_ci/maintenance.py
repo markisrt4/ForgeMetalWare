@@ -118,47 +118,73 @@ def correct(root: Path) -> int:
 
 def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
     """Stream qualification and preserve the child's diagnostics."""
+    env = env.copy()
+    profile = env.pop("FORGE_MAINTENANCE_PROFILE", "full")
+    options = env.pop("FORGE_MAINTENANCE_OPTIONS", "").split()
+    return stream_command(
+        root,
+        env,
+        report,
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "forge_ci",
+            "validate",
+            "--no-fix",
+            "--profile",
+            profile,
+            "--plain",
+            *options,
+        ],
+    )
+
+
+class QualificationFailure(ValueError):
+    """Propagate the original qualification status after transactional rollback."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Qualification failed ({status})")
+        self.status = status
+
+
+def stream_command(root: Path, env: dict[str, str], report: LiveReport, command: list[str]) -> int:
+    """Follow setup and qualification on the same terminal."""
     from forge_ci.native_diagnostics import run_followed
 
     env = {**env, "FORGE_STAGE_STREAM": "1", "FORGE_CLIPBOARD_MODE": "off"}
-    profile = env.pop("FORGE_MAINTENANCE_PROFILE", "full")
-    options = env.pop("FORGE_MAINTENANCE_OPTIONS", "").split()
     with tempfile.NamedTemporaryFile() as log:
         result = run_followed(
             log,
             report,
             subprocess.run,
-            [
-                sys.executable,
-                "-I",
-                "-m",
-                "forge_ci",
-                "validate",
-                "--no-fix",
-                "--profile",
-                profile,
-                "--plain",
-                *options,
-            ],
+            command,
             cwd=root,
             env=env,
             check=False,
         )
         from forge_ci.clipboard import copy, sanitize_report
         from forge_ci.clipboard_session import submit
-        from forge_core.diagnostics import compact_commands
+        from forge_core.clipboard_progress import qualification_report
+        from forge_core.diagnostics import compact_commands, fit_report
 
         log.seek(0)
-        diagnostic = compact_commands(sanitize_report(log.read()))
+        diagnostic = compact_commands(qualification_report(sanitize_report(log.read())))
         submit(diagnostic, copy)
         if result.returncode and report.live is not None:
-            print(diagnostic[-4096:].decode(errors="replace"), file=sys.stderr)
+            print(fit_report(diagnostic, 4096).decode(errors="replace"), file=sys.stderr)
         return result.returncode
 
 
 def maintain(
-    root: Path, *, dry: bool, push: bool | None, plain: bool,
-    profile: str = "full", no_cache_results: bool = False, live_tests: bool = False,
+    root: Path,
+    *,
+    dry: bool,
+    push: bool | None,
+    plain: bool,
+    profile: str = "full",
+    no_cache_results: bool = False,
+    live_tests: bool = False,
 ) -> int:
     """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
@@ -262,17 +288,21 @@ def maintain(
                 selected_profile = "full" if patch or profile != "smart" else "smart"
                 validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
                 validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
-                    flag for flag, enabled in (
-                        ("--no-cache-results", no_cache_results), ("--live-tests", live_tests)
-                    ) if enabled
+                    flag
+                    for flag, enabled in (
+                        ("--no-cache-results", no_cache_results),
+                        ("--live-tests", live_tests),
+                    )
+                    if enabled
                 )
                 announce(f"Revalidating all configured stages | {selected_profile}")
-                report.stage(StageEvent("Revalidation", "RUN"))
+                report.phase("Revalidation")
                 result = revalidate(root, validation_env, report)
-                report.stage(StageEvent("Revalidation", "FAIL" if result else "PASS"))
+                report.phase("Repository maintenance")
+                if result:
+                    raise QualificationFailure(result)
                 if (
-                    result
-                    or existing_snapshot(root) != expected
+                    existing_snapshot(root) != expected
                     or git(root, "rev-parse", "HEAD").strip() != sha
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
@@ -305,6 +335,7 @@ def maintain(
                 raise
             outcome = "PARTIAL"
             if publication and patch:
+                report.phase("Publication")
                 report.stage(StageEvent("Publication", "RUN"))
                 metrics["publication"] = "failed"
                 try:
@@ -359,6 +390,8 @@ def maintain(
                     }
                 ).encode()
                 payload = combined_pending(payload)
+                if b"\n" in payload:
+                    payload = f"Outcome: {outcome}\n".encode() + payload
                 store.append(payload)
                 replace_pending(payload, copy)
             except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
@@ -425,7 +458,13 @@ def tools(root: Path, python: Path, *, push: bool = False) -> None:
                 env=env,
                 check=True,
             )
-        subprocess.run(
-            [str(python), "-I", "-m", "forge_ci", "setup-tools"], cwd=root, env=env, check=True
-        )
+        command = [str(python), "-I", "-m", "forge_ci", "setup-tools"]
+        report = active_report.get()
+        if report is not None and report.live is not None:
+            report.phase("Provisioning")
+            status_code = stream_command(root, env, report, command)
+            if status_code:
+                raise subprocess.CalledProcessError(status_code, command)
+        else:
+            subprocess.run(command, cwd=root, env=env, check=True)
         check_dependencies()

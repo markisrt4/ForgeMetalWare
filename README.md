@@ -73,6 +73,12 @@ Use `--dry-run` to preview changes without installing tools or editing files.
 `--autonomous` remains available for compatibility. Hosted certification and
 release qualification stay read-only.
 
+Interactive maintenance keeps setup, corrections, revalidation and authorized
+publication on one dashboard. Revalidation refreshes existing stage results.
+Use `--plain` for streaming text. Use `forge-clipboard --last` for the latest
+report or `forge-clipboard --full < path/to/quality.log` for the original log.
+Review raw output for secrets before sharing it.
+
 Local `forge-ci validate`, `forge-ci types`, and `forge-ci test` runs reuse
 successful mypy and pytest results when the checkout is clean and the revision,
 environment, stage command, and platform match. The summary shows

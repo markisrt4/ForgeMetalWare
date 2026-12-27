@@ -2,6 +2,8 @@
 
 import re
 
+from forge_core.redaction import sanitize
+
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _RUFF = re.compile(r"^[A-Z]+[0-9]{2,4}\b|^invalid-syntax:")
 _LOCATION = re.compile(r"^.+?:\d+(?::\d+)?:\s+(?:fatal error:|error:|warning:|[A-Z]+\d+\b)")
@@ -16,7 +18,10 @@ def findings(stage: str, text: str) -> list[str]:
     lines = [
         line.rstrip()
         for line in _ANSI.sub("", text).splitlines()
-        if line.strip() and not line.startswith("+ ") and not _FOOTER.match(line)
+        if line.strip()
+        and not passed_test(line)
+        and not line.startswith("+ ")
+        and not _FOOTER.match(line)
     ]
     if stage.lower() == "pytest":
         failures = [line for line in lines if _TEST.match(line)]
@@ -41,9 +46,10 @@ def findings(stage: str, text: str) -> list[str]:
     return list(dict.fromkeys(blocks))
 
 
+_OUTCOME = re.compile(r"^(?:Diagnostic log|Overall result|Exit code|Outcome|Result|Lifecycle):")
 _METADATA = re.compile(
     r"^(?:Repository|Branch|Commit|Revision|Diagnostic log|Overall result|Exit code|Outcome):"
-    r"|^Active diagnostics \||^\[.+ / .+ / .+\]$"
+    r"|^Failed stage:|^Active diagnostics \||^\[.+ / .+ / .+\]$"
 )
 _FAILURE = re.compile(
     r"\b(?:fail(?:ed|ure)?|error|fatal|traceback|exception|panic|\w+Error|\w+Exception)\b"
@@ -58,6 +64,7 @@ _STAGE = re.compile(
 )
 _DETAIL = re.compile(
     r"^\s*(?:Would reformat:|Would format:|FAILED |ERROR |E\s+(?:assert\b|\w*Error\b)|AssertionError\b)"
+    r"|\] (?:FAILED|ERROR) \S+|\.py::.* (?:FAILED|ERROR) \[|^Traceback \(|^\w+(?:Error|Exception):"
     r"|: \d+ lines \(limit \d+\)"
 )
 
@@ -120,8 +127,14 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
     priorities = [3] * len(lines)
     for index, raw in enumerate(lines):
         line = _ANSI.sub("", raw.decode(errors="replace")).rstrip()
-        if line.startswith(("+ ", "Stage completed:")):
+        if _OUTCOME.match(line):
+            priorities[index] = -1
+        elif (
+            passed_test(line) or routine_build(line) or line.startswith(("+ ", "Stage completed:"))
+        ):
             priorities[index] = 4
+        elif line.startswith('{"metrics":'):
+            priorities[index] = 1
         elif _METADATA.match(line) or _DETAIL.search(line) or _STAGE.match(raw):
             priorities[index] = 0
         elif _FAILURE.search(line) or _LOCATION.match(line) or _RUFF.match(line):
@@ -160,3 +173,64 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
     omitted = len(lines) - len(selected) + int(partial)
     omitted_bytes = len(data) - retained_bytes
     return body + marker(omitted, omitted_bytes)
+
+
+def passed_test(line: str) -> bool:
+    """Recognize serial and worker outcomes before inspecting parameter text."""
+    if _TEST.match(line) or line.startswith(("E ", "AssertionError:", "Traceback ")):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:PASSED|SUBPASSED|XFAIL)\s+\[\s*\d+%\]\s*$"
+            r"|\.py::.*\s+(?:PASSED|XFAIL)\s*$"
+            r"|\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?(?:PASSED|SUBPASSED|XFAIL)\b",
+            line,
+        )
+    )
+
+
+def failed_diagnostics(raw: str) -> list[str]:
+    """Rank causal hosted diagnostics ahead of runner annotations and chatter."""
+    primary: list[str] = []
+    context: list[str] = []
+    fallback: list[str] = []
+    for source in sanitize(raw).splitlines():
+        line = re.sub(r"^\d{4}-\d\d-\d\dT\S+\s+", "", _ANSI.sub("", source)).strip()
+        if (
+            not line
+            or line.startswith(("[command]", "##[group]", "##[endgroup]", "+ "))
+            or passed_test(line)
+            or re.search(r'\becho\s+["\x27].*::error::', line)
+            or routine_build(line)
+        ):
+            continue
+        if (
+            _DETAIL.search(line)
+            or _LOCATION.match(line)
+            or _RUFF.match(line)
+            or "Native integration tests skipped" in line
+            or ("test_native_" in line and " SKIPPED " in line)
+            or re.search(r"\b(?:\w*Error|Exception):|Lifecycle: superseded|^Failed stage:", line)
+        ):
+            primary.append(line)
+        elif re.search(r'(?i)error:|warning:|##\[error\]|::error|traceback|^File "|^E\s+', line):
+            context.append(line)
+        else:
+            fallback.append(line)
+    if not primary and all("Process completed with exit code" in item for item in context):
+        primary.extend(fallback[-40:])
+    ranked = list(dict.fromkeys(primary + context))
+    if len(ranked) > 200:
+        return [*ranked[:199], "[Report truncated: further diagnostics omitted]"]
+    return ranked or ["No failed-step log content available"]
+
+
+def routine_build(line: str) -> bool:
+    """Recognize packaging and native build progress, preserving warnings."""
+    return bool(
+        re.match(
+            r"^(?:copying .+ -> |creating (?:build|dist)/|running (?:build|install|egg_info)\b"
+            r"|building package$|adding '.+'|\[\s*\d+%\] (?:Building|Linking|Built target))",
+            line,
+        )
+    ) and not re.search(r"error:|warning:|failed", line, re.IGNORECASE)

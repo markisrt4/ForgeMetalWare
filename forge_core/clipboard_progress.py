@@ -1,10 +1,13 @@
 """Filter routine pytest progress without touching diagnostic bodies."""
 
+import json
 import re
+
+from forge_core.diagnostics import passed_test, routine_build
 
 
 def compact_pytest(section: bytes) -> bytes:
-    """Remove known successful progress only within a pytest stage."""
+    """Remove routine progress while preserving diagnostic bodies."""
     lines = section.decode("utf-8", errors="replace").splitlines()
     boundary = next(
         (
@@ -14,12 +17,61 @@ def compact_pytest(section: bytes) -> bytes:
         ),
         len(lines),
     )
-    if not any(re.search(r"(?:^| )-m pytest(?: |$)", line) for line in lines[:boundary]):
-        return section
     progress = re.compile(
         r"^(?:\S+\.py\s+)?[.sSxX]+\s+\[\s*\d+%\]$"
         r"|^\[gw\d+\]\s+\[\s*\d+%\]\s+(?:PASSED|SKIPPED|XFAIL|SUBPASSED)\b"
         r"|^\S+\.py::.*\s+(?:PASSED|SKIPPED|XFAIL)\s+\[\s*\d+%\]\s*$"
     )
-    kept = [line for i, line in enumerate(lines) if i >= boundary or not progress.search(line)]
+    kept = [
+        line
+        for i, line in enumerate(lines)
+        if i >= boundary or not (progress.search(line) or passed_test(line) or routine_build(line))
+    ]
+    if kept == lines:
+        return section
     return ("\n".join(kept) + "\n").encode()
+
+
+def stage_record(line: bytes) -> tuple[str, str, float] | None:
+    """Decode a streamed transition, retaining malformed records as output."""
+    if line.startswith(b"FORGE_STAGE "):
+        try:
+            name, outcome, elapsed = json.loads(line[12:])
+            if (
+                isinstance(name, str)
+                and isinstance(outcome, str)
+                and isinstance(elapsed, (int, float))
+            ):
+                return name, outcome, float(elapsed)
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return None
+
+
+def qualification_report(data: bytes) -> bytes:
+    """Keep unsuccessful stage bodies and the outer qualification diagnostics."""
+    outside = bytearray()
+    stages = bytearray()
+    pending = bytearray()
+    active = ""
+    for line in data.splitlines(keepends=True):
+        transition = stage_record(line)
+        if transition is None:
+            (pending if active else outside).extend(line)
+            continue
+        name, outcome, _ = transition
+        if outcome == "RUN":
+            outside.extend(pending)
+            pending.clear()
+            active = name
+        elif name == active:
+            if outcome not in {"PASS", "CACHED PASS", "SKIP"}:
+                stages.extend(f"--- Forge stage: {name} ---\n".encode())
+                stages.extend(compact_pytest(bytes(pending)))
+            pending.clear()
+            active = ""
+    outside.extend(pending)
+    header = compact_pytest(bytes(outside))
+    if stages and header and not header.endswith(b"\n"):
+        header += b"\n"
+    return header + bytes(stages)

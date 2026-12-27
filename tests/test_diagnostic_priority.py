@@ -130,3 +130,56 @@ def test_secret_before_compaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert token not in report
     assert b"FAILED test_credentials.py::test_auth" in report
     assert b"[REDACTED TOKEN]" in report
+
+
+def test_stream_prioritizes_failed_stages() -> None:
+    """Filter successful stages before fitting diagnostics to the transport."""
+    from forge_core.clipboard_progress import qualification_report
+    from forge_core.diagnostics import fit_report
+
+    raw = (
+        b'FORGE_STAGE ["build","RUN",0]\n'
+        + b"building package\n" * 500
+        + b'FORGE_STAGE ["build","PASS",1]\n'
+        b'FORGE_STAGE ["pytest","RUN",0]\n'
+        b"[gw0] [ 50%] PASSED tests/a.py::test_fake[ValueError: simulated]\n"
+        + b"ordinary context\n"
+        * 500
+        + b"Traceback (most recent call last):\nValueError: real\nFAILED tests/a.py::test_actual\n"
+        b'FORGE_STAGE ["pytest","FAIL",2]\n'
+        b'FORGE_STAGE ["size","RUN",0]\n'
+        b"a.py: 501 lines (limit 500)\n"
+        b'FORGE_STAGE ["size","FAIL",1]\n'
+        b"Diagnostic log: /tmp/quality.log\nOverall result: FAILED\nExit code: 1\n"
+    )
+    concise = qualification_report(raw)
+    assert b"building package" not in concise and b"simulated" not in concise
+    result = fit_report(concise, 512)
+    assert len(result) <= 512
+    for item in (
+        b"Traceback",
+        b"ValueError: real",
+        b"FAILED tests/a.py",
+        b"501 lines",
+        b"Report truncated",
+        b"/tmp/quality.log",
+        b"Overall result: FAILED",
+        b"Exit code: 1",
+    ):
+        assert item in result
+
+
+def test_shared_failure_selection() -> None:
+    """Passing parametrized simulations cannot become release or live errors."""
+    from forge_ci.run_report import failed_diagnostics
+    from forge_release.provider import failure_excerpt
+
+    raw = (
+        "[gw1] [ 50%] PASSED tests/a.py::test_fake[ValueError: simulated]\n"
+        "tests/a.py::test_fake[RuntimeError: 2 failed] PASSED [ 70%]\n"
+        "FAILED tests/a.py::test_real\n"
+    )
+    report = LiveReport(plain=True)
+    report.capture_activity(b"+ python -m pytest\n" + raw.encode())
+    assert report.error_excerpt == "FAILED tests/a.py::test_real"
+    assert failure_excerpt(raw) == failed_diagnostics(raw) == [report.error_excerpt]

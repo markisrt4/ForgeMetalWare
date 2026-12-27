@@ -8,6 +8,7 @@ import os
 import select
 import sys
 import time
+from contextlib import suppress
 from contextvars import ContextVar
 from typing import Any
 
@@ -18,6 +19,7 @@ from forge_core.redaction import sanitize
 __all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_stage"]
 
 active_report: ContextVar[LiveReport | None] = ContextVar("active_report", default=None)
+
 
 class LiveReport(LiveProgress):
     """Display bounded recent activity in an interactive terminal."""
@@ -39,6 +41,7 @@ class LiveReport(LiveProgress):
         self.title = title
         self.planned = bool(stages)
         self.finalized = False
+        self.revalidating = False
         self.history = False
         self.stage_times: dict[str, float] = {}
         self.show_pytest = show_pytest
@@ -46,8 +49,9 @@ class LiveReport(LiveProgress):
         self.stage_started = self.started = time.monotonic()
         if self.parent is not None:
             self.live = self.parent.live
+            self.parent.phase("Provisioning" if provisioning else title.split(" | ")[-1])
             for event in self.events:
-                self.parent.stage(StageEvent(f"{self.title}: {event.name}", event.outcome))
+                self.parent.stage(event)
             return
         if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
             return
@@ -140,14 +144,22 @@ class LiveReport(LiveProgress):
             except (OSError, RuntimeError, ValueError):
                 self.close()
 
+    def phase(self, label: str) -> None:
+        """Update the owning dashboard without counting a wrapper stage."""
+        if self.parent is not None:
+            self.parent.phase(label)
+            return
+        self.revalidating = label == "Revalidation"
+        self.title = f"{self.title.split(' | ')[0]} | {label}"
+        self.refresh()
+
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
         if self.parent is not None:
-            self.parent.stage(
-                StageEvent(f"{self.title}: {event.name}", event.outcome, event.elapsed)
-            )
-            return
-        if os.getenv("FORGE_STAGE_STREAM") == "1":
+            self.parent.stage(event)
+            if self.provision is None:
+                return
+        if self.parent is None and os.getenv("FORGE_STAGE_STREAM") == "1":
             print(
                 "FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True
             )
@@ -171,10 +183,12 @@ class LiveReport(LiveProgress):
                 )
         if event.outcome == "FAIL":
             self.observe_error(self.partial)
-            self.failure_details.setdefault(
-                event.name, self.error_excerpt or "Inspect the full diagnostic log."
+            self.failure_details[event.name] = (
+                self.error_excerpt or "Inspect the full diagnostic log."
             )
         if event.outcome == "RUN":
+            if self.revalidating:
+                self.failure_details.pop(event.name, None)
             self.error_excerpt = ""
             self.stage_started = time.monotonic()
             self.stage_times[event.name] = self.stage_started
@@ -185,9 +199,13 @@ class LiveReport(LiveProgress):
             self.pytest_failed = False
             self.native_progress = ""
         elif event.elapsed == 0 and event.name in self.stage_times:
-            event = StageEvent(event.name, event.outcome, time.monotonic() - self.stage_times[event.name])
+            event = StageEvent(
+                event.name, event.outcome, time.monotonic() - self.stage_times[event.name]
+            )
         for index, previous in enumerate(self.events):
-            if previous.name == event.name and previous.outcome in {"WAIT", "RUN"}:
+            if previous.name == event.name and (
+                self.revalidating or previous.outcome in {"WAIT", "RUN"}
+            ):
                 self.events[index] = event
                 break
         else:
@@ -208,6 +226,8 @@ class LiveReport(LiveProgress):
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
         if self.parent is not None:
+            if self.provision is not None:
+                self.capture_activity(chunk)
             self.parent.output(chunk)
             return
         if self.live is None:
@@ -233,32 +253,28 @@ class LiveReport(LiveProgress):
             return
         self.restore_keys()
         if self.live is not None:
-            console = self.live.console
-            final_view = self.dashboard() if self.events and not self.finalized else None
+            live = self.live
+            final_view = None
             try:
-                self.live.stop()
-            except (OSError, RuntimeError, ValueError):
-                pass
+                if self.events and not self.finalized:
+                    with suppress(Exception):
+                        final_view = self.dashboard()
             finally:
                 self.live = None
+                with suppress(Exception):
+                    live.stop()
             if not self.finalized and self.events:
                 self.finalized = True
-                if final_view is not None:
-                    console.print(final_view)
-                if self.advanced or self.history:
-                    for event in self.events:
-                        console.print(
-                            sanitize(f"{event.outcome:12} {display_stage(event.name, False)}  {event.elapsed:.2f}s"),
-                            markup=False,
-                        )
+                with suppress(Exception):
+                    if final_view is not None:
+                        live.console.print(final_view)
+                    if self.advanced or self.history:
+                        for event in self.events:
+                            label = display_stage(event.name, False)
+                            live.console.print(
+                                sanitize(f"{event.outcome:12} {label}  {event.elapsed:.2f}s"),
+                                markup=False,
+                            )
             for name, detail in self.failure_details.items():
-                label = name.rsplit(": ", 1)[-1]
-                if (
-                    label == "Revalidation"
-                    and detail == "Inspect the full diagnostic log."
-                    and len(self.failure_details) > 1
-                ):
-                    print("Revalidation failed because a required stage failed.", file=sys.stderr)
-                    continue
-                print(f"Failed stage: {sanitize(label)}\n  {detail}", file=sys.stderr)
+                print(f"Failed stage: {sanitize(name)}\n  {detail}", file=sys.stderr)
             self.failure_details.clear()

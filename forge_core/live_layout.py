@@ -59,7 +59,11 @@ def grouped_stages(events: list[StageEvent]) -> dict[str, list[StageEvent]]:
         else:
             phase = "Qualification"
         groups.setdefault(phase, []).append(event)
-    return {phase: groups[phase] for phase in ("Environment", "Maintenance", "Qualification", "Publication") if phase in groups}
+    return {
+        phase: groups[phase]
+        for phase in ("Environment", "Maintenance", "Qualification", "Publication")
+        if phase in groups
+    }
 
 
 def short_activity(line: str) -> str:
@@ -125,14 +129,18 @@ def dashboard(self: LiveReport) -> Any:
             return rows[0]
         return panel(group(*rows), title="Provisioning", border_style=progress_style)
     heading = rich_text(
-        (f"{completed}/{total}  {int(100 * completed / max(total, 1))}% | {duration:.1f}s" if self.planned else f"{completed} done | {duration:.1f}s")
+        (
+            f"{completed}/{total}  {int(100 * completed / max(total, 1))}% | {duration:.1f}s"
+            if self.planned
+            else f"{completed} done | {duration:.1f}s"
+        )
         if narrow
         else f"{self.title} | {duration:.1f}s | {completed} completed",
         style=theme.PRIMARY,
         no_wrap=True,
         overflow="ellipsis",
     )
-    grid = table(expand=True, box=None, pad_edge=False)
+    grid = table(expand=True, box=None, pad_edge=False, show_header=False)
     grid.add_column("", no_wrap=True, width=1 if narrow else None)
     grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
     grid.add_column("", justify="right", no_wrap=True, width=7)
@@ -161,27 +169,22 @@ def dashboard(self: LiveReport) -> Any:
         start = 0
     if start and (not narrow or self.advanced or self.history):
         grid.add_row("", rich_text(f"{start} earlier stages retained", style=theme.SECONDARY), "")
-    phase = ""
     selected = events[start : start + visible_count]
     if narrow and not self.advanced and not self.history:
         selected = []
         for section, members in grouped_stages(events).items():
             if members and all(item.outcome in {"PASS", "CACHED PASS"} for item in members):
-                selected.append(StageEvent(f"{section.title()} · {len(members)} stages", "PASS", sum(item.elapsed for item in members)))
+                selected.append(
+                    StageEvent(
+                        f"{section.title()} · {len(members)} stages",
+                        "PASS",
+                        sum(item.elapsed for item in members),
+                    )
+                )
             else:
                 selected.extend(members)
-        selected = selected[-max(3, height - 10):]
+        selected = selected[-max(3, height - 10) :]
     for event in selected:
-        name = event.name.rsplit(": ", 1)[-1]
-        section = (
-            "MAINTENANCE" if name.startswith("Correction") or "corrections" in name.lower()
-            else "PUBLICATION" if name in {"Publication", "Commit", "Push"}
-            else "ENVIRONMENT" if name in {"Dependency revisions", "Tool preflight", "Environment preflight"}
-            else "QUALIFICATION"
-        )
-        if section != phase and height >= 24 and not narrow:
-            grid.add_row("", rich_text(section, style=theme.NAVIGATION), "")
-            phase = section
         elapsed = event.elapsed
         if event.outcome == "RUN":
             elapsed = now - self.stage_times.get(event.name, self.stage_started)
@@ -189,7 +192,8 @@ def dashboard(self: LiveReport) -> Any:
             rich_text(
                 {"PASS": "✓", "CACHED PASS": "↺", "FAIL": "✗", "RUN": "▶", "WAIT": "○"}.get(
                     event.outcome, event.outcome
-                ) + (f" {event.outcome}" if self.advanced else ""),
+                )
+                + (f" {event.outcome}" if self.advanced else ""),
                 style=styles.get(event.outcome, ""),
             ),
             rich_text(display_stage(event.name, self.advanced), style=theme.BODY),
@@ -218,7 +222,7 @@ def dashboard(self: LiveReport) -> Any:
         stats.append(f"{counts[key]} {label}  ", style=styles[key])
     if narrow:
         active = events[active_index] if events else None
-        status = display_stage(active.name, self.advanced) if active else self.title
+        status = display_stage(active.name, self.advanced) if active else ""
         if self.pytest_active and self.pytest_percent is not None:
             status = f"{self.pytest_percent}% {status}"
         if active and active.outcome != "RUN":
@@ -235,7 +239,12 @@ def dashboard(self: LiveReport) -> Any:
         )
         if height < 6 or width < 24:
             return current
-        rows = [rich_text(self.title, style=theme.PRIMARY, no_wrap=True, overflow="ellipsis"), heading, current, stats]
+        rows = [
+            rich_text(self.title, style=theme.PRIMARY, no_wrap=True, overflow="ellipsis"),
+            heading,
+            current,
+            stats,
+        ]
         if height >= 12:
             rows.insert(3, grid)
         if height >= 9 and self.planned:
@@ -252,7 +261,9 @@ def dashboard(self: LiveReport) -> Any:
             rows.insert(
                 len(rows) - 1,
                 rich_text(
-                    short_activity(sanitize(self.partial) or (self.activity[-1] if self.activity else "")),
+                    short_activity(
+                        sanitize(self.partial) or (self.activity[-1] if self.activity else "")
+                    ),
                     style=self.activity_style(),
                     no_wrap=True,
                     overflow="ellipsis",
@@ -262,7 +273,6 @@ def dashboard(self: LiveReport) -> Any:
             group(*rows),
             title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
-
         )
     activity = rich_text(
         "\n".join(self.recent_lines()[-(activity_height - 2) :]) or "Waiting for output...",
@@ -292,7 +302,11 @@ def dashboard(self: LiveReport) -> Any:
     return panel(
         group(
             heading,
-            *([bar(total=max(total, 1), completed=completed, complete_style=progress_style)] if self.planned else []),
+            *(
+                [bar(total=max(total, 1), completed=completed, complete_style=progress_style)]
+                if self.planned
+                else []
+            ),
             grid,
             *(
                 [rich_text(self.native_progress, style=theme.PRIMARY)]
@@ -317,6 +331,4 @@ def dashboard(self: LiveReport) -> Any:
         ),
         title=rich_text("Forge CI", style=theme.TITLE),
         border_style=theme.BORDER,
-
     )
-

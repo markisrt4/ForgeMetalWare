@@ -82,7 +82,7 @@ def test_stage_labels_preserve_technical_identity() -> None:
     assert display_stage("Custom stage", False) == "Custom stage"
 
 
-def test_display_key_toggle(monkeypatch) -> None:
+def test_display_key_toggle(monkeypatch: pytest.MonkeyPatch) -> None:
     """Toggle display mode without changing stage identities."""
     report = LiveReport(plain=True, stages=["Pytest"])
     report.advanced = False
@@ -96,7 +96,7 @@ def test_display_key_toggle(monkeypatch) -> None:
     assert not report.advanced
 
 
-def test_mobile_header_keeps_progress_visible():
+def test_mobile_header_keeps_progress_visible() -> None:
     from types import SimpleNamespace
 
     stream = StringIO()
@@ -109,7 +109,7 @@ def test_mobile_header_keeps_progress_visible():
     assert "1 CACHED" in stream.getvalue()
 
 
-def test_output_bursts_wait_for_scheduled_refresh():
+def test_output_bursts_wait_for_scheduled_refresh() -> None:
     """Keep progress parsing independent of rendering frequency."""
     from unittest.mock import Mock
 
@@ -125,7 +125,7 @@ def test_output_bursts_wait_for_scheduled_refresh():
     report.live.refresh.assert_called_once_with()
 
 
-def test_dashboard_rotation_preserves_progress():
+def test_dashboard_rotation_preserves_progress() -> None:
     """Fit landscape and portrait screens without losing the test percentage."""
     from types import SimpleNamespace
 
@@ -191,7 +191,7 @@ def test_provision_dashboard() -> None:
         assert not report.provision.failure and not report.provision.dependency
 
 
-def test_provision_clocks_and_stage_boundaries(monkeypatch):
+def test_provision_clocks_and_stage_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
     """Distinguish stage time, repeated operation output and whole-run time."""
     now = 0.0
     monkeypatch.setattr("forge_core.live_report.time.monotonic", lambda: now)
@@ -214,7 +214,7 @@ def test_provision_clocks_and_stage_boundaries(monkeypatch):
     assert not report.recent_lines()
 
 
-def test_provision_counts_only_cache_events():
+def test_provision_counts_only_cache_events() -> None:
     """Ignore statistics, repeated redraws, downloads and already installed packages."""
     report = LiveReport(plain=True, provisioning=True)
     report.stage(StageEvent("pip", "RUN"))
@@ -227,7 +227,7 @@ def test_provision_counts_only_cache_events():
     assert (report.provision.hits, report.provision.misses) == (2, 1)
 
 
-def test_provision_start_interrupt_restores_display(monkeypatch):
+def test_provision_start_interrupt_restores_display(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stop a partially started Rich session even before the caller owns it."""
     from unittest.mock import Mock
 
@@ -242,3 +242,33 @@ def test_provision_start_interrupt_restores_display(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         LiveReport(provisioning=True)
     live.stop.assert_called_once_with()
+
+
+def test_owner_restored_after_failed_render(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nested provisioning and revalidation share one terminal until teardown."""
+    from unittest.mock import Mock
+
+    from forge_core.live_report import active_report
+
+    owner = LiveReport(plain=True, title="project | validate")
+    live = Mock()
+    owner.live = live
+    token = active_report.set(owner)
+    try:
+        nested = LiveReport(provisioning=True)
+        nested.stage(StageEvent("pip", "RUN"))
+        nested.output(b"installing\n")
+        nested.stage(StageEvent("pip", "PASS"))
+        nested.close()
+        live.stop.assert_not_called()
+        owner.phase("Revalidation")
+        owner.stage(StageEvent("pip", "RUN"))
+        owner.stage(StageEvent("pip", "PASS"))
+        assert owner.title == "project | Revalidation"
+        assert [event.name for event in owner.events] == ["pip"]
+        monkeypatch.setattr(owner, "dashboard", Mock(side_effect=ValueError("bad render")))
+    finally:
+        active_report.reset(token)
+        owner.close()
+    live.stop.assert_called_once_with()
+    assert owner.live is None

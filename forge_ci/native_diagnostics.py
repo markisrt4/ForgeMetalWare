@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shlex
 import sqlite3
@@ -20,6 +19,7 @@ from forge_ci.aggregate import validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
+from forge_core.clipboard_progress import stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
@@ -92,12 +92,8 @@ def run_followed(
                         pending += chunk
                         while b"\n" in pending:
                             line, pending = pending.split(b"\n", 1)
-                            if line.startswith(b"FORGE_STAGE "):
-                                try:
-                                    name, outcome, elapsed = json.loads(line[12:])
-                                    renderer.stage(StageEvent(name, outcome, elapsed))
-                                except (ValueError, TypeError):
-                                    renderer.output(line + b"\n")
+                            if transition := stage_record(line):
+                                renderer.stage(StageEvent(*transition))
                             else:
                                 renderer.output(line + b"\n")
                     else:
@@ -183,7 +179,8 @@ def validate_native(
                 start = log.tell()
                 started = time.monotonic()
                 renderer.stage(StageEvent(name, "RUN"))
-                renderer.output((name + "\n").encode())
+                if renderer.live is None:
+                    renderer.output((name + "\n").encode())
                 log.write((name + "\n").encode())
                 try:
                     code = action()

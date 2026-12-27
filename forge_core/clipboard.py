@@ -571,7 +571,7 @@ def main() -> int:
         print(f"Cannot read clipboard input: {exc}", file=sys.stderr)
         return 1
     if not args.full:
-        data = summarize(data)
+        data = compact_pytest(summarize(data))
         data = fit_report(data, limit) if args.summary else bounded_report(data, limit)
     if args.summary:
         sys.stdout.buffer.write(data)

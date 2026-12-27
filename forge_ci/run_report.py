@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import tempfile
 import time
@@ -13,44 +12,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from forge_ci.clipboard import copy
+from forge_ci.clipboard import bounded_report, copy
 from forge_ci.registry import valid_repository
+from forge_core.diagnostics import failed_diagnostics
 from forge_core.redaction import sanitize
 
-TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\S+\s+")
+__all__ = ["collect", "failed_diagnostics", "gh", "lifecycle", "main", "write_report"]
 
 
 def gh(*args: str) -> str:
     """Read GitHub metadata using the caller's existing credentials."""
     return subprocess.check_output(["gh", *args], text=True, timeout=120)
-
-
-def failed_diagnostics(raw: str) -> list[str]:
-    """Extract errors and context preceding runner failure annotations."""
-    lines = []
-    for raw_line in raw.splitlines():
-        line = sanitize(TIMESTAMP.sub("", raw_line))
-        if (
-            not line.strip()
-            or line.startswith(("[command]", "##[group]", "##[endgroup]"))
-            or re.search(r"\bPASSED\s+\[\s*\d+%\]", line)
-            or re.search(r'\becho\s+["\x27].*::error::', line)
-        ):
-            continue
-        lines.append(line)
-    indices: set[int] = set()
-    for index, line in enumerate(lines):
-        if line.startswith("##[error]Process completed with exit code"):
-            indices.update(range(max(0, index - 20), index + 1))
-        elif re.search(
-            r"(?i)error:|warning:|^FAILED |^E\s+|invalid-syntax|"
-            r"##\[error\]|traceback|assertionerror|would reformat|Lifecycle: superseded",
-            line,
-        ):
-            indices.add(index)
-    if not indices:
-        return lines[-40:] or ["No failed-step log content available"]
-    return [lines[index] for index in sorted(indices)][-200:]
 
 
 def collect(repo: str, run_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -109,7 +81,7 @@ def collect(repo: str, run_id: int) -> tuple[dict[str, Any], list[dict[str, Any]
             selected = ["Failed-job logs unavailable"]
         for line in [
             f"Failed steps: {', '.join(failed) or 'unknown'}",
-            *selected[-200:],
+            *selected,
         ]:
             if line.strip() and not line.startswith("##[error]Process completed with exit code"):
                 errors.setdefault(sanitize(line)[:2000], set()).add(name)
@@ -334,7 +306,7 @@ def main(arguments: list[str] | None = None) -> int:
                 report += "\nSee errors.txt for the remaining diagnostics."
         print(report)
         print(f"Report directory: {directory}")
-        if args.clipboard and not copy(report.encode()):
+        if args.clipboard and not copy(bounded_report(report.encode())):
             print("Clipboard unavailable; report saved.")
         return 0 if run["conclusion"] == "success" else 1
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
