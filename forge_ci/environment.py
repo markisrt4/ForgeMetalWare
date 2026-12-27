@@ -23,8 +23,8 @@ from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
 __all__ = [
     "RelocatedEnvironment",
-    "check_environment_path",
     "activated_environment",
+    "check_environment_path",
     "in_host_runtime",
     "is_termux",
     "platform_tool",

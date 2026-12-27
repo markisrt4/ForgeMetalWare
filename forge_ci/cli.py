@@ -125,9 +125,7 @@ def _main(
     if not args.advanced and (
         args.rule or (args.dry_run and args.action not in {"init", "validate", "fix"})
     ):
-        parser.error(
-            "--dry-run requires init, validate or fix; --rule requires fix --advanced"
-        )
+        parser.error("--dry-run requires init, validate or fix; --rule requires fix --advanced")
     if args.action != "init" and any(
         (
             args.update,
@@ -297,9 +295,7 @@ def _main(
         from forge_ci.maintenance import maintain
 
         try:
-            return maintain(
-                root, dry=args.dry_run, push=args.push, plain=args.plain
-            )
+            return maintain(root, dry=args.dry_run, push=args.push, plain=args.plain)
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Maintenance failed | {exc}")
     if args.evidence_repository:

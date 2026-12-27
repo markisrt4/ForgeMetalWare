@@ -370,14 +370,14 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
 
                 store = DiagnosticStore(root)
                 payload = json.dumps(
-                        {
-                            "metrics": metrics,
-                            "maintenance": [
-                                sanitize_report(event.encode()).decode(errors="replace")
-                                for event in events
-                            ],
-                        }
-                    ).encode()
+                    {
+                        "metrics": metrics,
+                        "maintenance": [
+                            sanitize_report(event.encode()).decode(errors="replace")
+                            for event in events
+                        ],
+                    }
+                ).encode()
                 store.append(payload)
                 replace_pending(payload, copy)
             except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:

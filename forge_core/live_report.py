@@ -18,7 +18,7 @@ from forge_core.redaction import sanitize
 
 __all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_stage"]
 
-active_report: ContextVar["LiveReport | None"] = ContextVar("active_report", default=None)
+active_report: ContextVar[LiveReport | None] = ContextVar("active_report", default=None)
 
 STAGE_LABELS = {
     "Dependency revisions": "Dependency verification",
@@ -380,10 +380,14 @@ class LiveReport(LiveProgress):
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
         if self.parent is not None:
-            self.parent.stage(StageEvent(f"{self.title}: {event.name}", event.outcome, event.elapsed))
+            self.parent.stage(
+                StageEvent(f"{self.title}: {event.name}", event.outcome, event.elapsed)
+            )
             return
         if os.getenv("FORGE_STAGE_STREAM") == "1":
-            print("FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True)
+            print(
+                "FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True
+            )
         if self.provision is not None:
             self.partial += self.decoder.decode(b"", final=True)
             self.decoder.reset()
