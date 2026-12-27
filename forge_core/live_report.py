@@ -45,7 +45,33 @@ STAGE_LABELS = {
 
 def display_stage(name: str, advanced: bool) -> str:
     """Keep technical stage identities separate from presentation labels."""
-    return name if advanced else STAGE_LABELS.get(name, name)
+    short = name.rsplit(": ", 1)[-1]
+    return name if advanced else STAGE_LABELS.get(short, short)
+
+
+def grouped_stages(events: list[StageEvent]) -> dict[str, list[StageEvent]]:
+    """Group observed stages without discarding their underlying history."""
+    groups: dict[str, list[StageEvent]] = {}
+    for event in events:
+        name = event.name.rsplit(": ", 1)[-1]
+        if name.startswith("Correction") or "corrections" in name.lower():
+            phase = "Maintenance"
+        elif name in {"Publication", "Commit", "Push"}:
+            phase = "Publication"
+        elif name in {"Dependency revisions", "Tool preflight", "Environment preflight"}:
+            phase = "Environment"
+        else:
+            phase = "Qualification"
+        groups.setdefault(phase, []).append(event)
+    return groups
+
+
+def short_activity(line: str) -> str:
+    """Keep executable names visible on narrow terminals."""
+    if line.startswith("+ "):
+        executable, _, arguments = line[2:].partition(" ")
+        return "+ " + os.path.basename(executable) + (" " + arguments if arguments else "")
+    return line
 
 
 class LiveReport(LiveProgress):
@@ -66,6 +92,7 @@ class LiveReport(LiveProgress):
         self.input_fd: int | None = None
         self.input_settings: Any = None
         self.title = title
+        self.planned = bool(stages)
         self.finalized = False
         self.history = False
         self.stage_times: dict[str, float] = {}
@@ -166,7 +193,6 @@ class LiveReport(LiveProgress):
             for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "NOT EVALUATED", "CANCELLED")
         )
         total = len(events)
-        percent = int(100 * completed / total) if total else 0
         progress_style = (
             theme.WARNING
             if self.cancelling or counts["CANCELLED"]
@@ -207,17 +233,17 @@ class LiveReport(LiveProgress):
                 return rows[0]
             return panel(group(*rows), title="Provisioning", border_style=progress_style)
         heading = rich_text(
-            f"{completed}/{total}  {percent}%  {duration:.1f}s"
+            f"{completed} done | {duration:.1f}s"
             if narrow
-            else f"{self.title} | {duration:.1f}s | {completed}/{total} stages ({percent}%)",
+            else f"{self.title} | {duration:.1f}s | {completed} completed",
             style=theme.PRIMARY,
             no_wrap=True,
             overflow="ellipsis",
         )
         grid = table(expand=True, box=None, pad_edge=False)
-        grid.add_column("Status", no_wrap=True)
+        grid.add_column("", no_wrap=True, width=1 if narrow else None)
         grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
-        grid.add_column("Time", justify="right", no_wrap=True)
+        grid.add_column("", justify="right", no_wrap=True, width=6)
         styles = {
             "PASS": theme.SUCCESS,
             "CACHED PASS": theme.SUCCESS,
@@ -244,7 +270,16 @@ class LiveReport(LiveProgress):
         if start:
             grid.add_row("", rich_text(f"{start} earlier stages retained", style=theme.SECONDARY), "")
         phase = ""
-        for event in events[start : start + visible_count]:
+        selected = events[start : start + visible_count]
+        if narrow and not self.advanced and not self.history:
+            selected = []
+            for section, members in grouped_stages(events).items():
+                if members and all(item.outcome in {"PASS", "CACHED PASS"} for item in members):
+                    selected.append(StageEvent(f"{section.title()} · {len(members)} stages", "PASS", sum(item.elapsed for item in members)))
+                else:
+                    selected.extend(members)
+            selected = selected[-max(3, height - 10):]
+        for event in selected:
             name = event.name.rsplit(": ", 1)[-1]
             section = (
                 "MAINTENANCE" if name.startswith("Correction") or "corrections" in name.lower()
@@ -252,7 +287,7 @@ class LiveReport(LiveProgress):
                 else "ENVIRONMENT" if name in {"Dependency revisions", "Tool preflight", "Environment preflight"}
                 else "QUALIFICATION"
             )
-            if section != phase and height >= 24:
+            if section != phase and height >= 24 and not narrow:
                 grid.add_row("", rich_text(section, style=theme.NAVIGATION), "")
                 phase = section
             elapsed = event.elapsed
@@ -266,7 +301,7 @@ class LiveReport(LiveProgress):
                     style=styles.get(event.outcome, ""),
                 ),
                 rich_text(display_stage(event.name, self.advanced), style=theme.BODY),
-                "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
+                "-" if event.outcome == "WAIT" else f"{elapsed:.1f}s",
             )
         stats = rich_text(no_wrap=True, overflow="ellipsis")
         stats.append(f"✓ {counts['PASS'] + counts['CACHED PASS']}  ", style=theme.SUCCESS)
@@ -308,10 +343,10 @@ class LiveReport(LiveProgress):
             )
             if height < 6 or width < 24:
                 return current
-            rows = [heading, current, stats]
+            rows = [rich_text(self.title, style=theme.PRIMARY, no_wrap=True, overflow="ellipsis"), heading, current, stats]
             if height >= 12:
-                rows.insert(2, grid)
-            if height >= 9:
+                rows.insert(3, grid)
+            if height >= 9 and self.planned:
                 rows.insert(
                     1,
                     bar(
@@ -325,7 +360,7 @@ class LiveReport(LiveProgress):
                 rows.insert(
                     len(rows) - 1,
                     rich_text(
-                        sanitize(self.partial) or (self.activity[-1] if self.activity else ""),
+                        short_activity(sanitize(self.partial) or (self.activity[-1] if self.activity else "")),
                         style=self.activity_style(),
                         no_wrap=True,
                         overflow="ellipsis",
@@ -365,12 +400,7 @@ class LiveReport(LiveProgress):
         return panel(
             group(
                 heading,
-                bar(
-                    total=max(total, 1),
-                    completed=completed,
-                    complete_style=progress_style,
-                    finished_style=progress_style,
-                ),
+                *([bar(total=max(total, 1), completed=completed, complete_style=progress_style)] if self.planned else []),
                 grid,
                 *(
                     [rich_text(self.native_progress, style=theme.PRIMARY)]
