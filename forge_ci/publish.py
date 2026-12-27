@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from forge_core.live_report import StageEvent, active_report
 from forge_core.ssh import preflight
 
 
@@ -211,7 +212,17 @@ class Publication:
         # Keep the validated tree reachable even if a hook rewrites the index and files.
         rescue = f"refs/forge/validated/{self.tree.decode('ascii')}"
         git(root, "update-ref", rescue, self.tree.decode("ascii"))
-        git(root, "commit", "-m", message)
+        report = active_report.get()
+        if report is not None:
+            report.stage(StageEvent("Commit", "RUN"))
+        try:
+            git(root, "commit", "-m", message)
+        except BaseException:
+            if report is not None:
+                report.stage(StageEvent("Commit", "FAIL"))
+            raise
+        if report is not None:
+            report.stage(StageEvent("Commit", "PASS"))
         revision = git(root, "rev-parse", "HEAD").strip()
         if status(root) or git(root, "rev-parse", "HEAD^").strip() != original[1]:
             raise ValueError("Unexpected changes after commit; refusing push")
@@ -245,5 +256,15 @@ class Publication:
         with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
             json.dump(evidence, stream)
         os.replace(stream.name, path)
-        git(root, "push", "--", self.remote, f"{sha}:{self.target}")
+        report = active_report.get()
+        if report is not None:
+            report.stage(StageEvent("Push", "RUN"))
+        try:
+            git(root, "push", "--", self.remote, f"{sha}:{self.target}")
+        except BaseException:
+            if report is not None:
+                report.stage(StageEvent("Push", "FAIL"))
+            raise
+        if report is not None:
+            report.stage(StageEvent("Push", "PASS"))
         return 0
