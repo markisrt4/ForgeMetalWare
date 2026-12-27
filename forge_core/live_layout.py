@@ -125,7 +125,7 @@ def dashboard(self: LiveReport) -> Any:
             return rows[0]
         return panel(group(*rows), title="Provisioning", border_style=progress_style)
     heading = rich_text(
-        f"{completed} done | {duration:.1f}s"
+        (f"{completed}/{total}  {int(100 * completed / max(total, 1))}% | {duration:.1f}s" if self.planned else f"{completed} done | {duration:.1f}s")
         if narrow
         else f"{self.title} | {duration:.1f}s | {completed} completed",
         style=theme.PRIMARY,
@@ -299,7 +299,7 @@ def dashboard(self: LiveReport) -> Any:
                 if self.native_progress
                 else []
             ),
-            *(pytest_progress if self.show_pytest and self.pytest_active else []),
+            *(pytest_progress if self.show_pytest else []),
             panel(activity, title="Recent activity", height=activity_height),
             stats,
             rich_text(
