@@ -40,6 +40,7 @@ class LiveReport(LiveProgress):
         self.input_settings: Any = None
         self.title = title
         self.planned = bool(stages)
+        self.planned_names = set(stages or [])
         self.finalized = False
         self.revalidating = False
         self.history = False

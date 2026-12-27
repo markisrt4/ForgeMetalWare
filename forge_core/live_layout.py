@@ -91,12 +91,7 @@ def dashboard(self: LiveReport) -> Any:
         for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "NOT EVALUATED", "CANCELLED")
     )
     total = len(events)
-    progress_events = [
-        event
-        for event in events
-        if not event.name.startswith("Correction")
-        and event.name not in {"Publication", "Commit", "Push"}
-    ]
+    progress_events = [event for event in events if event.name in self.planned_names]
     progress_total = len(progress_events)
     progress_completed = sum(
         event.outcome not in {"WAIT", "RUN"} for event in progress_events

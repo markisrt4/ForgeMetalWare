@@ -48,7 +48,7 @@ def findings(stage: str, text: str) -> list[str]:
 
 _OUTCOME = re.compile(r"^(?:Diagnostic log|Overall result|Exit code|Outcome|Result|Lifecycle):")
 _METADATA = re.compile(
-    r"^(?:Repository|Branch|Commit|Revision|Diagnostic log|Overall result|Exit code|Outcome):"
+    r"^(?:Repository|Branch|Commit|Revision|Diagnostic log|Overall result|Exit code|Outcome|Environment|Profile|Candidate|Release status|Stage):"
     r"|^Failed stage:|^Active diagnostics \||^\[.+ / .+ / .+\]$"
 )
 _FAILURE = re.compile(
@@ -130,7 +130,7 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
         if _OUTCOME.match(line):
             priorities[index] = -1
         elif (
-            passed_test(line) or routine_build(line) or line.startswith(("+ ", "Stage completed:"))
+            passed_test(line) or routine_build(line) or line.startswith(("+ ", "Stage completed:", "FORGE_TEST ", "\x1eFORGE_TEST "))
         ):
             priorities[index] = 4
         elif line.startswith('{"metrics":'):
