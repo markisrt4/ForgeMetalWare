@@ -196,7 +196,7 @@ def dashboard(self: LiveReport) -> Any:
             "-" if event.outcome == "WAIT" else f"{elapsed:.1f}s",
         )
     stats = rich_text(no_wrap=True, overflow="ellipsis")
-    stats.append(f"✓ {counts['PASS'] + counts['CACHED PASS']}  ", style=theme.SUCCESS)
+    stats.append(f"✓ {counts['PASS']}  ", style=theme.SUCCESS)
     stats.append(f"! {counts['WARN']}  ", style=theme.WARNING)
     stats.append(f"✗ {counts['FAIL']}  ", style=theme.ERROR)
     compact = width < 90 or narrow
@@ -210,7 +210,7 @@ def dashboard(self: LiveReport) -> Any:
         "CANCELLED",
         "WAIT",
     ):
-        if key in {"PASS", "CACHED PASS", "WARN", "FAIL"} and not self.advanced:
+        if key in {"PASS", "WARN", "FAIL"} and not self.advanced:
             continue
         if compact and (not counts[key] or key == "WAIT"):
             continue
