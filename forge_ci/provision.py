@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import tomllib
 from importlib.resources import files
 from pathlib import Path
 
@@ -86,6 +87,11 @@ def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) 
     """Run the existing provisioner in the selected project interpreter."""
     python = os.environ.get("FORGE_PROJECT_PYTHON", str(root / ".venv-quality/bin/python"))
     arguments = configured_arguments(settings, termux=is_termux())
+    config = root / "forge-ci.toml"
+    if config.is_file():
+        testing = tomllib.loads(config.read_text(encoding="utf-8")).get("testing", {})
+        if testing.get("parallel") is True:
+            arguments.append("pytest-xdist")
     subprocess.run([python, "-I", "-m", "forge_ci.provision", *arguments], cwd=root, check=True)
     if module := settings.get("checkout_import"):
         subprocess.run(
