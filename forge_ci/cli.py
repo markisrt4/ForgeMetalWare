@@ -1261,7 +1261,6 @@ def _main(
                 and sys.stdout.isatty()
                 and os.environ.get("TERM") != "dumb"
                 and cache_stage == "pytest"
-                and "-n" not in executable_command
                 and active_report.get() is None
             )
             pytest_run = None
@@ -1296,13 +1295,13 @@ def _main(
                     "-p",
                     "forge_ci.pytest_events",
                     "-p",
+                    "forge_ci.pytest_live",
+                    "-p",
                     "forge_ci_engine.testmon_adapter",
                 ]
             if live_tests:
                 executable_command = [
                     *executable_command[:3],
-                    "-p",
-                    "forge_ci.pytest_live",
                     "-vv",
                     "--color=no",
                     *executable_command[3:],
