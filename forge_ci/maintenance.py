@@ -14,6 +14,7 @@ from typing import Any
 
 from forge_ci.environment import activated_environment
 from forge_ci.maintenance_assets import POLICY, reconcile
+from forge_ci.maintenance_escapes import reconcile_escapes
 from forge_ci.maintenance_paths import inventory, regular, rename
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.publish import Publication, existing_snapshot, git, status
@@ -202,6 +203,8 @@ def maintain(
                 report.stage(StageEvent(label, "RUN"))
                 before = git(candidate, "write-tree")
                 reconcile(candidate, config)
+                for correction in reconcile_escapes(candidate):
+                    announce(correction)
                 code = correct(candidate)
                 git(candidate, "add", "-u")
                 if inventory(candidate) != allowed:
