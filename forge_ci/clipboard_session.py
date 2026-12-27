@@ -34,6 +34,14 @@ def submit(data: bytes, sender: Sender, *, sensitive: bool = False) -> bool:
     return True
 
 
+def combined_pending(data: bytes) -> bytes:
+    """Keep the final transaction first and the qualification report last."""
+    pending = _pending.get()
+    if not pending:
+        return data
+    return b"\n\n".join(dict.fromkeys([data, *(report for report, _ in pending)]))
+
+
 def replace_pending(data: bytes, sender: Sender) -> bool:
     """Prefer the outer transaction result over temporary candidate reports."""
     pending = _pending.get()
