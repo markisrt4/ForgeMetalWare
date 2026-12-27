@@ -210,7 +210,7 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
         return result.returncode
 
 
-def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
+def maintain(root: Path, *, dry: bool, push: bool | None, plain: bool) -> int:
     """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
@@ -224,6 +224,8 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
     outcome = "BLOCKED"
     try:
         config = policy(root)
+        if push is None:
+            push = not dry and config.get("publish") is True
         if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
             raise ValueError("Maintenance authority denied")
         sha = git(root, "rev-parse", "HEAD").strip()
@@ -343,7 +345,13 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                     )
                 raise
             outcome = "PARTIAL"
-            code = publication.finish() if publication else 0
+            if publication and patch:
+                report.stage(StageEvent("Publication", "RUN"))
+                code = publication.finish()
+                report.stage(StageEvent("Publication", "FAIL" if code else "PASS"))
+                announce("Publication failed" if code else "Publication complete")
+            else:
+                code = 0
             if code:
                 announce("PARTIAL | publication failed")
             else:
