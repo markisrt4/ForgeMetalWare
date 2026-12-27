@@ -344,3 +344,31 @@ def test_policy_denies_push(repo: Path) -> None:
     args = quality_parser().parse_args(["--repo", str(repo), "fix", "--push"])
     with pytest.raises(ValueError, match="Publication authority"):
         maintenance.correction_mode(args, hosted=False, forwarded=False)
+
+
+@pytest.mark.parametrize(
+    ("preference", "dry", "expected"),
+    [(None, False, True), (False, False, False), (None, True, False)],
+)
+def test_policy_publication(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    preference: bool | None,
+    dry: bool,
+    expected: bool,
+) -> None:
+    """Publish qualified corrections by policy unless explicitly disabled."""
+    path = repo / "forge-maintenance.toml"
+    path.write_text("publish=true\n" + path.read_text())
+    git(repo, "add", "forge-maintenance.toml")
+    git(
+        repo, "-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "policy"
+    )
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    monkeypatch.setattr(maintenance, "revalidate", Mock(return_value=0))
+    publication = Mock()
+    publication.return_value.finish.return_value = 0
+    monkeypatch.setattr(maintenance, "Publication", publication)
+    assert maintenance.maintain(repo, dry=dry, push=preference, plain=True) == 0
+    assert publication.called is expected
+    assert publication.return_value.finish.called is expected
