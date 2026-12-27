@@ -464,7 +464,7 @@ def tools(root: Path, python: Path, *, push: bool = False) -> None:
             report.phase("Provisioning")
             status_code = stream_command(root, env, report, command)
             if status_code:
-                raise subprocess.CalledProcessError(status_code, command)
+                raise subprocess.CalledProcessError(status_code, command) from exc
         else:
             subprocess.run(command, cwd=root, env=env, check=True)
         check_dependencies()
