@@ -18,6 +18,20 @@ _reporter: TerminalReporter | None = None
 _total = _completed = _failed = 0
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Initialize the controller reporter even when xdist owns collection."""
+    global _reporter, _total, _completed, _failed
+    _reporter = config.pluginmanager.get_plugin("terminalreporter")
+    _total = _completed = _failed = 0
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(node: object, ids: list[str]) -> None:
+    """Use the shared collection size, not the sum across workers."""
+    global _total
+    _total = len(ids)
+
+
 def pytest_collection_finish(session: Session) -> None:
     global _reporter, _total, _completed, _failed
     _reporter = session.config.pluginmanager.get_plugin("terminalreporter")
@@ -38,6 +52,9 @@ def pytest_runtest_logstart(nodeid: str) -> None:
         _reporter.write_line(EVENT + json.dumps([_completed, _total, _failed, nodeid]))
 
 
-def pytest_runtest_logfinish() -> None:
+def pytest_runtest_logfinish(nodeid: str) -> None:
     global _completed
     _completed += 1
+    if _reporter is not None:
+        _reporter.ensure_newline()
+        _reporter.write_line(EVENT + json.dumps([_completed, _total, _failed, nodeid]))
