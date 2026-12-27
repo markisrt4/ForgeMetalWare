@@ -52,8 +52,15 @@ from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
-from forge_core.live_report import LiveReport, StageEvent
+from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
+
+
+def hosted_display() -> bool:
+    """Keep hosted and streamed qualification output noninteractive."""
+    return os.getenv("FORGE_STAGE_STREAM") == "1" or any(
+        os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
+    )
 
 
 def main(
@@ -67,7 +74,20 @@ def main(
     os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
-        with session():
+        with session(), ExitStack() as stack:
+            arguments = sys.argv[1:]
+            if (
+                active_report.get() is None
+                and arguments
+                and arguments[0] in {"validate", "fix", "quality", "test"}
+                and sys.stdout.isatty()
+                and not any(flag in arguments for flag in ("--plain", "--quiet", "--verbose", "--help", "-h"))
+                and not hosted_display()
+            ):
+                owner = LiveReport(title=f"{Path.cwd().name} | Forge CI")
+                stack.callback(owner.close)
+                token = active_report.set(owner)
+                stack.callback(active_report.reset, token)
             return _main(
                 _config=_config,
                 _publication=_publication,
