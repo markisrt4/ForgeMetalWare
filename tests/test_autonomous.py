@@ -99,6 +99,22 @@ def test_transaction(
     assert not status(repo)
 
 
+def test_rollback_preserves_external_edits(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never reverse a patch over changes made during qualification."""
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+
+    def fail(root: Path, env: dict[str, str], report: object) -> int:
+        assert "GIT_INDEX_FILE" not in env
+        (root / "main.py").write_text("external edit\n")
+        return 1
+
+    monkeypatch.setattr(maintenance, "revalidate", fail)
+    with pytest.raises(ValueError, match="Qualification failed"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert (repo / "main.py").read_text() == "external edit\n"
+    assert not git(repo, "diff", "--cached")
+
+
 def test_preserve(repo: Path) -> None:
     with pytest.raises(ValueError, match="collision"):
         rename(repo, {"Old.py": "MAIN.py"})
