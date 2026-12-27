@@ -42,12 +42,13 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Preview initialization or advanced/autonomous corrections",
+        help="Preview init or local validate/fix corrections without applying changes",
     )
+    parser.add_argument("--no-fix", action="store_true", help="Run validate or fix read-only")
     parser.add_argument(
         "--autonomous",
         action="store_true",
-        help="Run fix with tracked forge-maintenance.toml and full revalidation",
+        help="Explicitly request the default policy-driven validate/fix transaction",
     )
     parser.add_argument(
         "--evidence-repository",
@@ -151,6 +152,14 @@ def validation_profile(
         if hosted and args.push:
             parser.error("Hosted quality publication requires the explicit correction path")
         args.action = "validate" if args.check or hosted else "fix"
+    if args.no_fix and args.action not in {"validate", "fix"}:
+        parser.error("--no-fix requires validate or fix")
+    if args.no_fix and (args.push or args.autonomous or args.dry_run or args.advanced):
+        parser.error("--no-fix cannot correct or publish")
+    if args.action == "fix" and (args.no_fix or hosted or args.profile == "release"):
+        if args.push or args.advanced or args.dry_run or args.autonomous:
+            parser.error("Read-only qualification cannot correct or publish")
+        args.action = "validate"
     if args.profile == "quick" and args.action == "fix" and "quality" not in arguments:
         parser.error("Quick requires validate or quality")
     if args.with_build and (args.profile != "quick" or args.static_only):

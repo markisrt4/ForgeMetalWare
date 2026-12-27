@@ -11,9 +11,10 @@ from collections import Counter
 from typing import Any
 
 from forge_core import theme
-from forge_core.live_progress import LiveProgress
-from forge_core.live_progress import StageEvent as StageEvent
+from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
+
+__all__ = ["LiveProgress", "LiveReport", "STAGE_LABELS", "StageEvent", "display_stage"]
 
 STAGE_LABELS = {
     "Dependency revisions": "Dependency verification",

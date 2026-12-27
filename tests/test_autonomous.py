@@ -60,18 +60,23 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def test_transaction(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_transaction(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(maintenance, "correct", lambda root: 0)
     run = Mock(return_value=1)
     monkeypatch.setattr(maintenance, "revalidate", run)
     assert maintenance.maintain(repo, dry=True, push=False, plain=True) == 0
     assert not status(repo)
     run.assert_not_called()
+    assert "PARTIAL" in capsys.readouterr().out
     with pytest.raises(ValueError, match="Qualification failed"):
         maintenance.maintain(repo, dry=False, push=False, plain=True)
     assert not status(repo)
+    assert "ROLLED BACK" in capsys.readouterr().out
     run.return_value = 0
     assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert "RESOLVED" in capsys.readouterr().out
     assert (repo / "main.py").read_text().startswith("import old as Old")
     assert (repo / "src/file.cpp").is_file()
     assert "old:run" in (repo / "pyproject.toml").read_text()
@@ -276,3 +281,50 @@ def test_tool_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     failure = subprocess.CalledProcessError(1, ["pytest"], stderr="ImportError: missing plugin")
     monkeypatch.setattr(subprocess, "run", Mock(side_effect=failure))
     assert "ImportError: missing plugin" in (check_tool("pytest") or "")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "hosted", "automatic"),
+    [
+        (["validate"], False, True),
+        (["fix"], False, True),
+        (["fix", "--autonomous"], False, True),
+        (["validate", "--dry-run"], False, True),
+        (["fix", "--dry-run"], False, True),
+        (["validate", "--no-fix"], False, False),
+        (["fix", "--no-fix"], False, False),
+        (["quality", "--check"], False, False),
+        (["validate", "--profile", "release"], False, False),
+        (["validate", "--profile", "full", "--evidence-repository", "org/repo"], False, False),
+        (["validate"], True, False),
+        (["fix"], True, False),
+    ],
+)
+def test_policy_routing(repo: Path, arguments: list[str], hosted: bool, automatic: bool) -> None:
+    """Only eligible local calls may enter the correction transaction."""
+    from forge_ci.cli_arguments import quality_parser, validation_profile
+
+    parser = quality_parser()
+    args = parser.parse_args(["--repo", str(repo), *arguments])
+    validation_profile(parser, args, arguments, hosted, False)
+    assert maintenance.correction_mode(args, hosted=hosted, forwarded=False) is automatic
+    if not automatic:
+        assert args.action == "validate"
+
+
+def test_revalidation_is_read_only(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mandatory gate failures must propagate without reentering correction."""
+    follow = Mock(return_value=subprocess.CompletedProcess([], 1))
+    monkeypatch.setattr("forge_ci.native_diagnostics.run_followed", follow)
+    assert maintenance.revalidate(repo, {}, Mock(live=None)) == 1
+    command = follow.call_args.args[3]
+    assert "validate" in command and "--no-fix" in command and "full" in command
+
+
+def test_policy_denies_push(repo: Path) -> None:
+    """Correction authority alone cannot grant publication."""
+    from forge_ci.cli_arguments import quality_parser
+
+    args = quality_parser().parse_args(["--repo", str(repo), "fix", "--push"])
+    with pytest.raises(ValueError, match="Publication authority"):
+        maintenance.correction_mode(args, hosted=False, forwarded=False)

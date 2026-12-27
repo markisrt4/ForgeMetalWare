@@ -1,4 +1,4 @@
-# Applies only to an explicit local fix --autonomous invocation.
+# Local validate and fix use this policy unless --no-fix is requested.
 apply = true
 publish = false
 tools = true

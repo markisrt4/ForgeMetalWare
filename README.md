@@ -66,7 +66,12 @@ The v0.10.1 bootstrap makes `forge-ci` and `forge-clipboard` available in new
 terminals. See [user-local CLI installation](docs/centralized-ci.md#install-cli-commands-for-future-terminals).
 
 Use `forge-ci quality` for safe corrections followed by full validation.
-Use `forge-ci quality --check` or `forge-ci validate` for read-only validation.
+Use `forge-ci quality --check` or `forge-ci validate --no-fix` for read-only validation.
+With a tracked `forge-maintenance.toml` authorizing application, local
+`validate` and `fix` default to bounded corrections followed by full validation.
+Use `--dry-run` to preview changes without installing tools or editing files.
+`--autonomous` remains available for compatibility. Hosted certification and
+release qualification stay read-only.
 
 Local `forge-ci validate`, `forge-ci types`, and `forge-ci test` runs reuse
 successful mypy and pytest results when the checkout is clean and the revision,
@@ -349,7 +354,7 @@ From a trusted checkout with the quality environment activated, run
 `forge-ci validate --sync` to fetch and fast-forward the existing branch
 before validation. The command refuses dirty checkouts, missing remote
 branches, divergent history and revision mismatches. It never automatically
-stashes or resets changes. Ordinary `forge-ci validate` remains suitable for
+stashes or resets changes. Use `forge-ci validate --no-fix` for
 uncommitted work. Forge CI itself includes a configuration for its existing
 lint, format, strict typing, unit test and package build checks.
 
@@ -402,10 +407,9 @@ allowed `agent_branches` entry. Manual correction publication remains a separate
 explicit operation with its existing branch protections.
 
 During authorized development, run `forge-ci fix --push` from a clean checkout
-to validate and publish safe corrections. Use `forge-ci fix` followed by
-`forge-ci validate` when publication is not authorized. Use `--include-existing`
-only after reviewing existing unstaged tracked changes. Formal CI does not
-apply corrections unless explicitly requested.
+to validate and publish safe corrections when policy permits publication.
+Managed transactions reject `--include-existing`. Omit `--push` to leave
+qualified edits for review. Hosted certification never applies corrections.
 
 ### Local quality lint severity
 

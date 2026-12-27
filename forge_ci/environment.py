@@ -251,7 +251,7 @@ def qualify_environment(
         options = arguments[: arguments.index("--")] if "--" in arguments else arguments
         delegate_repair = (
             switching
-            and action == "fix"
+            and action in {"fix", "validate"}
             and "--autonomous" in options
             and "--dry-run" not in options
             and not hosted

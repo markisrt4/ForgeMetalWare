@@ -1,5 +1,6 @@
 """Apply approved maintenance in isolation, then qualify the exact candidate."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -21,6 +22,48 @@ from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent
 
 POLICY = "forge-maintenance.toml"
+
+
+def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) -> bool:
+    """Select maintenance only for complete local invocations with policy authority."""
+    requested = args.autonomous or args.dry_run
+    protected = hosted or args.check or args.no_fix or args.profile == "release"
+    if protected or args.evidence_repository is not None:
+        if requested or args.push or args.sync:
+            raise ValueError("Read-only qualification cannot apply corrections")
+        return False
+    root = args.repo.resolve()
+    path = root / POLICY
+    if path.is_symlink():
+        raise ValueError("Unsafe maintenance policy")
+    if not path.exists():
+        if requested:
+            raise ValueError(f"Missing {POLICY}")
+        return False
+    if (
+        args.sync
+        or forwarded
+        or args.extra
+        or args.static_only
+        or args.skip_tests
+        or args.suite
+        or args.cache
+        or args.profile == "quick"
+        or args.explain_plan
+    ):
+        if requested or args.push or args.action == "fix":
+            raise ValueError("Maintenance requires standalone local validate or fix")
+        return False
+    if args.include_existing or (args.push and args.dry_run):
+        raise ValueError("Maintenance requires clean publication scope")
+    settings = tomllib.loads(path.read_text())
+    if args.push and settings.get("publish") is not True:
+        raise ValueError("Publication authority denied")
+    if not args.dry_run and settings.get("apply") is not True:
+        if requested or args.push or args.action == "fix":
+            raise ValueError("Maintenance authority denied")
+        return False
+    return True
 
 
 def policy(root: Path) -> dict[str, Any]:
@@ -145,7 +188,17 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
             log,
             report,
             subprocess.run,
-            [sys.executable, "-I", "-m", "forge_ci", "validate", "--profile", "full", "--plain"],
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "forge_ci",
+                "validate",
+                "--no-fix",
+                "--profile",
+                "full",
+                "--plain",
+            ],
             cwd=root,
             env=env,
             check=False,
@@ -157,11 +210,7 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
 
 
 def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
-    config = policy(root)
-    if not dry and not config.get("apply") or push and (dry or not config.get("publish")):
-        raise ValueError("Maintenance authority denied")
-    sha = git(root, "rev-parse", "HEAD").strip()
-    publication = Publication(root, include_existing=True) if push else None
+    """Correct a clean candidate and retain only qualified changes."""
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
     report = LiveReport(plain=plain, title="Repository maintenance")
@@ -170,7 +219,13 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
         events.append(message)
         report.maintenance(message)
 
+    outcome = "BLOCKED"
     try:
+        config = policy(root)
+        if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
+            raise ValueError("Maintenance authority denied")
+        sha = git(root, "rev-parse", "HEAD").strip()
+        publication = Publication(root, include_existing=True) if push else None
         with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
             candidate = Path(directory) / "candidate"
             git(root, "clone", "--quiet", "--no-local", "--", str(root), str(candidate))
@@ -221,9 +276,11 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
             changes = git(candidate, "diff", "--cached", "--name-status", "HEAD").decode()
             metrics["changed_paths"] = len(changes.splitlines())
             announce(
-                f"Resolved {len(changes.splitlines())} paths | {len(names)} renames\n{changes}"
+                f"Planned {len(changes.splitlines())} paths | {len(names)} renames\n{changes}"
             )
             if dry:
+                outcome = "PARTIAL" if patch else "UNCHANGED"
+                announce(f"{outcome} | preview only")
                 return 0
             if status(root) or git(root, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Checkout changed during correction")
@@ -271,12 +328,22 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                         else "Rollback complete"
                     )
                 raise
-            announce("Qualification passed")
-            return publication.finish() if publication else 0
+            outcome = "PARTIAL"
+            code = publication.finish() if publication else 0
+            if code:
+                announce("PARTIAL | publication failed")
+            else:
+                outcome = "RESOLVED" if patch else "UNCHANGED"
+                announce(outcome)
+            return code
     except BaseException as exc:
-        announce(f"Maintenance stopped | {type(exc).__name__} | {exc}")
+        outcome = {"complete": "ROLLED BACK", "blocked": "PARTIAL"}.get(
+            str(metrics["rollback"]), outcome
+        )
+        announce(f"{outcome} | {type(exc).__name__} | {exc}")
         raise
     finally:
+        metrics["outcome"] = outcome
         interactive = report.live is not None
         report.close()
         if interactive:

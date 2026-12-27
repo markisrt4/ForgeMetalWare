@@ -123,10 +123,10 @@ def _main(
     if args.advanced and (args.action != "fix" or forwarded or args.extra):
         parser.error("--advanced requires fix without forwarded arguments or extras")
     if not args.advanced and (
-        args.rule or (not args.autonomous and args.dry_run and args.action != "init")
+        args.rule or (args.dry_run and args.action not in {"init", "validate", "fix"})
     ):
         parser.error(
-            "--dry-run requires init or advanced/autonomous fix; --rule requires fix --advanced"
+            "--dry-run requires init, validate or fix; --rule requires fix --advanced"
         )
     if args.action != "init" and any(
         (
@@ -149,21 +149,20 @@ def _main(
     complete = validation_profile(
         parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
     )
-    if args.autonomous and (
-        args.action != "fix"
-        or "quality" in arguments[:separator]
-        or hosted
-        or args.advanced
-        or args.sync
-        or forwarded
-        or args.extra
-        or args.include_existing
-        or args.static_only
-        or args.skip_tests
-        or args.suite
-        or (args.dry_run and args.push)
-    ):
-        parser.error("--autonomous requires standalone local fix and clean publication scope")
+    if args.action in {"fix", "validate"} and not args.advanced:
+        from forge_ci.maintenance import correction_mode
+
+        if _config is not None or _correction_scope or _environment_checked:
+            args.autonomous = False
+        else:
+            try:
+                args.autonomous = correction_mode(args, hosted=hosted, forwarded=bool(forwarded))
+            except (ValueError, TypeError, OSError) as exc:
+                parser.error(f"BLOCKED | {exc}")
+    elif args.autonomous:
+        parser.error("--autonomous requires standalone validate or fix")
+    elif args.advanced and not args.dry_run and (args.repo / "forge-maintenance.toml").exists():
+        parser.error("BLOCKED | managed repositories require transactional fix")
     if args.evidence_repository is not None and (
         not args.evidence_repository
         or args.action != "validate"
@@ -283,21 +282,24 @@ def _main(
                 selected = selected_python(root)
                 if selected is not None and selected == Path(sys.executable):
                     tools(root, selected, push=args.push)
-            delegated = qualify_environment(root, args.action, arguments, hosted=hosted)
+            delegation = arguments
+            if args.autonomous and "--autonomous" not in arguments[:separator]:
+                delegation = [*arguments[:separator], "--autonomous", *arguments[separator:]]
+            delegated = qualify_environment(root, args.action, delegation, hosted=hosted)
             if delegated is not None:
                 return delegated
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
-            parser.error(str(exc))
+            parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
     if args.autonomous:
         from forge_ci.maintenance import maintain
 
         try:
             return maintain(root, dry=args.dry_run, push=args.push, plain=args.plain)
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
-            parser.error(str(exc))
+            parser.error(f"Maintenance failed | {exc}")
     if args.evidence_repository:
         from forge_release.evidence import qualify
 
