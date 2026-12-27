@@ -275,9 +275,7 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
             patch = git(candidate, "diff", "--cached", "--binary", "--no-renames", "HEAD", "--")
             changes = git(candidate, "diff", "--cached", "--name-status", "HEAD").decode()
             metrics["changed_paths"] = len(changes.splitlines())
-            announce(
-                f"Planned {len(changes.splitlines())} paths | {len(names)} renames\n{changes}"
-            )
+            announce(f"Planned {len(changes.splitlines())} paths | {len(names)} renames\n{changes}")
             if dry:
                 outcome = "PARTIAL" if patch else "UNCHANGED"
                 announce(f"{outcome} | preview only")
@@ -296,6 +294,9 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                     env=env,
                     check=True,
                 )
+            validation_env = dict(env)
+            validation_env.pop("GIT_INDEX_FILE", None)
+            expected = None
             try:
                 expected = existing_snapshot(root)
                 if expected[1] != patch:
@@ -304,7 +305,7 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                     publication.capture()
                 announce("Revalidating all configured stages")
                 report.stage(StageEvent("Revalidation", "RUN"))
-                result = revalidate(root, env, report)
+                result = revalidate(root, validation_env, report)
                 report.stage(StageEvent("Revalidation", "FAIL" if result else "PASS"))
                 if (
                     result
@@ -314,17 +315,28 @@ def maintain(root: Path, *, dry: bool, push: bool, plain: bool) -> int:
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
             except BaseException:
                 if patch:
-                    rollback = subprocess.run(
-                        ["git", "apply", "--index", "--reverse", "--binary"],
-                        cwd=root,
-                        input=patch,
-                        check=False,
-                        env=env,
-                    )
-                    metrics["rollback"] = "blocked" if rollback.returncode else "complete"
+                    unchanged = False
+                    try:
+                        unchanged = (
+                            expected is not None
+                            and existing_snapshot(root) == expected
+                            and git(root, "rev-parse", "HEAD").strip() == sha
+                        )
+                    except (OSError, ValueError):
+                        pass
+                    if unchanged:
+                        rollback = subprocess.run(
+                            ["git", "apply", "--reverse", "--binary"],
+                            cwd=root,
+                            input=patch,
+                            check=False,
+                            env=validation_env,
+                        )
+                        unchanged = rollback.returncode == 0
+                    metrics["rollback"] = "complete" if unchanged else "blocked"
                     announce(
                         "Rollback blocked by concurrent edits"
-                        if rollback.returncode
+                        if not unchanged
                         else "Rollback complete"
                     )
                 raise
