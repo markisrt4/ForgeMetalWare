@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -13,9 +12,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from forge_core.quality_environment import (
+    RelocatedEnvironment,
+    check_environment_path,
+    in_host_runtime,
+    quality_python,
+    selected_python,
+)
 from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
 __all__ = [
+    "RelocatedEnvironment",
+    "check_environment_path",
     "activated_environment",
     "in_host_runtime",
     "is_termux",
@@ -25,101 +33,6 @@ __all__ = [
     "ruff_executable",
     "selected_python",
 ]
-
-
-def quality_python(root: Path) -> Path:
-    """Return the interpreter path without resolving its virtualenv symlink."""
-    directory = root / ".venv-quality"
-    if directory.is_symlink():
-        raise ValueError("Quality environment must not be a symlink")
-    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
-class RelocatedEnvironment(ValueError):
-    """A recorded absolute path belongs to another checkout."""
-
-    def __init__(self, file: Path, stale: str, expected: Path, directory: Path) -> None:
-        self.directory = directory
-        root = directory.parent
-        recovery = (
-            "python -m forge_ci.bootstrap"
-            if (root / "forge_ci/bootstrap.py").is_file()
-            else "forge init --provision"
-        )
-        kind = (
-            "activation"
-            if file.name == "activate"
-            else "configuration"
-            if file.name == "pyvenv.cfg"
-            else "launcher"
-        )
-        super().__init__(
-            f"Quality environment relocated. Stale {kind} {file}\nRecorded path: {stale}\nExpected path: {expected}\nRecovery from {root}: {recovery}"
-        )
-
-
-def check_environment_path(interpreter: Path) -> None:
-    """Reject incomplete or relocated virtual environments before execution."""
-    directory = interpreter.parent.parent
-    if directory.is_symlink():
-        raise ValueError("Quality environment must not be a symlink")
-    config = directory / "pyvenv.cfg"
-    if not config.is_file() or not interpreter.is_file():
-        raise ValueError("Existing quality environment is incomplete; rebuild with setup")
-    for line in config.read_text(encoding="utf-8").splitlines():
-        key, _, value = line.partition("=")
-        if (
-            key.strip() == "command"
-            and " -m venv " in value
-            and not value.rstrip().endswith(" " + str(directory.resolve()))
-        ):
-            recorded = value.partition(" -m venv ")[2].strip()
-            start = recorded.find("/")
-            raise RelocatedEnvironment(
-                config, recorded[start:] if start >= 0 else recorded, directory.resolve(), directory
-            )
-
-    activation = interpreter.parent / "activate"
-    if activation.is_file():
-        for line in activation.read_text(encoding="utf-8").splitlines():
-            assignment = line.strip().removeprefix("export ")
-            if assignment.startswith("VIRTUAL_ENV="):
-                values = shlex.split(assignment.partition("=")[2])
-                if (
-                    len(values) == 1
-                    and Path(values[0]).is_absolute()
-                    and Path(values[0]).resolve() != directory.resolve()
-                ):
-                    raise RelocatedEnvironment(
-                        activation, values[0], directory.resolve(), directory
-                    )
-    for name in (
-        "forge-ci",
-        "forge",
-        "forge-clipboard",
-        "forge-release",
-        "forge-audit",
-        "pip",
-        "pip3",
-        "pytest",
-        "mypy",
-    ):
-        launcher = interpreter.parent / name
-        if not launcher.is_file():
-            continue
-        with launcher.open("rb") as stream:
-            header = stream.readline(4096).decode("utf-8", errors="replace").strip()
-        if not header.startswith("#!"):
-            continue
-        target = Path(header[2:].strip())
-        if (
-            target.is_absolute()
-            and target.name.startswith("python")
-            and target.parent.resolve() != interpreter.parent.resolve()
-        ):
-            raise RelocatedEnvironment(
-                launcher, str(target), interpreter.parent / target.name, directory
-            )
 
 
 def provision(root: Path) -> Path:
@@ -133,60 +46,10 @@ def provision(root: Path) -> Path:
     return interpreter
 
 
-def in_host_runtime() -> bool:
-    """Identify the dedicated host runtime, not a project environment."""
-    return _host_prefix(Path(sys.prefix))
-
-
-def _host_prefix(prefix: Path) -> bool:
-    resolved = prefix.resolve()
-    runtime = os.environ.get("FORGE_RUNTIME")
-    return resolved == (Path.home() / ".local/share/forge-ci/runtime").resolve() or (
-        bool(runtime) and resolved == Path(runtime or "").resolve()
-    )
-
-
 def baseline_path(root: Path, prefix: Path) -> Path:
     """Identify the qualification receipt for a repository and interpreter."""
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
     return prefix / f".forge-environment-{key}.sha256"
-
-
-def selected_python(root: Path) -> Path | None:
-    """Select an existing project environment without creating or modifying it."""
-    override = os.environ.get("FORGE_CI_PYTHON")
-    if override:
-        interpreter = Path(override).expanduser().absolute()
-        if not interpreter.is_file():
-            raise ValueError(
-                "Selected quality interpreter is missing; run repository bootstrap "
-                "(forge init --provision for shared consumers)"
-            )
-        if _host_prefix(interpreter.parent.parent):
-            raise ValueError("The shared Forge runtime is not a project quality environment")
-        if os.environ.get("FORGE_RUNTIME") or (interpreter.parent.parent / "pyvenv.cfg").exists():
-            check_environment_path(interpreter)
-        return interpreter
-    quality = quality_python(root)
-    if quality.parent.parent.exists():
-        check_environment_path(quality)
-        return quality
-    directory = root / ".venv"
-    interpreter = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if directory.exists() or directory.is_symlink():
-        if directory.is_symlink():
-            raise ValueError("Project environment must not be a symlink")
-        check_environment_path(interpreter)
-        return interpreter
-    if (
-        sys.prefix != sys.base_prefix
-        and not in_host_runtime()
-        and Path(sys.prefix).resolve().is_relative_to(root.resolve())
-    ):
-        interpreter = Path(sys.executable)
-        check_environment_path(interpreter)
-        return interpreter
-    return None
 
 
 def verify_interpreter(interpreter: Path, *, hosted: bool = False, tests: bool = False) -> None:

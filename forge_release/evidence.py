@@ -93,7 +93,7 @@ def environment_receipt(root: Path, python: Path) -> Record:
                 "from forge_ci_engine.environment import fingerprint; "
                 "from forge_ci.revisions import declarations, inspect; "
                 "from forge_ci.native_tools import probe; "
-                "from forge_ci.language import repository_language; "
+                "from forge_core.quality_environment import repository_language; "
                 "tools = tool_versions(); "
                 "native = ('clang-format','clang-tidy','cmake','ctest','clang','clang++','gcc','g++') "
                 "if repository_language(Path.cwd())!='python' else (); "
@@ -115,8 +115,8 @@ def environment_receipt(root: Path, python: Path) -> Record:
 
 def interpreter(root: Path) -> Path:
     """Resolve locally, never execute paths supplied by a receipt."""
-    from forge_ci.environment import selected_python
     from forge_core.platform import project_environment
+    from forge_core.quality_environment import selected_python
 
     runtime = Path(os.environ.get("FORGE_RUNTIME", sys.prefix))
     python = project_environment(root, runtime) / "bin/python"
@@ -125,7 +125,7 @@ def interpreter(root: Path) -> Path:
 
 def binding(root: Path, repository: str, sha: str) -> Record:
     """Bind a release gate to current local policy, runtime and dependency provenance."""
-    from forge_ci.language import repository_language
+    from forge_core.quality_environment import repository_language
     from forge_release.registry import valid_repository
 
     if not valid_repository(repository) or checkout(root) != sha:

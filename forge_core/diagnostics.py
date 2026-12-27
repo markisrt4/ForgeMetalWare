@@ -69,14 +69,15 @@ def command_summary(heading: str) -> str:
     words = heading.split(maxsplit=6)
     if words[:1] == ["+"]:
         words = words[1:]
-    tool = words[0].rsplit("/", 1)[-1] if words else ""
-    if tool == "ruff" and words[1:2] in (["check"], ["format"]):
+    tool = words[0] if words else ""
+    name = tool.rsplit("/", 1)[-1]
+    if name == "ruff" and words[1:2] in (["check"], ["format"]):
         tool += " " + words[1]
-    elif tool.startswith("python") and "-m" in words[:4]:
+    elif name.startswith("python") and "-m" in words[:4]:
         module = words[words.index("-m") + 1 :][:1]
         if module:
             tool += " -m " + module[0]
-    if not re.fullmatch(r"[\w. -]{1,64}", tool):
+    if not tool.startswith("/") and not re.fullmatch(r"[\w. -]{1,64}", tool):
         tool = "command"
     return f"+ {tool} [arguments omitted, {len(heading.encode())} bytes]"
 

@@ -1,9 +1,11 @@
 """Verify and explicitly synchronize the pinned Python quality toolchain."""
 
 import argparse
+import shutil
 import subprocess
 import sys
 from importlib import metadata
+from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
@@ -37,9 +39,11 @@ def check_tool(tool: str) -> str | None:
             if isinstance(exc, subprocess.CalledProcessError)
             else str(exc)
         )
-        return (
-            f"{tool}: unavailable or failed to report its version ({executable})\n{detail.strip()}"
-        )
+        if tool == "ruff" and (candidate := shutil.which("ruff")):
+            rejected = Path(candidate).absolute()
+            if str(rejected) != executable:
+                detail += f"\nRejected PATH candidate ({rejected})"
+        return f"{tool}: unavailable or failed to report its version. Selected ({executable})\n{detail.strip()}"
     expected = TOOL_VERSIONS[tool]
     output = result.stdout.strip()
     parts = output.split()

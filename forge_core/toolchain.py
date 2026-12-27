@@ -32,15 +32,12 @@ def platform_tool(name: str) -> str | None:
 
 
 def ruff_executable() -> str:
-    """Use the selected environment's Ruff, with a Termux package fallback."""
+    """Select the explicit Termux package or interpreter sibling, never ambient PATH."""
     name = "ruff.exe" if os.name == "nt" else "ruff"
     if is_termux():
         prefix = os.environ.get("PREFIX")
         if prefix:
             return str(Path(prefix).absolute() / "bin" / name)
-        tool = platform_tool(name)
-        if tool is not None:
-            return tool
     return str(Path(sys.executable).with_name(name).absolute())
 
 
