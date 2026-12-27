@@ -121,3 +121,28 @@ def test_revalidation_plan() -> None:
         StageEvent("lint", "WAIT"),
         StageEvent("pytest", "WAIT"),
     ]
+
+
+def test_distributed_progress(report: LiveReport) -> None:
+    """Track xdist results without counting partial or duplicate lines."""
+    report.capture_activity(b"8 workers [100 items]\n")
+    report.capture_activity(b"[gw3] [ 42%] PASSED tests/test_example.py::test_one")
+    assert not report.pytest_completed
+    report.capture_activity(b"\n")
+    report.capture_activity(b"[gw3] [ 42%] PASSED tests/test_example.py::test_one\n")
+    report.capture_activity(b"[gw2] [ 43%] FAILED tests/test_example.py::test_two\n")
+    assert report.pytest_percent == 43
+    assert report.pytest_workers == 8
+    assert report.pytest_total == 100
+    assert len(report.pytest_completed) == 2
+    assert report.pytest_failed
+    report.stage(StageEvent("Package build", "RUN"))
+    assert report.pytest_total is None
+    assert not report.pytest_completed
+
+
+def test_unknown_completed_count(report: LiveReport) -> None:
+    """Do not derive exact test counts from rounded percentages."""
+    report.capture_activity(b"8 workers [101 items]\n")
+    report.capture_activity(b".... [ 42%]\n")
+    assert report.pytest_status() == "8 workers | 42% | 101 collected"

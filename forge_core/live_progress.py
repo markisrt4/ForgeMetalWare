@@ -34,6 +34,8 @@ class LiveProgress:
         self.pytest_percent: int | None = None
         self.pytest_active = False
         self.pytest_workers = 1
+        self.pytest_total: int | None = None
+        self.pytest_completed: set[str] = set()
         self.pytest_failed = False
         self.native_progress = ""
         self.failure_details: dict[str, str] = {}
@@ -56,6 +58,7 @@ class LiveProgress:
             self.pending_cr = character == "\r"
             if character == "\n":
                 self.observe_pytest(self.partial)
+                self.observe_test_completion(self.partial)
                 self.observe_native(self.partial)
                 self.observe_error(self.partial)
                 self.activity.append(sanitize(self.partial))
@@ -109,8 +112,22 @@ class LiveProgress:
             self.pytest_workers = int(workers[1]) if workers else 1
         if not self.pytest_active:
             return
-        if match := re.search(r"\b(\d+) workers? \[\d+ items\]", clean):
+        if match := re.search(r"\b(\d+) workers? \[(\d+) items\]", clean):
             self.pytest_workers = int(match[1])
+            self.pytest_total = int(match[2])
+        elif match := re.search(r"\bcollected (\d+) items?\b", clean):
+            self.pytest_total = int(match[1])
+        distributed = re.fullmatch(
+            r"\[gw\d+\]\s+\[\s*(\d{1,3})%\]\s+"
+            r"(PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS|XFAILED|XPASSED)\s+(.+)",
+            clean.strip(),
+        )
+        if distributed:
+            value = int(distributed[1])
+            if value <= 100:
+                self.pytest_percent = max(self.pytest_percent or 0, value)
+            if distributed[2] in {"FAILED", "ERROR", "XPASS", "XPASSED"}:
+                self.pytest_failed = True
         percentage = re.fullmatch(
             r"(?:\S+\.py\s+)?[.FEsxX]+\s+"
             r"\[\s*(\d{1,3})%\]\s*"
@@ -134,6 +151,31 @@ class LiveProgress:
             or re.search(r"\b[1-9]\d* (?:failed|errors?)\b", clean)
         ):
             self.pytest_failed = True
+
+    def observe_test_completion(self, line: str) -> None:
+        """Count unique completed node IDs only from complete result lines."""
+        if not self.pytest_active:
+            return
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+        result = re.fullmatch(
+            r"\[gw\d+\]\s+\[\s*\d{1,3}%\]\s+"
+            r"(?:PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS|XFAILED|XPASSED)\s+(.+)",
+            clean,
+        )
+        if result:
+            self.pytest_completed.add(result[1])
+
+    def pytest_status(self) -> str:
+        """Describe observed test progress without inferring counts."""
+        parts = [f"{self.pytest_workers} workers"]
+        if self.pytest_percent is not None:
+            parts.append(f"{self.pytest_percent}%")
+        if self.pytest_total is not None:
+            if self.pytest_completed:
+                parts.append(f"{len(self.pytest_completed)}/{self.pytest_total} tests")
+            else:
+                parts.append(f"{self.pytest_total} collected")
+        return " | ".join(parts)
 
     def activity_style(self) -> str:
         """Keep pytest activity green until a failure marker is observed."""
