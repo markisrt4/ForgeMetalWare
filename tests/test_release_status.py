@@ -213,3 +213,29 @@ def test_release_worker_options() -> None:
 
     assert options(["validate", "--workers", "8"]).workers == "8"
     assert options(["prepare-release", "--serial"]).workers == "1"
+
+
+@pytest.mark.parametrize("workers", ["8", "1", None])
+def test_release_qualification_worker_forwarding(
+    monkeypatch: pytest.MonkeyPatch, workers: str | None
+) -> None:
+    """Forward worker selection to the actual child command and preserve failure status."""
+    from pathlib import Path
+
+    from forge_release.evidence import validate
+
+    root = Path.cwd()
+    monkeypatch.setattr("forge_release.evidence.interpreter", Mock(return_value=Path("/python")))
+    child = Mock(return_value=7)
+    monkeypatch.setattr("forge_release.evidence.subprocess.call", child)
+    receipt = Mock()
+    monkeypatch.setattr("forge_release.evidence.require_local", receipt)
+    assert validate(root, REPO, force=True, workers=workers) == 7
+    command = child.call_args.args[0]
+    assert command[:5] == ["/python", "-I", "-m", "forge_ci", "validate"]
+    assert "--force" in command
+    if workers is None:
+        assert "--workers" not in command
+    else:
+        assert command[-2:] == ["--workers", workers]
+    receipt.assert_not_called()
