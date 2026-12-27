@@ -66,6 +66,7 @@ class LiveReport(LiveProgress):
         self.input_fd: int | None = None
         self.input_settings: Any = None
         self.title = title
+        self.finalized = False
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
@@ -227,19 +228,26 @@ class LiveReport(LiveProgress):
         activity_height = min(10, max(3, height - len(events) - 10))
         visible_count = max(1, height - activity_height - 10)
         active_index = next(
-            (index for index, event in enumerate(events) if event.outcome == "RUN"),
+            (index for index in range(total - 1, -1, -1) if events[index].outcome == "RUN"),
             max(0, completed - 1),
         )
         start = min(
             max(0, active_index - visible_count + 1),
             max(0, total - visible_count),
         )
+        if start:
+            grid.add_row("", rich_text(f"{start} earlier stages retained", style=theme.SECONDARY), "")
         for event in events[start : start + visible_count]:
             elapsed = event.elapsed
             if event.outcome == "RUN":
                 elapsed = time.monotonic() - self.stage_started
             grid.add_row(
-                rich_text(event.outcome, style=styles.get(event.outcome, "")),
+                rich_text(
+                    {"PASS": "✓", "CACHED PASS": "↺", "FAIL": "✗", "RUN": "▶", "WAIT": "○"}.get(
+                        event.outcome, event.outcome
+                    ) + (f" {event.outcome}" if self.advanced else ""),
+                    style=styles.get(event.outcome, ""),
+                ),
                 rich_text(display_stage(event.name, self.advanced)),
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
@@ -279,6 +287,8 @@ class LiveReport(LiveProgress):
             if height < 6 or width < 24:
                 return current
             rows = [heading, current, stats]
+            if height >= 12:
+                rows.insert(2, grid)
             if height >= 9:
                 rows.insert(
                     1,
@@ -303,7 +313,7 @@ class LiveReport(LiveProgress):
                 group(*rows),
                 title=rich_text("Forge CI", style=theme.TITLE),
                 border_style=theme.BORDER,
-                height=len(rows) + 2,
+
             )
         activity = rich_text(
             "\n".join(self.recent_lines()[-(activity_height - 2) :]) or "Waiting for output...",
@@ -345,7 +355,7 @@ class LiveReport(LiveProgress):
                     if self.native_progress
                     else []
                 ),
-                *(pytest_progress if self.show_pytest else []),
+                *(pytest_progress if self.show_pytest and self.pytest_active else []),
                 panel(activity, title="Recent activity", height=activity_height),
                 stats,
                 rich_text(
@@ -363,10 +373,7 @@ class LiveReport(LiveProgress):
             ),
             title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
-            height=activity_height
-            + len(events[start : start + visible_count])
-            + (9 if self.show_pytest else 7)
-            + bool(self.native_progress),
+
         )
 
     def refresh(self) -> None:
@@ -464,12 +471,16 @@ class LiveReport(LiveProgress):
             return
         self.restore_keys()
         if self.live is not None:
+            console = self.live.console
             try:
                 self.live.stop()
             except (OSError, RuntimeError, ValueError):
                 pass
             finally:
                 self.live = None
+            if not self.finalized and self.events:
+                self.finalized = True
+                console.print(self.dashboard())
             for name, detail in self.failure_details.items():
                 print(f"Failed stage: {sanitize(name)}\n  {detail}", file=sys.stderr)
             self.failure_details.clear()
