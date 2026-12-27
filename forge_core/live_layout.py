@@ -224,7 +224,7 @@ def dashboard(self: LiveReport) -> Any:
         active = events[active_index] if events else None
         status = display_stage(active.name, self.advanced) if active else ""
         if self.pytest_active and self.pytest_percent is not None:
-            status = f"{self.pytest_percent}% {status}"
+            status = f"{self.pytest_percent}% {status} | {self.pytest_workers} workers"
         if active and active.outcome != "RUN":
             status = f"{active.outcome} {status}"
         if self.native_progress:
@@ -294,7 +294,10 @@ def dashboard(self: LiveReport) -> Any:
             rich_text(
                 f"pytest {self.pytest_percent}%"
                 if narrow
-                else f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%",
+                else (
+                    f"{display_stage('pytest', self.advanced)} progress: {self.pytest_percent}%"
+                    f" | {self.pytest_workers} workers"
+                ),
                 style=theme.PRIMARY,
             ),
             bar(
