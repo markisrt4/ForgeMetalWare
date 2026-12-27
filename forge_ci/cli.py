@@ -331,6 +331,7 @@ def _main(
                 profile=args.profile,
                 no_cache_results=args.no_cache_results or args.force,
                 live_tests=args.live_tests,
+                workers=args.workers,
             )
         except QualificationFailure as exc:
             print(exc, file=sys.stderr)
@@ -967,7 +968,6 @@ def _main(
                     args.workers,
                     bool(
                         gui
-                        or args.live_tests
                         or any(
                             flag not in ("-q", "-v", "-rs") and not flag.startswith("--junitxml=")
                             for flag in forwarded
@@ -986,8 +986,7 @@ def _main(
                 if complete:
                     command.insert(3, "--forge-release-validation")
             command[3:3] = options
-            if args.explain_plan or options:
-                print("Pytest:", reason, flush=True)
+            print("Pytest:", reason, flush=True)
             selected_tests: list[str] = []
             if args.changed_tests:
                 from forge_ci_engine.selection import changed_tests
@@ -1262,6 +1261,8 @@ def _main(
                 and sys.stdout.isatty()
                 and os.environ.get("TERM") != "dumb"
                 and cache_stage == "pytest"
+                and "-n" not in executable_command
+                and active_report.get() is None
             )
             pytest_run = None
             stage_environment = environment
