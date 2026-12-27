@@ -81,7 +81,11 @@ def quality_parser() -> argparse.ArgumentParser:
         help="Fast-forward a clean branch before validation",
     )
     parser.add_argument("--suite", choices=("unit", "integration", "all"))
-    parser.add_argument("--push", action="store_true", help="Publish validated changes")
+    publication = parser.add_mutually_exclusive_group()
+    publication.add_argument("--push", action="store_true", help="Publish validated changes")
+    publication.add_argument(
+        "--no-push", action="store_true", help="Disable policy-authorized automatic publication"
+    )
     parser.add_argument(
         "--include-existing",
         action="store_true",
