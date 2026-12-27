@@ -47,6 +47,16 @@ def allocation(
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
     count = capacity.workers(maximum, memory)
+    explicit = requested is not None and requested != "auto"
+    if explicit and not (capacity.hot or capacity.pressure or capacity.restricted):
+        cpu = min(capacity.logical, capacity.affinity)
+        quota = int(capacity.quota) if capacity.quota is not None else cpu
+        if capacity.available_mib is not None and capacity.available_mib >= 512:
+            count = max(1, min(maximum, cpu, quota))
+            if count > 1:
+                return ["-n", str(count), "--dist", strategy], (
+                    f"{count} workers, explicit allocation, {strategy}; {capacity}"
+                )
     budget = max(memory, 768) if capacity.mobile else memory
     if count == 1:
         reasons = []
