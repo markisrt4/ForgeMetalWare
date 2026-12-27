@@ -18,10 +18,10 @@ _reporter: TerminalReporter | None = None
 _total = _completed = _failed = 0
 
 
-def pytest_configure(config: pytest.Config) -> None:
+def pytest_sessionstart(session: Session) -> None:
     """Initialize the controller reporter even when xdist owns collection."""
     global _reporter, _total, _completed, _failed
-    _reporter = config.pluginmanager.get_plugin("terminalreporter")
+    _reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     _total = _completed = _failed = 0
 
 

@@ -17,14 +17,7 @@ from forge_core.ecosystem import Record
 from forge_core.redaction import sanitize
 from forge_release.provider import Provider
 
-STYLES = {
-    "PASS": theme.SUCCESS,
-    "CACHED PASS": theme.SUCCESS,
-    "FAIL": theme.ERROR,
-    "RUN": theme.PRIMARY,
-    "WAIT": theme.SECONDARY,
-    "SKIP": theme.SECONDARY,
-}
+STYLES = theme.STATUS_STYLES
 LABELS = {
     "self-quality.yml": "Hosted self-quality",
     "native-certification.yml": "Native certification",

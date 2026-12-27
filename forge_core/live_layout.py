@@ -158,17 +158,7 @@ def dashboard(self: LiveReport) -> Any:
     grid.add_column("", no_wrap=True, width=1 if narrow else None)
     grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
     grid.add_column("", justify="right", no_wrap=True, width=7)
-    styles = {
-        "PASS": theme.SUCCESS,
-        "CACHED PASS": theme.SUCCESS,
-        "FAIL": f"bold {theme.ERROR}",
-        "CANCELLED": f"bold {theme.WARNING}",
-        "WARN": theme.WARNING,
-        "RUN": theme.PRIMARY,
-        "WAIT": theme.SECONDARY,
-        "SKIP": theme.SECONDARY,
-        "NOT EVALUATED": theme.SECONDARY,
-    }
+    styles = theme.STATUS_STYLES
     activity_height = min(10, max(3, height - len(events) - 10))
     visible_count = max(1, height - activity_height - 10)
     active_index = next(

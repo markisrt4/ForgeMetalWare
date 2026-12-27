@@ -169,6 +169,7 @@ class LiveReport(LiveProgress):
             if not any(event.name == name for event in self.events):
                 self.events.append(StageEvent(name, "WAIT"))
         self.planned = bool(stages)
+        self.planned_names = set(stages)
         self.refresh()
 
     def stage(self, event: StageEvent) -> None:
