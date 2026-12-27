@@ -297,7 +297,9 @@ def _main(
         from forge_ci.maintenance import maintain
 
         try:
-            return maintain(root, dry=args.dry_run, push=args.push, plain=args.plain)
+            return maintain(
+                root, dry=args.dry_run, push=args.push, plain=args.plain
+            )
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(f"Maintenance failed | {exc}")
     if args.evidence_repository:
@@ -976,6 +978,7 @@ def _main(
                     f"faulthandler_timeout={testing['faulthandler_timeout']}",
                 ]
     environment = activated_environment(Path(sys.executable))
+    environment.pop("FORGE_STAGE_STREAM", None)
     environment["PYTHONNOUSERSITE"] = "1"
     environment["PYTHONUNBUFFERED"] = "1"
     environment["FORGE_CLIPBOARD_DISABLED"] = "1"
