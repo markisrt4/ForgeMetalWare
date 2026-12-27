@@ -34,6 +34,14 @@ def submit(data: bytes, sender: Sender, *, sensitive: bool = False) -> bool:
     return True
 
 
+def replace_pending(data: bytes, sender: Sender) -> bool:
+    """Prefer the outer transaction result over temporary candidate reports."""
+    pending = _pending.get()
+    if pending is not None:
+        pending.clear()
+    return submit(data, sender)
+
+
 @contextmanager
 def session() -> Iterator[None]:
     """Flush once when the outermost validation invocation finishes."""
