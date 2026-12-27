@@ -3,6 +3,7 @@
 import pytest
 
 from forge_ci.aggregate import validation_summary
+from forge_core.live_layout import short_activity
 from forge_core.live_report import LiveReport, StageEvent
 
 
@@ -86,3 +87,13 @@ def test_cancellation_summary() -> None:
     assert "Skipped: 1" in summary
     assert "Overall result: CANCELLED" in summary
     assert "Exit code: 130" in summary
+
+
+def test_standard_activity_hides_arguments() -> None:
+    """Keep verbose commands out of the standard dashboard."""
+    command = "+ /usr/bin/python -m pytest tests/test_example.py"
+    assert short_activity(command) == "+ python"
+    assert short_activity(command, advanced=True) == (
+        "+ python -m pytest tests/test_example.py"
+    )
+    assert short_activity("FAILED tests/test_example.py") == "FAILED tests/test_example.py"
