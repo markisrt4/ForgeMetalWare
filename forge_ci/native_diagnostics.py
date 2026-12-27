@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import sqlite3
@@ -80,14 +81,30 @@ def run_followed(
         # Use a separate descriptor so reading cannot move the writer's offset.
         with Path(log.name).open("rb") as reader:
             reader.seek(start)
+            pending = b""
+            structured = (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") == "1"
             while True:
                 chunk = reader.read(65536)
                 if chunk:
                     if renderer is None:
                         print(chunk.decode("utf-8", errors="replace"), end="", flush=True)
+                    elif structured:
+                        pending += chunk
+                        while b"\n" in pending:
+                            line, pending = pending.split(b"\n", 1)
+                            if line.startswith(b"FORGE_STAGE "):
+                                try:
+                                    name, outcome, elapsed = json.loads(line[12:])
+                                    renderer.stage(StageEvent(name, outcome, elapsed))
+                                except (ValueError, TypeError):
+                                    renderer.output(line + b"\n")
+                            else:
+                                renderer.output(line + b"\n")
                     else:
                         renderer.output(chunk)
                 elif finished.wait(0.05) and reader.tell() >= os.fstat(reader.fileno()).st_size:
+                    if pending and renderer is not None:
+                        renderer.output(pending)
                     break
 
     errors: list[Exception] = []
