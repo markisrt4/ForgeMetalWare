@@ -234,6 +234,7 @@ class LiveReport(LiveProgress):
         self.restore_keys()
         if self.live is not None:
             console = self.live.console
+            final_view = self.dashboard() if self.events and not self.finalized else None
             try:
                 self.live.stop()
             except (OSError, RuntimeError, ValueError):
@@ -242,8 +243,22 @@ class LiveReport(LiveProgress):
                 self.live = None
             if not self.finalized and self.events:
                 self.finalized = True
-                for event in self.events:
-                    console.print(sanitize(f"{event.outcome:12} {event.name}  {event.elapsed:.2f}s"), markup=False)
+                if final_view is not None:
+                    console.print(final_view)
+                if self.advanced or self.history:
+                    for event in self.events:
+                        console.print(
+                            sanitize(f"{event.outcome:12} {display_stage(event.name, False)}  {event.elapsed:.2f}s"),
+                            markup=False,
+                        )
             for name, detail in self.failure_details.items():
-                print(f"Failed stage: {sanitize(name)}\n  {detail}", file=sys.stderr)
+                label = name.rsplit(": ", 1)[-1]
+                if (
+                    label == "Revalidation"
+                    and detail == "Inspect the full diagnostic log."
+                    and len(self.failure_details) > 1
+                ):
+                    print("Revalidation failed because a required stage failed.", file=sys.stderr)
+                    continue
+                print(f"Failed stage: {sanitize(label)}\n  {detail}", file=sys.stderr)
             self.failure_details.clear()
