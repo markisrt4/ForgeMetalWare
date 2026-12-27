@@ -248,6 +248,7 @@ def verify_interpreter(interpreter: Path, *, hosted: bool = False, tests: bool =
 def activated_environment(interpreter: Path) -> dict[str, str]:
     """Build a subprocess environment consistent with the selected interpreter."""
     environment = os.environ.copy()
+    environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     directory = interpreter.parent
     environment["PATH"] = os.pathsep.join((str(directory), environment.get("PATH", os.defpath)))
     environment.pop("PYTHONHOME", None)

@@ -48,6 +48,7 @@ def stage_name(command: list[str]) -> str:
         "mypy": "mypy",
         "pytest": "pytest",
         "build": "Package build",
+        "forge_ci.pip_maintenance": "Quality pip",
         "forge_ci.verify_tools": "Tool preflight",
         "forge_ci.dependencies": "Environment preflight",
         "forge_ci.revisions": "Dependency revisions",

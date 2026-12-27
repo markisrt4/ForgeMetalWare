@@ -103,7 +103,16 @@ def test_redirected_provision_preserves_commands(monkeypatch):
     monkeypatch.setattr(provision.subprocess, "run", runner)
     assert provision.main() == 0
     assert [call.args[0] for call in runner.call_args_list] == [
-        [sys.executable, "-m", "pip", "--isolated", "install", "-e", ".[test]"],
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "--isolated",
+            "--disable-pip-version-check",
+            "install",
+            "-e",
+            ".[test]",
+        ],
         [sys.executable, "-I", "-m", "forge_ci.dependencies"],
         [sys.executable, "-I", "-m", "forge_ci.verify_tools"],
     ]
@@ -237,6 +246,7 @@ def test_termux_provision_preserves_native_ruff(monkeypatch):
         "-m",
         "pip",
         "--isolated",
+        "--disable-pip-version-check",
         "install",
         "--only-binary=ruff",
         "-c",

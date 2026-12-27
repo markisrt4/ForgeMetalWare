@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 set -euo pipefail
+export PIP_DISABLE_PIP_VERSION_CHECK=1
 
 if [[ $# -lt 2 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [-- PROVISION_COMMAND [ARGS...]]" >&2
@@ -223,11 +224,8 @@ if [[ ! -d .venv-quality ]]; then
     rebuilding=1
     "$base_python" -I -m venv .venv-quality
 fi
-# Termux owns pip through its system package manager.
-if (( rebuilding )) && ! .venv-quality/bin/python -c 'import os, sys; sys.exit(not (sys.platform == "android" or "TERMUX_VERSION" in os.environ))'; then
-    .venv-quality/bin/python -m pip install --upgrade pip
-fi
-export PIP_DISABLE_PIP_VERSION_CHECK=1
+# The installed engine owns pip maintenance during setup-tools.
+export FORGE_CI_PIP_MODE=auto
 baseline_key=$(printf '%s' "$(pwd -P)" | sha256sum)
 baseline=".venv-quality/.forge-environment-${baseline_key%% *}.sha256"
 qualifying=1

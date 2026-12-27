@@ -13,6 +13,7 @@ runs:
       working-directory: source
       run: |
         set -euo pipefail
+        export PIP_DISABLE_PIP_VERSION_CHECK=1
         setup=$(python -I ../forge_ci/registry.py ../repositories.toml --quality-setup "$TARGET_REPO")
         requested_extras=$(python -I ../forge_ci/registry.py ../repositories.toml --quality-extras "$TARGET_REPO")
         if [[ "$setup" != standard ]]; then
@@ -47,6 +48,7 @@ runs:
         printf 'extras=%s\n' "$requested_extras" >> "$GITHUB_OUTPUT"
         [[ ! -e .venv-quality && ! -L .venv-quality ]]
         python -m venv .venv-quality
+        (cd .. && FORGE_CI_PIP_MODE=auto source/.venv-quality/bin/python -m forge_ci.pip_maintenance)
         project=.
         if [[ -n "$requested_extras" ]]; then
           project=".[$requested_extras]"
@@ -56,6 +58,7 @@ runs:
       working-directory: source
       run: |
         set -euo pipefail
+        export PIP_DISABLE_PIP_VERSION_CHECK=1
         version=0.12.4
         work=$(mktemp -d)
         trap 'rm -rf -- "$work"' EXIT
@@ -80,6 +83,7 @@ runs:
         QUALITY_EXTRAS: ${{ steps.project.outputs.extras }}
       run: |
         set -euo pipefail
+        export PIP_DISABLE_PIP_VERSION_CHECK=1
         verifier="$GITHUB_ACTION_PATH/../../../forge_ci/revisions.py"
         extras=()
         if [[ -n "$QUALITY_EXTRAS" ]]; then

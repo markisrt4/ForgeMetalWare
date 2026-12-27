@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install a user-local launcher backed by the maintained quality environment.
 set -euo pipefail
+export PIP_DISABLE_PIP_VERSION_CHECK=1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 python="$root/.venv-quality/bin/python"
 if [[ ! -x "$python" ]]; then

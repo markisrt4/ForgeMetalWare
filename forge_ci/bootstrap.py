@@ -15,7 +15,7 @@ from forge_ci.environment import (
 )
 
 
-def bootstrap(root: Path, arguments: list[str] | None = None) -> None:
+def bootstrap(root: Path, arguments: list[str] | None = None, *, update: bool = False) -> None:
     """Qualify an editable source install before retiring the old environment."""
     with (root / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)
@@ -33,13 +33,14 @@ def bootstrap(root: Path, arguments: list[str] | None = None) -> None:
     with recover_environment(directory, base) as python:
         env = activated_environment(python)
         env.update(FORGE_CI_PYTHON=str(python), FORGE_PROJECT_PYTHON=str(python))
+        env["FORGE_CI_PIP_MODE"] = "update" if update or arguments else "auto"
         baseline = baseline_path(root, directory)
         baseline.unlink(missing_ok=True)
 
         def run(*args: str) -> None:
             subprocess.run([str(python), "-I", "-m", *args], env=env, cwd=root, check=True)
 
-        pip = ("pip", "--isolated", "install")
+        pip = ("pip", "--isolated", "--disable-pip-version-check", "install")
         if requires:
             run(*pip, *requires)
         run(*pip, "--no-build-isolation", "--editable", ".")
@@ -55,8 +56,12 @@ def bootstrap(root: Path, arguments: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--update", action="store_true", help="Refresh isolated pip even on repeat provisioning"
+    )
+    options = parser.parse_args()
     try:
-        bootstrap(Path.cwd().resolve())
+        bootstrap(Path.cwd().resolve(), update=options.update)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Source bootstrap failed: {error}")

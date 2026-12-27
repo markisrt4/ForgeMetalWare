@@ -145,6 +145,7 @@ def provision(root: Path, runtime: Path) -> None:
         env.update(
             FORGE_CI_PYTHON=str(python),
             FORGE_PROJECT_PYTHON=str(python),
+            FORGE_CI_PIP_MODE="auto",
             PIP_CACHE_DIR=str(location("cache") / "pip"),
         )
         verify_interpreter(python)
@@ -206,6 +207,7 @@ def launch(name: str, args: list[str]) -> int:
     runtime = Path(receipt["directory"])
     env = dict(
         os.environ,
+        PIP_DISABLE_PIP_VERSION_CHECK="1",
         FORGE_PLATFORM_VERSION=receipt["version"],
         FORGE_PLATFORM_DIGEST=receipt["digest"],
         FORGE_RUNTIME=str(runtime),

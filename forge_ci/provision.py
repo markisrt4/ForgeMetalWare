@@ -164,6 +164,7 @@ def main() -> int:
             if argument.split("=", 1)[0] in forbidden:
                 parser.error(f"{argument}: incompatible with protected Termux native provisioning")
     environment = os.environ.copy()
+    environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     environment.pop("PYTHONPATH", None)
     environment.pop("PYTHONHOME", None)
     environment["PYTHONNOUSERSITE"] = "1"
@@ -218,7 +219,14 @@ def main() -> int:
                 )
                 log_path = log.name
             directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="forge-provision-"))
-            command = [sys.executable, "-m", "pip", "--isolated", "install"]
+            command = [
+                sys.executable,
+                "-m",
+                "pip",
+                "--isolated",
+                "--disable-pip-version-check",
+                "install",
+            ]
             constraints = args.constraints
             if android:
                 constraints = Path(directory) / "constraints.txt"

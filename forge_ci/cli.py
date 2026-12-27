@@ -63,6 +63,7 @@ def main(
     _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
+    os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
         with session():
@@ -410,12 +411,13 @@ def _main(
                 print(f"Correction receipt unavailable: {exc}", file=sys.stderr)
         return result
 
+    pip_command = [sys.executable, "-I", "-m", "forge_ci.pip_maintenance"]
     if args.action == "sync-tools":
         if args.extra:
             parser.error("--extra is only supported by setup")
         from forge_ci.verify_tools import sync_tools
 
-        result = sync_tools()
+        result = subprocess.call(pip_command, cwd=root) or sync_tools()
         if not result:
             print("Run forge-ci setup-tools to refresh environment qualification.")
         return result
@@ -547,6 +549,8 @@ def _main(
                     if sys.prefix == sys.base_prefix:
                         parser.error("Activate a dedicated quality virtual environment first")
                     baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
+                    if subprocess.call(pip_command, cwd=root):
+                        return 1
                     if host_readiness() or native_doctor(
                         config["language"], full=True, docs=native_docs is not None
                     ):
@@ -1018,6 +1022,7 @@ def _main(
         plan.insert(0, [*revision_command, "check"])
     if args.action in {"setup-tools", "setup"}:
         baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
+        plan.insert(0, pip_command)
         plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
     if args.action in {"validate", "fix"} and not correction_only:
         plan.extend(python_validation_hooks(root, architecture, validation_hooks))
