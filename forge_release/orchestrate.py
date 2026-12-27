@@ -121,7 +121,9 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
             if display:
                 display.mark("package-release.yml", "RUN")
                 display.announce()
-            result = publish_hosted(provider, sha, version, args.timeout, args.json, display=display)
+            result = publish_hosted(
+                provider, sha, version, args.timeout, args.json, display=display
+            )
             if display and result["state"] == "verified":
                 display.mark("package-release.yml", "PASS")
                 display.announce()
