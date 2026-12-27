@@ -246,8 +246,8 @@ def dashboard(self: LiveReport) -> Any:
             stats,
         ]
         if height >= 12:
-            rows.insert(3, grid)
-        if height >= 9 and self.planned:
+            rows.append(grid)
+        if height >= 9 and (self.planned or any(event.outcome == "WAIT" for event in events)):
             rows.insert(
                 1,
                 bar(
@@ -256,6 +256,11 @@ def dashboard(self: LiveReport) -> Any:
                     complete_style=progress_style,
                     finished_style=progress_style,
                 ),
+            )
+        if height >= 12 and self.pytest_active and self.pytest_percent is not None:
+            rows.insert(
+                4,
+                bar(total=100, completed=self.pytest_percent, complete_style=progress_style),
             )
         if height >= 8:
             rows.insert(
@@ -271,7 +276,7 @@ def dashboard(self: LiveReport) -> Any:
             )
         return panel(
             group(*rows),
-            title=rich_text("Forge CI", style=theme.TITLE),
+            title=rich_text("Validation", style=theme.TITLE),
             border_style=theme.BORDER,
         )
     activity = rich_text(
@@ -307,6 +312,7 @@ def dashboard(self: LiveReport) -> Any:
                 if self.planned
                 else []
             ),
+            stats,
             grid,
             *(
                 [rich_text(self.native_progress, style=theme.PRIMARY)]
@@ -315,7 +321,6 @@ def dashboard(self: LiveReport) -> Any:
             ),
             *(pytest_progress if self.show_pytest else []),
             panel(activity, title="Recent activity", height=activity_height),
-            stats,
             rich_text(
                 "Cancelling... Ctrl+C to force termination"
                 if self.cancelling
