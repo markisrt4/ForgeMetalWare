@@ -43,7 +43,7 @@ def test_host_runtime_never_becomes_project_environment(tmp_path, monkeypatch):
     from forge_ci import environment
 
     monkeypatch.delenv("FORGE_CI_PYTHON", raising=False)
-    monkeypatch.setattr(environment, "in_host_runtime", lambda: True)
+    monkeypatch.setenv("FORGE_RUNTIME", str(tmp_path / "host"))
     monkeypatch.setattr(environment.sys, "prefix", str(tmp_path / "host"))
     assert environment.selected_python(tmp_path) is None
     interpreter = quality_python(tmp_path)
