@@ -67,6 +67,8 @@ class LiveReport(LiveProgress):
         self.input_settings: Any = None
         self.title = title
         self.finalized = False
+        self.history = False
+        self.stage_times: dict[str, float] = {}
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
@@ -134,6 +136,8 @@ class LiveReport(LiveProgress):
                 keys = os.read(self.input_fd, 64)
                 if sum(key in b"aA" for key in keys) % 2:
                     self.advanced = not self.advanced
+                if sum(key in b"hH" for key in keys) % 2:
+                    self.history = not self.history
         except OSError:
             self.restore_keys()
 
@@ -235,12 +239,25 @@ class LiveReport(LiveProgress):
             max(0, active_index - visible_count + 1),
             max(0, total - visible_count),
         )
+        if self.history:
+            start = 0
         if start:
             grid.add_row("", rich_text(f"{start} earlier stages retained", style=theme.SECONDARY), "")
+        phase = ""
         for event in events[start : start + visible_count]:
+            name = event.name.rsplit(": ", 1)[-1]
+            section = (
+                "MAINTENANCE" if name.startswith("Correction") or "corrections" in name.lower()
+                else "PUBLICATION" if name in {"Publication", "Commit", "Push"}
+                else "ENVIRONMENT" if name in {"Dependency revisions", "Tool preflight", "Environment preflight"}
+                else "QUALIFICATION"
+            )
+            if section != phase and height >= 24:
+                grid.add_row("", rich_text(section, style=theme.NAVIGATION), "")
+                phase = section
             elapsed = event.elapsed
             if event.outcome == "RUN":
-                elapsed = time.monotonic() - self.stage_started
+                elapsed = now - self.stage_times.get(event.name, self.stage_started)
             grid.add_row(
                 rich_text(
                     {"PASS": "✓", "CACHED PASS": "↺", "FAIL": "✗", "RUN": "▶", "WAIT": "○"}.get(
@@ -248,10 +265,13 @@ class LiveReport(LiveProgress):
                     ) + (f" {event.outcome}" if self.advanced else ""),
                     style=styles.get(event.outcome, ""),
                 ),
-                rich_text(display_stage(event.name, self.advanced)),
+                rich_text(display_stage(event.name, self.advanced), style=theme.BODY),
                 "-" if event.outcome == "WAIT" else f"{elapsed:.2f}s",
             )
         stats = rich_text(no_wrap=True, overflow="ellipsis")
+        stats.append(f"✓ {counts['PASS'] + counts['CACHED PASS']}  ", style=theme.SUCCESS)
+        stats.append(f"! {counts['WARN']}  ", style=theme.WARNING)
+        stats.append(f"✗ {counts['FAIL']}  ", style=theme.ERROR)
         compact = width < 90 or narrow
         for key in (
             "PASS",
@@ -263,6 +283,8 @@ class LiveReport(LiveProgress):
             "CANCELLED",
             "WAIT",
         ):
+            if key in {"PASS", "CACHED PASS", "WARN", "FAIL"} and not self.advanced:
+                continue
             if compact and (not counts[key] or key == "WAIT"):
                 continue
             label = "CACHED" if compact and key == "CACHED PASS" else key
@@ -363,7 +385,7 @@ class LiveReport(LiveProgress):
                     if self.cancelling
                     else (
                         f"{'Advanced' if self.advanced else 'Standard'} | "
-                        + ("A: toggle | " if self.input_fd is not None else "")
+                        + ("A: details | H: history | " if self.input_fd is not None else "")
                         + "Ctrl+C to cancel"
                     ),
                     no_wrap=True,
@@ -421,12 +443,15 @@ class LiveReport(LiveProgress):
         if event.outcome == "RUN":
             self.error_excerpt = ""
             self.stage_started = time.monotonic()
+            self.stage_times[event.name] = self.stage_started
             if self.provision is not None:
                 self.provision.begin(event.name, self.stage_started)
             self.pytest_percent = None
             self.pytest_active = False
             self.pytest_failed = False
             self.native_progress = ""
+        elif event.elapsed == 0 and event.name in self.stage_times:
+            event = StageEvent(event.name, event.outcome, time.monotonic() - self.stage_times[event.name])
         for index, previous in enumerate(self.events):
             if previous.name == event.name and previous.outcome in {"WAIT", "RUN"}:
                 self.events[index] = event
@@ -480,7 +505,8 @@ class LiveReport(LiveProgress):
                 self.live = None
             if not self.finalized and self.events:
                 self.finalized = True
-                console.print(self.dashboard())
+                for event in self.events:
+                    console.print(sanitize(f"{event.outcome:12} {event.name}  {event.elapsed:.2f}s"), markup=False)
             for name, detail in self.failure_details.items():
                 print(f"Failed stage: {sanitize(name)}\n  {detail}", file=sys.stderr)
             self.failure_details.clear()
