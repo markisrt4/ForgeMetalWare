@@ -272,7 +272,7 @@ jobs:
   fast:
     permissions:
       contents: read
-    uses: markisrt4/ForgeMetalWare/.github/workflows/fast-quality.yml@FORGE_CI_COMMIT
+    uses: markisrt4/forge-devcore/.github/workflows/fast-quality.yml@FORGE_CI_COMMIT
 ```
 
 The reusable job checks out the consumer's revision and uses its
@@ -331,7 +331,7 @@ a maintainer can request the micro check after reviewing the workflow diff.
 
 Edit the shared body in `forge_ci/agent_policy.md`, bump `REVISION` in
 `forge_ci/agent_policy.py` and run `forge-ci consumer sync --agents-only`
-from the ForgeMetalWare checkout using the updated CLI. Commit the generated
+from the forge-devcore checkout using the updated CLI. Commit the generated
 root section with the source. SHA256 covers the UTF-8 body with LF line
 endings, including the final newline.
 

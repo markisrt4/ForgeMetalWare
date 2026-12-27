@@ -1,7 +1,7 @@
 # ForgeMetalWare
 
 ForgeMetalWare is the development, validation, security audit and release management platform.
-Its source repository is [markisrt4/ForgeMetalWare](https://github.com/markisrt4/ForgeMetalWare).
+Its source repository is [markisrt4/forge-devcore](https://github.com/markisrt4/forge-devcore).
 The independent public distribution repository remains [markisrt4/forge-ci-dist](https://github.com/markisrt4/forge-ci-dist).
 
 Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
@@ -420,7 +420,29 @@ reports include repository identity, the validation summary, the log location,
 and output from warning and failed stages only. Explicit `persist_logs = false`
 continues to disable persistence. Clipboard delivery does not affect gate status.
 
-## ForgeMetalWare development
+## forge-devcore source development
+
+From the checkout root on Linux or Termux, use the host Python (3.11 or
+newer) with venv and pip available. On Termux install the platform Ruff
+package first. No released Forge CI wheel or existing launcher is required.
+
+```bash
+python -m forge_ci.bootstrap
+.venv-quality/bin/forge-ci doctor
+```
+
+Bootstrap installs the build prerequisites from `pyproject.toml` into
+`.venv-quality`, installs the checkout editable and runs the existing
+`setup-tools` and baseline checks. It leaves system pip and native packages
+under platform control. Use the same command after moving or renaming the
+checkout, especially when an old launcher cannot start. Explicit local
+`setup` and `setup-tools` also recover a relocated source environment.
+The old environment stays under the adjacent setup lock until qualification
+succeeds and is restored on failure. Avoid editing shebangs or activation
+scripts. Read-only commands reject stale paths and report the affected file,
+recorded and expected paths, recovery command and diagnostic log. Temporary
+logs respect `TMPDIR`. Retrieve saved diagnostics with `forge-clipboard --last`.
+
 
 The installed package exposes `forge`, `forge-ci`, `forge-audit`, `forge-release` and `forge-clipboard`.
 See the [0.11.0 candidate checklist](docs/releases/0.11.0.md) for validation,

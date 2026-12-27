@@ -70,7 +70,8 @@ def release(args: argparse.Namespace) -> int:
 
     policy = profile(getattr(args, "profile", None))
     if not valid_repository(repo) or (
-        not repo.endswith(("/ForgeMetalWare", "/forge-ci")) and policy.get("distribution") != repo
+        not repo.endswith(("/forge-devcore", "/ForgeMetalWare", "/forge-ci"))
+        and policy.get("distribution") != repo
     ):
         raise ValueError("Expected an explicitly configured platform repository")
     targets = release_targets(root / "repositories.toml", repo.split("/")[0])

@@ -35,6 +35,29 @@ def quality_python(root: Path) -> Path:
     return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+class RelocatedEnvironment(ValueError):
+    """A recorded absolute path belongs to another checkout."""
+
+    def __init__(self, file: Path, stale: str, expected: Path, directory: Path) -> None:
+        self.directory = directory
+        root = directory.parent
+        recovery = (
+            "python -m forge_ci.bootstrap"
+            if (root / "forge_ci/bootstrap.py").is_file()
+            else "forge init --provision"
+        )
+        kind = (
+            "activation"
+            if file.name == "activate"
+            else "configuration"
+            if file.name == "pyvenv.cfg"
+            else "launcher"
+        )
+        super().__init__(
+            f"Quality environment relocated. Stale {kind} {file}\nRecorded path: {stale}\nExpected path: {expected}\nRecovery from {root}: {recovery}"
+        )
+
+
 def check_environment_path(interpreter: Path) -> None:
     """Reject incomplete or relocated virtual environments before execution."""
     directory = interpreter.parent.parent
@@ -50,7 +73,11 @@ def check_environment_path(interpreter: Path) -> None:
             and " -m venv " in value
             and not value.rstrip().endswith(" " + str(directory.resolve()))
         ):
-            raise ValueError("Quality environment relocated; rebuild with setup")
+            recorded = value.partition(" -m venv ")[2].strip()
+            start = recorded.find("/")
+            raise RelocatedEnvironment(
+                config, recorded[start:] if start >= 0 else recorded, directory.resolve(), directory
+            )
 
     activation = interpreter.parent / "activate"
     if activation.is_file():
@@ -63,8 +90,20 @@ def check_environment_path(interpreter: Path) -> None:
                     and Path(values[0]).is_absolute()
                     and Path(values[0]).resolve() != directory.resolve()
                 ):
-                    raise ValueError("Quality activation path is stale; rebuild with setup")
-    for name in ("forge-ci", "pip", "pytest", "mypy"):
+                    raise RelocatedEnvironment(
+                        activation, values[0], directory.resolve(), directory
+                    )
+    for name in (
+        "forge-ci",
+        "forge",
+        "forge-clipboard",
+        "forge-release",
+        "forge-audit",
+        "pip",
+        "pip3",
+        "pytest",
+        "mypy",
+    ):
         launcher = interpreter.parent / name
         if not launcher.is_file():
             continue
@@ -78,7 +117,9 @@ def check_environment_path(interpreter: Path) -> None:
             and target.name.startswith("python")
             and target.parent.resolve() != interpreter.parent.resolve()
         ):
-            raise ValueError(f"Quality launcher {name} is stale; rebuild with setup")
+            raise RelocatedEnvironment(
+                launcher, str(target), interpreter.parent / target.name, directory
+            )
 
 
 def provision(root: Path) -> Path:
@@ -237,7 +278,9 @@ def recover_environment(directory: Path, base_python: Path) -> Iterator[Path]:
             try:
                 check_environment_path(interpreter)
                 verify_interpreter(interpreter)
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                if isinstance(exc, RelocatedEnvironment):
+                    report_relocation(exc)
                 directory.rename(previous)
                 rebuilding = True
                 print(f"Rebuilding quality environment: {directory}", flush=True)
@@ -283,11 +326,57 @@ def require_baseline(root: Path, interpreter: Path | None = None) -> None:
         raise ValueError("Environment qualification failed; run setup-tools")
 
 
+def report_relocation(error: RelocatedEnvironment) -> None:
+    """Retain early failures even before the validation renderer is running."""
+    import sqlite3
+    import tempfile
+
+    from forge_ci.clipboard import copy
+    from forge_ci.clipboard_session import submit
+    from forge_core.diagnostic_store import DiagnosticStore
+    from forge_core.live_report import LiveReport
+
+    message = str(error)
+    print(message, file=sys.stderr, flush=True)
+    report = LiveReport(provisioning=True)
+    try:
+        if report.live is not None:
+            report.maintenance(message)
+    finally:
+        report.close()
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="forge-relocation-", suffix=".log", delete=False
+        ) as log:
+            log.write((message + "\n").encode())
+        detail = f"Diagnostic log: {log.name}"
+        print(detail, file=sys.stderr)
+        payload = (message + "\n" + detail + "\n").encode()
+        DiagnosticStore(error.directory.parent).append(payload)
+        submit(payload, copy)
+    except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
+
+
 def qualify_environment(
     root: Path, action: str, arguments: list[str], *, hosted: bool
 ) -> int | None:
     """Select and qualify the project interpreter before delegating any quality work."""
-    interpreter = selected_python(root)
+    try:
+        interpreter = selected_python(root)
+    except RelocatedEnvironment as exc:
+        if (
+            not hosted
+            and action in {"setup", "setup-tools"}
+            and exc.directory == root / ".venv-quality"
+            and (root / "forge_ci/bootstrap.py").is_file()
+        ):
+            from forge_ci.bootstrap import bootstrap
+
+            bootstrap(root, arguments)
+            return 0
+        report_relocation(exc)
+        raise
     if interpreter is None and (in_host_runtime() or not hosted):
         raise ValueError("No repository quality environment; run the repository bootstrap first.")
     selected = interpreter or Path(sys.executable)

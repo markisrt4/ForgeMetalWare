@@ -46,7 +46,7 @@ jobs:
       - name: Check out scoped validators
         uses: actions/checkout@v6
         with:
-          repository: ${{ github.repository == 'markisrt4/forge-ci' && github.repository || 'markisrt4/ForgeMetalWare' }}
+          repository: ${{ github.repository == 'markisrt4/forge-ci' && github.repository || 'markisrt4/forge-devcore' }}
           ref: 574d32d93d6182ad1e490f00645273aa2276f0f1
           persist-credentials: false
           path: validators
@@ -56,11 +56,11 @@ jobs:
           python-version: ${{ inputs.python-version }}
 
       - name: Install pinned Forge CI tools
-        if: github.repository != 'markisrt4/forge-ci' && github.repository != 'markisrt4/ForgeMetalWare'
+        if: github.repository != 'markisrt4/forge-ci' && github.repository != 'markisrt4/forge-devcore'
         run: FORGE_CI_REGISTER_COMMANDS=0 bash scripts/install_forge_ci.sh
 
       - name: Install Ruff for Forge CI's own check
-        if: github.repository == 'markisrt4/forge-ci' || github.repository == 'markisrt4/ForgeMetalWare'
+        if: github.repository == 'markisrt4/forge-ci' || github.repository == 'markisrt4/forge-devcore'
         run: |
           python -m venv .venv-quality
           .venv-quality/bin/python -m pip install ruff==0.17.6
