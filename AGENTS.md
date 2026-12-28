@@ -20,7 +20,7 @@ For C++ use PascalCase interface names ending in If, snake_case _if.hpp
 headers and _if.cpp implementations. Keep concrete classes in separate
 .hpp and .cpp files without the If suffix. Preserve C naming conventions.
 <!-- BEGIN FORGE-CI MANAGED POLICY -->
-<!-- revision: 3 sha256: afbf2fb477e2a8911168d8e47ae0765f50f843a79bb8b80c00710bc12442bb55 -->
+<!-- revision: 4 sha256: d4b3ada4e1613849e6530d8e1e3d0c73fcf7125afd06f4ab8e71ab2d8ed697e9 -->
 ## Forge CI development policy
 
 Define completion criteria and stay within approved scope. Inspect existing
@@ -28,6 +28,35 @@ implementations first and reuse available capabilities. Complete cohesive
 batches, review the changes and batch related corrections before requesting
 user validation. Separate release blockers from optional improvements.
 Defer unrelated work, cosmetic changes and speculative refactoring.
+
+### Mandatory Forge-first execution
+
+Use Forge DevCore as the authoritative interface for supported repository
+maintenance, automatic corrections, environment provisioning, quality
+validation, qualification and release orchestration.
+
+Do not substitute direct tool invocations, custom scripts or manual
+orchestration when equivalent Forge functionality exists.
+
+Prefer automatic safe corrections during authorized development validation.
+Reserve read-only validation for explicit review, exact-revision qualification
+and certification requirements.
+
+Exceptions are permitted only when:
+
+- Forge does not provide the required capability.
+- An existing Forge capability is defective or blocked.
+- Isolated diagnostics are necessary to investigate a failure.
+- The maintainer explicitly requests an alternative.
+
+Explain the exception, limit its scope and return to Forge-managed execution
+as soon as practical. Record missing or defective capabilities as improvement
+opportunities rather than establishing permanent workarounds.
+
+This policy does not grant execution or publication authorization. Preserve
+maintainer ownership of validation, qualification and release decisions.
+Use plain git push for authorized routine publication of development commits;
+do not invoke full qualification solely to push changes.
 
 ### Risk-based validation
 

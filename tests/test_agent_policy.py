@@ -55,6 +55,18 @@ class AgentPolicyTests(unittest.TestCase):
             self.command(0, "sync", "--agents-only")
             self.assertEqual(self.path.read_bytes(), (prefix + block.rstrip() + suffix).encode())
 
+    def test_forge_first_policy(self) -> None:
+        block = managed_policy()
+        for requirement in (
+            "Mandatory Forge-first execution",
+            "when equivalent Forge functionality exists",
+            "Exceptions are permitted only when",
+            "This policy does not grant execution or publication authorization",
+        ):
+            self.assertIn(requirement, block)
+        self.command(0, "sync", "--agents-only")
+        self.assertEqual(self.path.read_text(), block)
+
     def test_unsafe_sections(self) -> None:
         block = managed_policy()
         for bad in (BEGIN, END, END + "\n" + BEGIN, block * 2, BEGIN + "\n" + block, " " + block):
