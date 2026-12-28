@@ -58,7 +58,7 @@ def run_logged(
         runner = run_owned
         renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
-            kwargs["telemetry"] = lambda message: renderer.output((message + "\n").encode())
+            kwargs["telemetry"] = renderer.performance
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
@@ -218,7 +218,8 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
         status = record(
-            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile
+            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile,
+            performance=renderer.performance_records,
         )
         summary = validation_summary(results, status)
         if not (was_live and status):
