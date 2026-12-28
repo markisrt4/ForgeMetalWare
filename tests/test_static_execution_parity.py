@@ -29,6 +29,8 @@ def test_static_execution(tmp_path: Path, lines: int, exception: bool) -> None:
         f"size_exceptions = {str(exception).lower()}\n",
         encoding="utf-8",
     )
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
     size = validator("forge_ci.module_size", "--max-lines", "500", "--root", str(source))
     if exception:
         exceptions = root / "forge-ci-exceptions.toml"
