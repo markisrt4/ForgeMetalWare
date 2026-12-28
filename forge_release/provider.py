@@ -55,6 +55,7 @@ class Provider(Protocol):
     def workflows(self) -> list[Record]: ...
     def definition(self, path: str, revision: str) -> Record: ...
     def runs(self, branch: str, revision: str, workflow: str) -> list[Record]: ...
+    def history(self, workflow: str, created: str) -> list[Record]: ...
     def run(self, number: int) -> Record: ...
     def jobs(self, number: int) -> list[Record]: ...
     def logs(self, number: int, *, diagnostic: bool = False) -> str: ...
@@ -206,6 +207,15 @@ class GitHub:
         if not isinstance(rows, list):
             raise TypeError("Invalid workflow run response")
         return [row for row in rows if not revision or row["head_sha"] == revision][:20]
+
+    def history(self, workflow: str, created: str) -> list[Record]:
+        """Read bounded workflow history since the original release."""
+        query = urlencode({"branch": "main", "event": "workflow_dispatch", "created": ">=" + created})
+        endpoint = f"{self.base}/actions/workflows/{quote(workflow, safe='')}/runs?{query}"
+        rows = pages(endpoint, "workflow_runs")
+        if len(rows) >= 1000:
+            raise ValueError("Workflow history may be truncated; reconcile manually")
+        return rows
 
     def run(self, number: int) -> Record:
         return dict(request(f"{self.base}/actions/runs/{number}"))
