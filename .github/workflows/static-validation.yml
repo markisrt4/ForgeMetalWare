@@ -78,7 +78,7 @@ jobs:
             bash "$GITHUB_WORKSPACE/scripts/apply_candidate.sh" "$work/source" "$PATCH_SHA256"
           fi
           # Keep the container below the system service's delegated cgroup.
-          image=1027b00b5e347f838a953a6788820eaa24d51a61a13570020011bb85b86ae598
+          image=13e17ca0ff75e02948166f586b63a0c02b6d981beb9a9911aae1b86513a1f6a9
           current=$(cut -d: -f3 /proc/self/cgroup)
           [[ "$current" =~ ^(/system.slice/actions[.]runner[.][^/]+[.]service)/ ]]
           parent=${BASH_REMATCH[1]}
