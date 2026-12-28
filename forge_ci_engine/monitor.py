@@ -54,6 +54,11 @@ class StageMonitor:
                 previous = sample
                 temperature = sample.thermal.maximum_celsius
                 live = {
+                    "schema": 1,
+                    "backend": "forge-platform",
+                    "effective_cpus": bounds.effective_cpus,
+                    "swap_free_bytes": bounds.swap_free_bytes,
+                    "memory_pressure_avg10": bounds.memory_pressure_avg10,
                     "temperature_c": temperature,
                     "available_bytes": bounds.available_bytes,
                     "tree_rss_bytes": sample.tree.summed_rss_bytes if sample.tree else None,
@@ -70,8 +75,7 @@ class StageMonitor:
 
             config = api.SamplingConfig(limit("FORGE_SAMPLE_SECONDS", 5), None, 0)
             report = api.sample_periodically(capture, config, cancel=self.cancel)
-            if report.count:
-                self.summary = "Forge peaks " + json.dumps(asdict(report), sort_keys=True)
+            self.summary = "Forge peaks " + json.dumps(asdict(report), sort_keys=True)
         except Exception as exc:
             # Optional telemetry must never change a stage result.
             self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"
