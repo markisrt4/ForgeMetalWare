@@ -96,6 +96,6 @@ class StageMonitor:
             self.summary = "Forge peaks " + json.dumps(
                 {**asdict(report), "provenance": provenance}, sort_keys=True
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Optional telemetry must never change a stage result.
             self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"
