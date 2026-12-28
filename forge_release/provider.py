@@ -28,15 +28,19 @@ def failure_excerpt(logs: str) -> list[str]:
     )
 
     def priority(line: str) -> int:
-        if re.search(r"^(?:\\w+(?:Error|Exception):|.*?:\\d+(?::\\d+)?:\\s+(?:fatal )?error:)", line):
+        line = line.strip()
+        if re.search(
+            r"^(?:\w*(?:Error|Exception):|.*?:\d+(?::\d+)?:\s+(?:fatal )?error:)",
+            line,
+        ):
             return 0
         if re.search(r"validation outcome failure|blocked by|No such file or directory", line):
-            return 0
-        if re.search(r"(?i)warning:|\\b\\w*Warning\\b|^sha256:", line):
-            return 3
+            return 1
+        if re.search(r"(?i)warning:|\b\w*Warning\b|^sha256:", line):
+            return 4
         if "Process completed with exit code" in line:
-            return 2
-        return 1
+            return 3
+        return 2
 
     ranked = sorted(dict.fromkeys(messages), key=priority)
     return [" ".join(line.split())[:240] for line in ranked[:3]]
