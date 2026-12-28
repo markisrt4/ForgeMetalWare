@@ -175,7 +175,8 @@ def _main(
             try:
                 args.autonomous = correction_mode(args, hosted=hosted, forwarded=bool(forwarded))
             except (ValueError, TypeError, OSError) as exc:
-                parser.error(f"BLOCKED | {exc}")
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
     elif args.autonomous:
         parser.error("--autonomous requires standalone validate or fix")
     elif args.advanced and not args.dry_run and (args.repo / "forge-maintenance.toml").exists():
@@ -327,7 +328,10 @@ def _main(
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
-            parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
+            if args.autonomous:
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
+            parser.error(str(exc))
     start_dashboard()
     if args.autonomous:
         from forge_ci.maintenance import QualificationFailure, maintain
@@ -347,7 +351,8 @@ def _main(
             print(exc, file=sys.stderr)
             return exc.status
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
-            parser.error(f"Maintenance failed | {exc}")
+            print(f"Maintenance failed | {exc}", file=sys.stderr)
+            return 2
     if args.evidence_repository:
         from forge_release.evidence import qualify
 

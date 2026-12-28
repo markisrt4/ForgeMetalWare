@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from forge_ci.maintenance_inventory import describe
 from forge_ci.maintenance_paths import inventory, regular
 from forge_ci.policy import TOOL_VERSIONS
 
@@ -20,7 +21,7 @@ def reconcile(root: Path, config: dict[str, Any]) -> None:
 
     def target(name: str) -> Path:
         if name not in files or name == POLICY:
-            raise ValueError(f"Unmanaged target {name}")
+            raise ValueError(f"Unmanaged target {name} ({describe(root, name)})")
         return regular(root, name)
 
     for name, spec in config["managed"].items():

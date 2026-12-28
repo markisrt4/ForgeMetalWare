@@ -2,6 +2,7 @@
 
 ## 0.12.8 (unreleased)
 
+- Preserve Gitlinks, symlinks and excluded files across maintenance previews, corrections and rollback.
 - Preserve worker selection through fresh release qualification and identify cached receipts.
 - Use optional forge-platform capacity, live pytest telemetry and sampled peaks.
 - Add configurable resource limits and [pytest timing diagnostics](docs/performance-0.12.8.md).

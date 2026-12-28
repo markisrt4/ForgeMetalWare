@@ -15,9 +15,16 @@ from typing import Any
 from forge_ci.environment import activated_environment
 from forge_ci.maintenance_assets import POLICY, reconcile
 from forge_ci.maintenance_escapes import reconcile_escapes
+from forge_ci.maintenance_inventory import (
+    check_candidate,
+    entries,
+    isolate_links,
+    kind,
+    protected_entries,
+)
 from forge_ci.maintenance_paths import inventory, regular, rename
 from forge_ci.policy import TOOL_VERSIONS
-from forge_ci.publish import Publication, existing_snapshot, git, status
+from forge_ci.publish import Publication, existing_snapshot, git, staging_paths, status
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent, active_report
 
@@ -32,8 +39,8 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
         return False
     root = args.repo.resolve()
     path = root / POLICY
-    if path.is_symlink():
-        raise ValueError("Unsafe maintenance policy")
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"Unsafe maintenance policy {POLICY} ({kind(root, POLICY)})")
     if not path.exists():
         if requested:
             raise ValueError(f"Missing {POLICY}")
@@ -206,24 +213,32 @@ def maintain(
         if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
             raise ValueError("Maintenance authority denied")
         sha = git(root, "rev-parse", "HEAD").strip()
-        publication = Publication(root, include_existing=True) if push else None
+        original = entries(root)
+        gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
+        publication = (
+            Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
+        )
         with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
             candidate = Path(directory) / "candidate"
-            git(root, "clone", "--quiet", "--no-local", "--", str(root), str(candidate))
+            git(
+                root, "clone", "--quiet", "--no-local", "--no-recurse-submodules",
+                "--", str(root), str(candidate),
+            )
             if git(candidate, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Revision changed")
-            if any(
-                line.startswith(b"160000") for line in git(candidate, "ls-files", "-s").splitlines()
-            ) or any((candidate / name).is_symlink() for name in inventory(candidate)):
-                raise ValueError("Maintenance requires regular files")
+            if entries(candidate) != original:
+                raise ValueError("Index changed during maintenance")
+            protected = protected_entries(root, original)
+            isolate_links(candidate, original)
             names = rename(candidate, config["rename"], config["naming"])
             metrics["renames"] = len(names)
             for change in names:
                 announce("Rename " + change)
-            git(candidate, "add", "-A")
-            if len(inventory(candidate)) != len(inventory(root)):
+            opaque = tuple(name for name, entry in original.items() if entry.kind != "regular file")
+            git(candidate, "add", "-A", "--", *staging_paths(opaque))
+            allowed = check_candidate(candidate, protected)
+            if len(allowed) != len(original):
                 raise ValueError("Ignored or conflicting rename destination")
-            allowed = inventory(candidate)
             for index in range(config["passes"]):
                 metrics["passes"] = index + 1
                 label = f"Correction pass {index + 1}"
@@ -233,9 +248,8 @@ def maintain(
                 for correction in reconcile_escapes(candidate):
                     announce(correction)
                 code = correct(candidate)
-                git(candidate, "add", "-u")
-                if inventory(candidate) != allowed:
-                    raise ValueError("Unexpected path change")
+                git(candidate, "add", "-u", "--", *staging_paths(opaque))
+                check_candidate(candidate, protected, allowed)
                 after = git(candidate, "write-tree")
                 changed = git(
                     candidate,
@@ -281,7 +295,7 @@ def maintain(
             validation_env.pop("GIT_INDEX_FILE", None)
             expected = None
             try:
-                expected = existing_snapshot(root)
+                expected = existing_snapshot(root, gitlinks=gitlinks)
                 if expected[1] != patch:
                     raise ValueError("Candidate differs from planned changes")
                 if publication:
@@ -305,7 +319,7 @@ def maintain(
                 if result:
                     raise QualificationFailure(result)
                 if (
-                    existing_snapshot(root) != expected
+                    existing_snapshot(root, gitlinks=gitlinks) != expected
                     or git(root, "rev-parse", "HEAD").strip() != sha
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
@@ -315,7 +329,7 @@ def maintain(
                     try:
                         unchanged = (
                             expected is not None
-                            and existing_snapshot(root) == expected
+                            and existing_snapshot(root, gitlinks=gitlinks) == expected
                             and git(root, "rev-parse", "HEAD").strip() == sha
                         )
                     except (OSError, ValueError):
