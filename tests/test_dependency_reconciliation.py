@@ -75,7 +75,7 @@ def test_optional_missing_is_not_installed(tmp_path: Path) -> None:
         patch.object(revisions, "reconcile_requirements", return_value=True) as resolve,
     ):
         assert revisions.main(["sync", "--dry-run"], root=tmp_path) == 0
-    resolve.assert_called_once_with([], dry_run=True, json_output=False)
+    resolve.assert_called_once_with([], dry_run=True, json_output=False, replace_local=False)
 
 
 def test_protected_editable_blocks_resolution(tmp_path) -> None:
@@ -179,3 +179,50 @@ def test_vcs_repair_reports_expected_and_actual_revision(
         assert not revisions.reconcile_requirements([(dep, status)], dry_run=False)
     error = capsys.readouterr().err
     assert pin in error and stale in error
+
+
+def test_authorized_local_archive_repair(tmp_path: Path) -> None:
+    """Carry explicit replacement permission through the CLI to targeted pip repair."""
+    digest = "a" * 64
+    target = f"example @ https://example.invalid/example-1.0-py3-none-any.whl#sha256={digest}"
+    dep = revisions.parse_requirement(target, optional=False, extras=())
+    assert dep is not None
+    before = revisions.Status(
+        dep.name, digest, result="source-mismatch", version="1.0", provenance="local"
+    )
+    after = revisions.Status(
+        dep.name, digest, result="matching", version="1.0", provenance="archive", revision=digest
+    )
+    with (
+        patch.object(revisions, "declarations", return_value={dep.name: dep}),
+        patch.object(revisions, "inspect", side_effect=[before, before, after, after]),
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+        ) as run,
+    ):
+        assert revisions.main(["sync", "--replace-local", dep.name], root=tmp_path) == 0
+    commands = [call.args[0] for call in run.call_args_list]
+    assert len(commands) == 3
+    assert "--force-reinstall" not in commands[0]
+    assert "--force-reinstall" in commands[1]
+    assert "--no-deps" in commands[1]
+    assert commands[1][-1] == target
+
+
+def test_local_archive_repair_requires_authorization(tmp_path: Path) -> None:
+    """Reject local replacement before invoking pip without explicit permission."""
+    dep = revisions.parse_requirement(
+        "example @ https://example.invalid/example-1.0-py3-none-any.whl#sha256=" + "a" * 64,
+        optional=False,
+        extras=(),
+    )
+    assert dep is not None
+    before = revisions.Status(dep.name, "installed", result="source-mismatch", provenance="local")
+    with (
+        patch.object(revisions, "declarations", return_value={dep.name: dep}),
+        patch.object(revisions, "inspect", return_value=before),
+        patch.object(revisions.subprocess, "run") as run,
+    ):
+        assert revisions.main(["sync", dep.name], root=tmp_path) == 1
+        assert revisions.main(["sync", "--replace-local", "--dry-run", dep.name], root=tmp_path) == 0
+    run.assert_not_called()
