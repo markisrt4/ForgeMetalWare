@@ -349,6 +349,16 @@ def dashboard(self: LiveReport) -> Any:
                 finished_style=progress_style,
             ),
         ]
+    # Reserve the same viewport for active and inactive progress renderables.
+    frame_height = (
+        5
+        + grid.row_count
+        + activity_height
+        + len(performance)
+        + int(bool(self.planned and progress_total))
+        + int(bool(self.native_progress))
+        + (2 if self.show_pytest else 0)
+    )
     return panel(
         group(
             heading,
@@ -388,4 +398,5 @@ def dashboard(self: LiveReport) -> Any:
         ),
         title=rich_text("Forge CI", style=theme.TITLE),
         border_style=theme.BORDER,
+        height=frame_height,
     )
