@@ -58,9 +58,7 @@ def staging_paths(opaque: tuple[str, ...]) -> list[str]:
     return [".", *(f":(top,exclude,literal){name}" for name in opaque)]
 
 
-def existing_snapshot(
-    root: Path, *, gitlinks: tuple[str, ...] = ()
-) -> tuple[bytes, bytes]:
+def existing_snapshot(root: Path, *, gitlinks: tuple[str, ...] = ()) -> tuple[bytes, bytes]:
     """Capture final working tree contents without staging the real index."""
     if git(root, "ls-files", "--unmerged", "-z"):
         raise ValueError("Unresolved merge conflicts cannot be published")

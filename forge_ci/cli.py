@@ -1567,7 +1567,15 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
         status = record(
-            root, "python", results, status, log, labeled, repr(arguments), before, args.profile,
+            root,
+            "python",
+            results,
+            status,
+            log,
+            labeled,
+            repr(arguments),
+            before,
+            args.profile,
             performance=renderer.performance_records,
         )
         summary_text = validation_summary(

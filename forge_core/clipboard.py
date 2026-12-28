@@ -448,9 +448,7 @@ def redirected_file() -> str | None:
 
 def run_capture(command: list[str], args: argparse.Namespace) -> int:
     """Stream command output and retain a private log before clipboard delivery."""
-    with tempfile.NamedTemporaryFile(
-        prefix="forge-command-", suffix=".log", delete=False
-    ) as log:
+    with tempfile.NamedTemporaryFile(prefix="forge-command-", suffix=".log", delete=False) as log:
         path = Path(log.name)
         try:
             with subprocess.Popen(
@@ -482,9 +480,7 @@ def run_capture(command: list[str], args: argparse.Namespace) -> int:
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
             print(f"Diagnostic retention unavailable: {exc}", file=sys.stderr)
         payload = (
-            data
-            if args.full
-            else bounded_report(compact_pytest(summarize(report)), args.max_bytes)
+            data if args.full else bounded_report(compact_pytest(summarize(report)), args.max_bytes)
         )
         if not copy(payload, verify=args.verify):
             print("Clipboard unavailable; original log retained.", file=sys.stderr)
@@ -531,10 +527,20 @@ def main() -> int:
         if (
             not args.run
             or args.filename is not None
-            or any((
-                args.listen, args.summary, args.doctor, args.probe, args.last,
-                args.status, args.clear, args.history, args.json, args.active,
-            ))
+            or any(
+                (
+                    args.listen,
+                    args.summary,
+                    args.doctor,
+                    args.probe,
+                    args.last,
+                    args.status,
+                    args.clear,
+                    args.history,
+                    args.json,
+                    args.active,
+                )
+            )
         ):
             parser.error("--run requires a command and cannot be combined with other modes")
         return run_capture(args.run, args)

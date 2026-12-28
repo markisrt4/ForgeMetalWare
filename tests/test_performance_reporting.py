@@ -17,9 +17,7 @@ def test_weighted_stage_summary() -> None:
                 "schema_version": 1,
                 "count": 2,
                 "peaks": {"tree_summed_rss_bytes": 100, "minimum_available_bytes": 900},
-                "tree_cpu": {
-                    "average_percent": 200, "peak_percent": 300, "observed_seconds": 2
-                },
+                "tree_cpu": {"average_percent": 200, "peak_percent": 300, "observed_seconds": 2},
             },
         },
         {
@@ -28,29 +26,32 @@ def test_weighted_stage_summary() -> None:
                 "schema_version": 1,
                 "count": 3,
                 "peaks": {"tree_summed_rss_bytes": 200, "minimum_available_bytes": 800},
-                "tree_cpu": {
-                    "average_percent": 100, "peak_percent": 150, "observed_seconds": 8
-                },
+                "tree_cpu": {"average_percent": 100, "peak_percent": 150, "observed_seconds": 8},
             },
         },
     ]
     result = performance_summary(commands)
     assert result["samples"] == 5
     assert result["sampled_extrema"] == {
-        "tree_summed_rss_bytes": 200, "minimum_available_bytes": 800
+        "tree_summed_rss_bytes": 200,
+        "minimum_available_bytes": 800,
     }
     assert result["utilization"]["tree_cpu"] == {
-        "average_percent": 120, "peak_percent": 300, "observed_seconds": 10
+        "average_percent": 120,
+        "peak_percent": 300,
+        "observed_seconds": 10,
     }
     assert performance_by_stage(commands) == {"build": result}
 
 
 def test_missing_and_incompatible_observations() -> None:
-    result = performance_summary([
-        {"report": {"schema_version": 2, "count": 10}},
-        {"report": {"schema_version": 1, "count": 0}},
-        {"report": {"schema_version": 1, "count": 1, "peaks": {"temperature_celsius": None}}},
-    ])
+    result = performance_summary(
+        [
+            {"report": {"schema_version": 2, "count": 10}},
+            {"report": {"schema_version": 1, "count": 0}},
+            {"report": {"schema_version": 1, "count": 1, "peaks": {"temperature_celsius": None}}},
+        ]
+    )
     assert result["samples"] == 1
     assert result["sampled_extrema"] == {}
     assert result["utilization"] == {}

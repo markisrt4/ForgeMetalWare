@@ -249,9 +249,7 @@ def dashboard(self: LiveReport) -> Any:
             if isinstance(value, (int, float)):
                 parts.append(f"{label} {value / scale:.1f}{unit}")
         if parts:
-            performance = [
-                rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")
-            ]
+            performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
 
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:

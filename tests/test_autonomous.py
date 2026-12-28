@@ -543,7 +543,9 @@ def test_maintenance_error_without_usage(
 ) -> None:
     from forge_ci import cli
 
-    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(repo), "fix", "--dry-run", "--plain"])
+    monkeypatch.setattr(
+        sys, "argv", ["forge-ci", "--repo", str(repo), "fix", "--dry-run", "--plain"]
+    )
     monkeypatch.setattr(cli, "qualify_environment", Mock(return_value=None))
     failure = ValueError("Protected path changed: vendor/lib (Git submodule)")
     monkeypatch.setattr(maintenance, "maintain", Mock(side_effect=failure))

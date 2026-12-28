@@ -66,10 +66,13 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
             average = metric.get("average_percent")
             duration = metric.get("observed_seconds")
             peak = metric.get("peak_percent")
-            if not all(
-                type(value) in (int, float) and math.isfinite(value)
-                for value in (average, duration, peak)
-            ) or duration <= 0:
+            if (
+                not all(
+                    type(value) in (int, float) and math.isfinite(value)
+                    for value in (average, duration, peak)
+                )
+                or duration <= 0
+            ):
                 continue
             totals = utilization.setdefault(key, [0.0, 0.0, 0.0])
             totals[0] += average * duration

@@ -218,7 +218,15 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
         status = record(
-            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile,
+            root,
+            "native",
+            results,
+            status,
+            log,
+            labeled,
+            repr(sys.argv[1:]),
+            before,
+            profile,
             performance=renderer.performance_records,
         )
         summary = validation_summary(results, status)

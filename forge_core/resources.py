@@ -80,7 +80,11 @@ def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
 
 def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     """Read Linux telemetry without requiring privileged access."""
-    if proc == Path("/proc") and sysfs == Path("/sys") and "FORGE_FIXED_THERMAL_READING" not in os.environ:
+    if (
+        proc == Path("/proc")
+        and sysfs == Path("/sys")
+        and "FORGE_FIXED_THERMAL_READING" not in os.environ
+    ):
         try:
             return platform_capacity()
         except (ImportError, AttributeError, OSError, ValueError, TypeError, RuntimeError):

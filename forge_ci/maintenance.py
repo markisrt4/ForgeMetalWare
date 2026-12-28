@@ -226,35 +226,32 @@ def maintain(
         original = entries(root)
         gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
         initial = existing_snapshot(root, gitlinks=gitlinks) if local else None
-        publication = (
-            Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
-        )
+        publication = Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
         with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
             candidate = Path(directory) / "candidate"
             git(
-                root, "clone", "--quiet", "--no-local", "--no-recurse-submodules",
-                "--", str(root), str(candidate),
+                root,
+                "clone",
+                "--quiet",
+                "--no-local",
+                "--no-recurse-submodules",
+                "--",
+                str(root),
+                str(candidate),
             )
             if git(candidate, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Revision changed")
             committed = entries(candidate)
             opaque = tuple(
-                name for name, entry in committed.items()
-                if entry.kind != "regular file"
+                name for name, entry in committed.items() if entry.kind != "regular file"
             )
             if any(
                 original.get(name) != committed.get(name)
                 for name in set(original) | set(committed)
-                if name in opaque
-                or (
-                    name in original
-                    and original[name].kind != "regular file"
-                )
+                if name in opaque or (name in original and original[name].kind != "regular file")
             ):
                 raise ValueError("Existing changes to opaque index entries")
-            if opaque and git(
-                root, "--literal-pathspecs", "diff", "HEAD", "--", *opaque
-            ):
+            if opaque and git(root, "--literal-pathspecs", "diff", "HEAD", "--", *opaque):
                 raise ValueError("Existing changes to opaque working tree entries")
             if initial and initial[1]:
                 subprocess.run(
@@ -333,7 +330,9 @@ def maintain(
                 announce(f"{outcome} | preview only")
                 return 0
             changed_during_plan = (
-                existing_snapshot(root, gitlinks=gitlinks) != initial if local else bool(status(root))
+                existing_snapshot(root, gitlinks=gitlinks) != initial
+                if local
+                else bool(status(root))
             )
             if changed_during_plan or git(root, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Checkout changed during correction")

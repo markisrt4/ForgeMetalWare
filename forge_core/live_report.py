@@ -269,9 +269,7 @@ class LiveReport(LiveProgress):
             if kind == "live":
                 self.performance_latest = data
             elif len(self.performance_records) < 1024:
-                self.performance_records.append(
-                    {"stage": self.performance_stage, "report": data}
-                )
+                self.performance_records.append({"stage": self.performance_stage, "report": data})
         if self.parent is not None:
             self.parent.performance(message)
         elif self.live is None:
