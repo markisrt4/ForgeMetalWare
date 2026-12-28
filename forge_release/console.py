@@ -38,6 +38,7 @@ ACTIONS = (
     "artifacts",
     "dispatch",
     "resume",
+    "resume-certification",
     "cancel",
     "rerun",
     "ecosystem",
@@ -224,6 +225,10 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
                 for run in rows
             ]
         }
+    if action == "resume-certification":
+        from forge_release.certification_recovery import resume_certification
+
+        return resume_certification(provider, args, policy)
     if action == "dispatch":
         if args.workflow in {"resume-release.yml"}:
             raise ValueError("Use the dedicated release recovery path")
