@@ -98,7 +98,7 @@ def run_owned(
                 if summary:
                     try:
                         telemetry(summary)
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110
                         pass  # Optional reporting cannot change the command result.
 
         result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
