@@ -62,6 +62,7 @@ def run_owned(
     on_cancel: Callable[[], None] | None = None,
     input: str | bytes | None = None,
     telemetry: Callable[[str], None] | None = None,
+    start_monitor: Callable[[int, Callable[[str], None]], Callable[[], str]] | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Run a command with explicit subprocess-group ownership."""
@@ -73,13 +74,13 @@ def run_owned(
         start_new_session=os.name == "posix",
         **kwargs,
     ) as process:
-        monitor = None
-        if telemetry is not None:
-            from forge_ci_engine.monitor import StageMonitor
-
-            monitor = StageMonitor(process.pid, emit=telemetry)
-            monitor.start()
+        finish_monitor = None
         try:
+            if telemetry is not None and start_monitor is not None:
+                try:
+                    finish_monitor = start_monitor(process.pid, telemetry)
+                except Exception:  # noqa: BLE001, S110
+                    pass  # Optional monitoring must not prevent command execution.
             stdout, stderr = process.communicate(input=input, timeout=timeout)
         except KeyboardInterrupt:
             try:
@@ -93,13 +94,12 @@ def run_owned(
             process.wait()
             raise
         finally:
-            if monitor is not None and telemetry is not None:
-                summary = monitor.finish()
-                if summary:
-                    try:
+            if finish_monitor is not None and telemetry is not None:
+                try:
+                    if summary := finish_monitor():
                         telemetry(summary)
-                    except Exception:  # noqa: BLE001, S110
-                        pass  # Optional reporting cannot change the command result.
+                except Exception:  # noqa: BLE001, S110
+                    pass  # Optional reporting cannot change the command result.
 
         result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
         if check:
