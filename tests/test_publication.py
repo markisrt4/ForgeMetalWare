@@ -140,9 +140,11 @@ def test_hosted_publication_rejected(
     monkeypatch.setenv(hosted_flag, "true")
     before = git(checkout, "rev-parse", "HEAD")
     (checkout / "source.py").write_text("value=2\n")
-    with patch.object(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]):
-        with pytest.raises(SystemExit) as error:
-            main(_environment_checked=True)
+    with (
+        patch.object(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]),
+        pytest.raises(SystemExit) as error,
+    ):
+        main(_environment_checked=True)
     assert error.value.code == 2
     assert git(checkout, "rev-parse", "HEAD") == before
     assert git(checkout, "rev-parse", "@{upstream}") == before
