@@ -20,7 +20,19 @@ def failure_excerpt(logs: str) -> list[str]:
     """Extract bounded error lines before verbose build output can displace them."""
 
     messages = failed_diagnostics("\n".join(line.split("\t", 2)[-1] for line in logs.splitlines()))
-    return [" ".join(line.split())[:240] for line in messages[:3]]
+    def priority(line: str) -> int:
+        if re.search(r"^(?:\\w+(?:Error|Exception):|.*?:\\d+(?::\\d+)?:\\s+(?:fatal )?error:)", line):
+            return 0
+        if re.search(r"validation outcome failure|blocked by|No such file or directory", line):
+            return 0
+        if re.search(r"(?i)warning:|\\b\\w*Warning\\b|^sha256:", line):
+            return 3
+        if "Process completed with exit code" in line:
+            return 2
+        return 1
+
+    ranked = sorted(messages, key=priority)
+    return [" ".join(line.split())[:240] for line in ranked[:3]]
 
 
 class Provider(Protocol):
