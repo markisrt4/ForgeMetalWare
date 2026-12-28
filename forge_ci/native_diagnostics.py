@@ -19,12 +19,12 @@ from forge_ci.aggregate import diagnostic_ranges, validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
+from forge_ci_engine.monitor import StageMonitor
 from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
-from forge_ci_engine.monitor import StageMonitor
 from forge_core.process_control import run_owned
 
 _standard_runner = subprocess.run
