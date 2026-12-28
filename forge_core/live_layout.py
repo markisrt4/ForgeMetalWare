@@ -235,12 +235,35 @@ def dashboard(self: LiveReport) -> Any:
             short_activity(line, self.advanced), style=style, no_wrap=True, overflow="ellipsis"
         )
 
+    metrics = self.performance_latest
+    performance = []
+    if metrics:
+        parts = []
+        for key, label, scale, unit in (
+            ("tree_cpu_percent", "Tree CPU", 1, "%"),
+            ("available_bytes", "RAM free", 1024**2, " MiB"),
+            ("tree_rss_bytes", "Tree RSS", 1024**2, " MiB"),
+            ("temperature_c", "Temp", 1, " C"),
+        ):
+            value = metrics.get(key)
+            if isinstance(value, (int, float)):
+                parts.append(f"{label} {value / scale:.1f}{unit}")
+        if parts:
+            performance = [
+                rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")
+            ]
+
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
         active = events[active_index] if events else None
         status = display_stage(active.name, self.advanced) if active else ""
         if self.pytest_active:
-            status = f"{status} | {self.pytest_status()}"
+            if self.pytest_reported is not None and self.pytest_total is not None:
+                status = f"pytest {self.pytest_reported}/{self.pytest_total}"
+                if self.pytest_percent is not None:
+                    status += f" {self.pytest_percent}%"
+            else:
+                status = self.pytest_status()
         if active and active.outcome != "RUN":
             status = f"{active.outcome} {status}"
         if self.native_progress:
@@ -256,12 +279,18 @@ def dashboard(self: LiveReport) -> Any:
         if height < 6 or width < 24:
             return current
         rows = [
-            rich_text(self.title, style=theme.PRIMARY, no_wrap=True, overflow="ellipsis"),
+            rich_text(
+                self.title if len(self.title) < width else self.title.rsplit(" | ", 1)[-1],
+                style=theme.PRIMARY,
+                no_wrap=True,
+                overflow="ellipsis",
+            ),
             heading,
             current,
             stats,
         ]
         if height >= 12:
+            rows.extend(performance)
             rows.append(grid)
         if height >= 9 and self.planned and progress_total:
             rows.insert(
@@ -335,6 +364,7 @@ def dashboard(self: LiveReport) -> Any:
                 else []
             ),
             stats,
+            *performance,
             grid,
             *(
                 [rich_text(self.native_progress, style=theme.PRIMARY)]

@@ -1,4 +1,4 @@
-# Local validate and fix use this policy unless --no-fix is requested.
+# Ordinary fix and quality retain local edits. Transactions may publish when authorized.
 apply = true
 publish = true
 tools = true

@@ -15,9 +15,17 @@ from typing import Any
 from forge_ci.environment import activated_environment
 from forge_ci.maintenance_assets import POLICY, reconcile
 from forge_ci.maintenance_escapes import reconcile_escapes
+from forge_ci.maintenance_inventory import (
+    check_candidate,
+    entries,
+    isolate_links,
+    kind,
+    protected_entries,
+)
 from forge_ci.maintenance_paths import inventory, regular, rename
 from forge_ci.policy import TOOL_VERSIONS
-from forge_ci.publish import Publication, existing_snapshot, git, status
+from forge_ci.publish import Publication, existing_snapshot, git, staging_paths, status
+from forge_ci_engine.source_scope import configured_scope
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent, active_report
 
@@ -32,8 +40,8 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
         return False
     root = args.repo.resolve()
     path = root / POLICY
-    if path.is_symlink():
-        raise ValueError("Unsafe maintenance policy")
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"Unsafe maintenance policy {POLICY} ({kind(root, POLICY)})")
     if not path.exists():
         if requested:
             raise ValueError(f"Missing {POLICY}")
@@ -64,14 +72,16 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
     return True
 
 
-def policy(root: Path) -> dict[str, Any]:
+def policy(root: Path, *, local: bool = False) -> dict[str, Any]:
     """Require explicit authority for tool installs, file changes and publication."""
     if any(
         os.getenv(name) for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
     ):
         raise ValueError("Run maintenance outside Git hooks with a standard checkout")
-    if POLICY not in inventory(root) or status(root):
+    if POLICY not in inventory(root) or (not local and status(root)):
         raise ValueError("Maintenance requires a clean checkout and tracked forge-maintenance.toml")
+    if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
+        raise ValueError("Commit or restore policy edits before applying managed corrections")
     config = tomllib.loads(regular(root, POLICY).read_text())
     if config.keys() - {
         "apply",
@@ -111,7 +121,7 @@ def correct(root: Path) -> int:
     try:
         with chdir(root):
             sys.argv = ["forge-ci", "fix", "--plain"]
-            return main(_environment_checked=True, _correction_scope=True)
+            return main(_environment_checked=True, _correction_scope=True, _candidate=True)
     finally:
         sys.argv = saved
 
@@ -141,7 +151,7 @@ def revalidate(root: Path, env: dict[str, str], report: LiveReport) -> int:
 
 
 class QualificationFailure(ValueError):
-    """Propagate the original qualification status after transactional rollback."""
+    """Propagate qualification status independently of the correction outcome."""
 
     def __init__(self, status: int) -> None:
         super().__init__(f"Qualification failed ({status})")
@@ -186,8 +196,12 @@ def maintain(
     no_cache_results: bool = False,
     live_tests: bool = False,
     workers: str | None = None,
+    local_action: str | None = None,
 ) -> int:
-    """Correct a clean candidate and retain only qualified changes."""
+    """Apply a checked candidate and roll back failed transactional qualification."""
+    if local_action not in (None, "fix", "quality") or (local_action and push):
+        raise ValueError("Local correction mode cannot publish")
+    local = local_action is not None
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
     report = LiveReport(plain=plain, title=f"{root.name} | Repository maintenance")
@@ -198,32 +212,73 @@ def maintain(
         report.maintenance(message)
 
     outcome = "BLOCKED"
+    qualification = "skipped"
     metrics["publication"] = "not attempted"
     try:
-        config = policy(root)
-        if push is None:
+        config = policy(root, local=local)
+        if local:
+            push = False
+        elif push is None:
             push = not dry and config.get("publish") is True
         if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
             raise ValueError("Maintenance authority denied")
         sha = git(root, "rev-parse", "HEAD").strip()
-        publication = Publication(root, include_existing=True) if push else None
+        original = entries(root)
+        gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
+        initial = existing_snapshot(root, gitlinks=gitlinks) if local else None
+        publication = (
+            Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
+        )
         with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
             candidate = Path(directory) / "candidate"
-            git(root, "clone", "--quiet", "--no-local", "--", str(root), str(candidate))
+            git(
+                root, "clone", "--quiet", "--no-local", "--no-recurse-submodules",
+                "--", str(root), str(candidate),
+            )
             if git(candidate, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Revision changed")
+            committed = entries(candidate)
+            opaque = tuple(
+                name for name, entry in committed.items()
+                if entry.kind != "regular file"
+            )
             if any(
-                line.startswith(b"160000") for line in git(candidate, "ls-files", "-s").splitlines()
-            ) or any((candidate / name).is_symlink() for name in inventory(candidate)):
-                raise ValueError("Maintenance requires regular files")
+                original.get(name) != committed.get(name)
+                for name in set(original) | set(committed)
+                if name in opaque
+                or (
+                    name in original
+                    and original[name].kind != "regular file"
+                )
+            ):
+                raise ValueError("Existing changes to opaque index entries")
+            if opaque and git(
+                root, "--literal-pathspecs", "diff", "HEAD", "--", *opaque
+            ):
+                raise ValueError("Existing changes to opaque working tree entries")
+            if initial and initial[1]:
+                subprocess.run(
+                    ["git", "apply", "--index", "--binary"],
+                    cwd=candidate,
+                    input=initial[1],
+                    check=True,
+                )
+            baseline = entries(candidate)
+            if not local and baseline != original:
+                raise ValueError("Index changed during maintenance")
+            base_tree = git(candidate, "write-tree").strip().decode()
+            original_paths = set(baseline)
+            owned_before = set(configured_scope(candidate).files)
+            protected = protected_entries(candidate, baseline)
+            isolate_links(candidate, baseline)
             names = rename(candidate, config["rename"], config["naming"])
             metrics["renames"] = len(names)
             for change in names:
                 announce("Rename " + change)
-            git(candidate, "add", "-A")
-            if len(inventory(candidate)) != len(inventory(root)):
+            git(candidate, "add", "-A", "--", *staging_paths(opaque))
+            allowed = check_candidate(candidate, protected)
+            if len(allowed) != len(original_paths):
                 raise ValueError("Ignored or conflicting rename destination")
-            allowed = inventory(candidate)
             for index in range(config["passes"]):
                 metrics["passes"] = index + 1
                 label = f"Correction pass {index + 1}"
@@ -233,9 +288,8 @@ def maintain(
                 for correction in reconcile_escapes(candidate):
                     announce(correction)
                 code = correct(candidate)
-                git(candidate, "add", "-u")
-                if inventory(candidate) != allowed:
-                    raise ValueError("Unexpected path change")
+                git(candidate, "add", "-u", "--", *staging_paths(opaque))
+                check_candidate(candidate, protected, allowed)
                 after = git(candidate, "write-tree")
                 changed = git(
                     candidate,
@@ -255,19 +309,41 @@ def maintain(
                     break
             else:
                 raise ValueError("Correction limit reached without convergence")
-            patch = git(candidate, "diff", "--cached", "--binary", "--no-renames", "HEAD", "--")
-            changes = git(candidate, "diff", "--cached", "--name-status", "HEAD").decode()
+            affected = git(
+                candidate, "diff", "--cached", "--name-only", "--no-renames", "-z", base_tree
+            )
+            owned_after = set(configured_scope(candidate).files)
+            for item in affected.split(b"\0"):
+                if not item:
+                    continue
+                path = Path(os.fsdecode(item))
+                if (
+                    (str(path) in original_paths and path not in owned_before)
+                    or (str(path) in allowed and path not in owned_after)
+                    or path == Path(POLICY)
+                ):
+                    raise ValueError(f"Correction outside managed scope: {path}")
+            patch = git(candidate, "diff", "--cached", "--binary", "--no-renames", base_tree, "--")
+            planned = git(candidate, "diff", "--cached", "--binary", "--no-renames", "HEAD", "--")
+            changes = git(candidate, "diff", "--cached", "--name-status", base_tree).decode()
             metrics["changed_paths"] = len(changes.splitlines())
             announce(f"Planned {len(changes.splitlines())} paths | {len(names)} renames\n{changes}")
             if dry:
                 outcome = "PARTIAL" if patch else "UNCHANGED"
                 announce(f"{outcome} | preview only")
                 return 0
-            if status(root) or git(root, "rev-parse", "HEAD").strip() != sha:
+            changed_during_plan = (
+                existing_snapshot(root, gitlinks=gitlinks) != initial if local else bool(status(root))
+            )
+            if changed_during_plan or git(root, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Checkout changed during correction")
             env = activated_environment(Path(sys.executable))
             env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
             git(root, "read-tree", "HEAD", env=env)
+            if initial and initial[1]:
+                git(root, "add", "-A", "--", *staging_paths(gitlinks), env=env)
+                if git(root, "write-tree", env=env).strip().decode() != base_tree:
+                    raise ValueError("Working tree changed before correction")
             git(root, "update-index", "--refresh", env=env)
             if patch:
                 subprocess.run(
@@ -281,12 +357,23 @@ def maintain(
             validation_env.pop("GIT_INDEX_FILE", None)
             expected = None
             try:
-                expected = existing_snapshot(root)
-                if expected[1] != patch:
+                expected = existing_snapshot(root, gitlinks=gitlinks)
+                if expected[1] != planned or git(root, "rev-parse", "HEAD").strip() != sha:
+                    expected = None
                     raise ValueError("Candidate differs from planned changes")
+                correction_state = "retained" if local else "pending qualification"
+                announce(f"Corrections: {correction_state}" if patch else "Corrections: unchanged")
+                if local_action == "fix":
+                    outcome = "RETAINED" if patch else "UNCHANGED"
+                    announce("Qualification: skipped (fix only)")
+                    return 0
                 if publication:
                     publication.capture()
-                selected_profile = "full" if patch or profile != "smart" else "smart"
+                selected_profile = (
+                    profile
+                    if profile == "release"
+                    else ("full" if patch or profile != "smart" else "smart")
+                )
                 validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
                 validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
                     flag
@@ -301,21 +388,29 @@ def maintain(
                 announce(f"Revalidating all configured stages | {selected_profile}")
                 report.phase("Revalidation")
                 result = revalidate(root, validation_env, report)
+                qualification = "failed" if result else "passed"
                 report.phase("Repository maintenance")
-                if result:
-                    raise QualificationFailure(result)
                 if (
-                    existing_snapshot(root) != expected
+                    existing_snapshot(root, gitlinks=gitlinks) != expected
                     or git(root, "rev-parse", "HEAD").strip() != sha
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
-            except BaseException:
+                if result:
+                    announce(f"Qualification: failed ({result})")
+                    raise QualificationFailure(result)
+                announce("Qualification: passed")
+                if not local and patch:
+                    announce("Corrections: retained")
+            except BaseException as failure:
+                if local and isinstance(failure, QualificationFailure):
+                    outcome = "RETAINED" if patch else "UNCHANGED"
+                    raise
                 if patch:
                     unchanged = False
                     try:
                         unchanged = (
                             expected is not None
-                            and existing_snapshot(root) == expected
+                            and existing_snapshot(root, gitlinks=gitlinks) == expected
                             and git(root, "rev-parse", "HEAD").strip() == sha
                         )
                     except (OSError, ValueError):
@@ -372,6 +467,7 @@ def maintain(
         raise
     finally:
         metrics["outcome"] = outcome
+        metrics["qualification"] = qualification
         interactive = report.live is not None
         active_report.reset(token)
         report.close()
@@ -392,9 +488,10 @@ def maintain(
                         ],
                     }
                 ).encode()
-                payload = combined_pending(payload)
+                payload = combined_pending(payload, qualification_failed=qualification == "failed")
                 if b"\n" in payload:
-                    payload = f"Outcome: {outcome}\n".encode() + payload
+                    header = f"Outcome: {outcome} | Qualification: {qualification}\n"
+                    payload = header.encode() + payload
                 store.append(payload)
                 replace_pending(payload, copy)
             except (OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
@@ -461,7 +558,18 @@ def tools(root: Path, python: Path, *, push: bool = False) -> None:
                 env=env,
                 check=True,
             )
-        command = [str(python), "-I", "-m", "forge_ci", "setup-tools"]
+        from forge_ci.environment_health import project_required
+
+        action = "setup" if project_required(root) else "setup-tools"
+        if action == "setup":
+            config = tomllib.loads((root / "forge-ci.toml").read_text())
+            if config.get("profile") == "application" or config.get("consumer", {}).get(
+                "provision"
+            ):
+                raise ValueError(
+                    "Refresh project dependencies with the configured consumer setup"
+                ) from exc
+        command = [str(python), "-I", "-m", "forge_ci", action]
         report = active_report.get()
         if report is not None and report.live is not None:
             report.phase("Provisioning")

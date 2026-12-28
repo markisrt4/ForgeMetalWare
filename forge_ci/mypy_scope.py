@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tomllib
 from pathlib import Path
 
 from mypy import api
@@ -16,8 +17,29 @@ def scoped_arguments(root: Path, arguments: list[str]) -> list[str]:
     previous = Path.cwd()
     try:
         os.chdir(root)
-        sources, options = process_options(arguments)
         owned = set(validation_scope(root, root).files)
+        policy = root / "forge-ci.toml"
+        if policy.is_file() and not any(not arg.startswith("-") for arg in arguments):
+            config = tomllib.loads(policy.read_text())
+            manifest = root / "pyproject.toml"
+            data = tomllib.loads(manifest.read_text()) if manifest.is_file() else {}
+            mypy = data.get("tool", {}).get("mypy", {})
+            from configparser import ConfigParser
+
+            targets = {"files", "modules", "packages"}.intersection(mypy)
+            for name in ("mypy.ini", ".mypy.ini", "setup.cfg"):
+                path = root / name
+                if path.is_file():
+                    ini = ConfigParser(interpolation=None)
+                    ini.read(path)
+                    if "mypy" in ini:
+                        targets = {"files", "modules", "packages"}.intersection(ini["mypy"])
+                        break
+            if not targets:
+                quality = config.get("quality", {})
+                roots = quality.get("module_roots") or [quality.get("module_root", ".")]
+                arguments = [*arguments, *roots]
+        sources, options = process_options(arguments)
         files = set()
         for source in sources:
             if source.path is None:

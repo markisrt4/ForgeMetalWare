@@ -33,7 +33,9 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--fail-fast", action="store_true", help="Stop after the first failed stage"
     )
-    parser.add_argument("--extra", action="append", default=[])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--extra", action="append", default=[])
+    selection.add_argument("--no-extras", action="store_true")
     parser.add_argument("--advanced", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress validation stdout")
     parser.add_argument("--display", choices=("standard", "advanced"))
@@ -47,8 +49,9 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-fix", action="store_true", help="Run validate or fix read-only")
     parser.add_argument(
         "--autonomous",
+        "--transactional",
         action="store_true",
-        help="Explicitly request the default policy-driven validate/fix transaction",
+        help="Request managed correction and qualification with rollback on failure",
     )
     parser.add_argument(
         "--evidence-repository",

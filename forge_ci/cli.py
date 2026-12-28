@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import signal
 import sqlite3
@@ -19,6 +18,7 @@ from typing import IO, Any
 
 from forge_ci.aggregate import (
     MANDATORY_RUFF_RULES,
+    diagnostic_ranges,
     prerequisite,
     stage_name,
     stage_outcome,
@@ -56,6 +56,16 @@ from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
 
 
+def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
+    """Run fresh gates without recursively requesting evidence."""
+    argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "release", "--force"]
+    if plain:
+        argv.append("--plain")
+    if workers is not None:
+        argv.extend(["--workers", workers])
+    return argv
+
+
 def hosted_display() -> bool:
     """Keep hosted and streamed qualification output noninteractive."""
     return os.getenv("FORGE_STAGE_STREAM") == "1" or any(
@@ -68,6 +78,7 @@ def main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _candidate: bool = False,
     _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
@@ -97,6 +108,7 @@ def main(
                 _config=_config,
                 _publication=_publication,
                 _correction_scope=_correction_scope,
+                _candidate=_candidate,
                 _environment_checked=_environment_checked,
             )
     finally:
@@ -112,6 +124,7 @@ def _main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _candidate: bool = False,
     _environment_checked: bool = False,
 ) -> int:
     """Execute a configured repository's quality gates."""
@@ -126,6 +139,7 @@ def _main(
                     _config=_config,
                     _publication=_publication,
                     _correction_scope=_correction_scope,
+                    _candidate=_candidate,
                     _environment_checked=_environment_checked,
                 )
         finally:
@@ -139,6 +153,11 @@ def _main(
     args = parser.parse_args(arguments[:separator])
     if args.display is not None:
         os.environ["FORGE_CI_DISPLAY"] = args.display
+    local_action = (
+        args.action
+        if args.action in {"fix", "quality"} and not (args.autonomous or args.push or args.dry_run)
+        else None
+    )
     forwarded = arguments[separator + 1 :]
     if (
         args.advanced
@@ -170,6 +189,8 @@ def _main(
         args.action != "test" or hosted or args.suite or forwarded or args.push
     ):
         parser.error("--changed-tests requires standalone local test without other selections")
+    if args.no_extras and args.action != "setup":
+        parser.error("--no-extras requires setup")
     complete = validation_profile(
         parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
     )
@@ -182,7 +203,8 @@ def _main(
             try:
                 args.autonomous = correction_mode(args, hosted=hosted, forwarded=bool(forwarded))
             except (ValueError, TypeError, OSError) as exc:
-                parser.error(f"BLOCKED | {exc}")
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
     elif args.autonomous:
         parser.error("--autonomous requires standalone validate or fix")
     elif args.advanced and not args.dry_run and (args.repo / "forge-maintenance.toml").exists():
@@ -313,7 +335,7 @@ def _main(
 
     if _config is None and not _environment_checked:
         try:
-            if args.autonomous and not args.dry_run:
+            if args.autonomous and not args.dry_run and not local_action:
                 from forge_ci.environment import selected_python
                 from forge_ci.maintenance import tools
 
@@ -322,7 +344,11 @@ def _main(
                     start_dashboard()
                     tools(root, selected, push=args.push)
             delegation = arguments
-            if args.autonomous and "--autonomous" not in arguments[:separator]:
+            if (
+                args.autonomous
+                and not local_action
+                and not ({"--transactional", "--autonomous"} & set(arguments[:separator]))
+            ):
                 delegation = [*arguments[:separator], "--autonomous", *arguments[separator:]]
             delegated = qualify_environment(root, args.action, delegation, hosted=hosted)
             if delegated is not None:
@@ -334,8 +360,12 @@ def _main(
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
-            parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
-    start_dashboard()
+            if args.autonomous:
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
+            parser.error(str(exc))
+    if not args.autonomous:
+        start_dashboard()
     if args.autonomous:
         from forge_ci.maintenance import QualificationFailure, maintain
 
@@ -343,7 +373,8 @@ def _main(
             return maintain(
                 root,
                 dry=args.dry_run,
-                push=False if args.no_push else (True if args.push else None),
+                push=False if args.no_push or local_action else (True if args.push else None),
+                local_action=local_action,
                 plain=args.plain,
                 profile=args.profile,
                 no_cache_results=args.no_cache_results or args.force,
@@ -354,23 +385,14 @@ def _main(
             print(exc, file=sys.stderr)
             return exc.status
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
-            parser.error(f"Maintenance failed | {exc}")
+            print(f"Maintenance failed | {exc}", file=sys.stderr)
+            return 2
     if args.evidence_repository:
         from forge_release.evidence import qualify
 
         saved = sys.argv
         try:
-            sys.argv = [
-                "forge-ci",
-                "--repo",
-                str(root),
-                "validate",
-                "--profile",
-                "release",
-                "--force",
-            ]
-            if args.plain:
-                sys.argv.append("--plain")
+            sys.argv = qualification_argv(root, args.workers, args.plain)
             return qualify(
                 root,
                 args.evidence_repository,
@@ -477,7 +499,7 @@ def _main(
 
         result = subprocess.call(pip_command, cwd=root) or sync_tools()
         if not result:
-            print("Run forge-ci setup-tools to refresh environment qualification.")
+            print("Run forge-ci setup for project qualification or setup-tools for tools only.")
         return result
 
     try:
@@ -550,18 +572,18 @@ def _main(
                 python_config["consumer"] = consumer_settings
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
-                    return main(_config=python_config)
+                    return main(_config=python_config, _candidate=_candidate)
                 native_settings = config.get("native")
                 if (
                     args.action in {"docs", "docs-build"}
                     and isinstance(native_settings, dict)
                     and "documentation" not in native_settings
                 ):
-                    return main(_config=python_config)
-                python_status = main(_config=python_config)
+                    return main(_config=python_config, _candidate=_candidate)
+                python_status = main(_config=python_config, _candidate=_candidate)
                 if python_status == 130 or (python_status and args.fail_fast):
                     return python_status
-                native_status = main(_config=native_config)
+                native_status = main(_config=native_config, _candidate=_candidate)
                 if native_status == 130:
                     return 130
                 return int(bool(python_status or native_status))
@@ -703,7 +725,11 @@ def _main(
                     )
                 if args.action in {"build", "types", "test"}:
                     return run(root, roots, variants, args.action, clean=args.clean)
-                return format_sources(root, roots, fix=args.action != "check")
+                code = format_sources(root, roots, fix=args.action != "check")
+                if correction_only and not _candidate:
+                    print("Corrections: incomplete" if code else "Corrections: retained")
+                    print("Qualification: skipped (fix only)")
+                return code
             except (
                 TypeError,
                 ValueError,
@@ -793,20 +819,26 @@ def _main(
                     "wheel",
                 ],
             )
-        plan.append([*revision_command, "sync", "--environment", "quality"])
+        # Tool setup must not implicitly install the consumer dependency graph.
         plan.append([sys.executable, "-I", "-m", "forge_ci.dependencies"])
     elif args.action == "setup":
         if application:
             parser.error("Application dependencies require the existing project setup")
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
-        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", extra) for extra in args.extra):
-            parser.error("Invalid dependency extra")
+        from forge_ci.environment_health import current_install
+        from forge_ci.revisions import declarations, setup_extras
+
+        try:
+            args.extra = list(setup_extras(root, [] if args.no_extras else args.extra or None))
+            dependencies = declarations(root, tuple(args.extra))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        print("Selected project extras: " + (", ".join(args.extra) or "base only"))
         extras = ",".join(args.extra)
         target = f".[{extras}]" if extras else "."
         if android:
             from forge_ci.native_packages import PACKAGES
-            from forge_ci.revisions import declarations
 
             install = [
                 sys.executable,
@@ -819,7 +851,7 @@ def _main(
                 install.extend(["--constraints", str(constraint_path)])
             native = sorted(
                 name
-                for name, dep in declarations(root, tuple(args.extra)).items()
+                for name, dep in dependencies.items()
                 if name in PACKAGES and not dep.optional and not dep.source
             )
             for name in native:
@@ -832,13 +864,19 @@ def _main(
             if constraint_path is not None:
                 install.extend(["-c", str(constraint_path)])
         selected_extras = [value for extra in args.extra for value in ("--extra", extra)]
-        plan = [
-            [*revision_command, "protect", *selected_extras],
-            [*install, "-e", target],
-            [*revision_command, "sync", *selected_extras],
-            [*revision_command, "check", *selected_extras],
-            [sys.executable, "-I", "-m", "forge_ci.dependencies"],
-        ]
+        if not args.extra:
+            selected_extras = ["--no-extras"]
+        plan = []
+        if args.force or not current_install(root, tuple(args.extra)):
+            plan.extend(
+                [
+                    [*revision_command, "protect", *selected_extras],
+                    [*install, "-e", target],
+                    [*revision_command, "sync", *selected_extras],
+                ]
+            )
+        plan.append([*revision_command, "check", *selected_extras])
+        plan.append([sys.executable, "-I", "-m", "forge_ci.dependencies"])
         pins = []
         if testing.get("incremental"):
             pins.append(f"pytest-testmon=={VERSION}")
@@ -853,6 +891,9 @@ def _main(
         plan = architecture
     elif args.action == "size":
         if not size:
+            if config.get("quality", {}).get("module_size") == "disabled":
+                print("SKIP Module size disabled by repository policy")
+                return 0
             parser.error("Configure quality.module_root first")
         plan = size
     elif args.action in {"validate", "fix"}:
@@ -1003,7 +1044,11 @@ def _main(
                 if complete:
                     command.insert(3, "--forge-release-validation")
             command[3:3] = options
-            print("Pytest:", reason, flush=True)
+            print(
+                f"Pytest: profile={args.profile} requested={args.workers or 'auto'} "
+                f"allocated={options[1] if options else 1} {reason}",
+                flush=True,
+            )
             selected_tests: list[str] = []
             if args.changed_tests:
                 from forge_ci_engine.selection import changed_tests
@@ -1076,11 +1121,23 @@ def _main(
         "build",
         "doctor",
     }:
-        plan.insert(0, [*revision_command, "check"])
+        from forge_core.qualification import provisioned_extras
+
+        try:
+            selection = provisioned_extras(root) if not hosted else None
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        options = [arg for extra in selection or () for arg in ("--extra", extra)]
+        if selection == ():
+            options.append("--no-extras")
+        plan.insert(0, [*revision_command, "check", *options])
     if args.action in {"setup-tools", "setup"}:
         baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
         plan.insert(0, pip_command)
-        plan.append([sys.executable, "-I", "-m", "forge_ci.environment_health", "--record"])
+        record_args = ["--project", *selected_extras] if args.action == "setup" else []
+        plan.append(
+            [sys.executable, "-I", "-m", "forge_ci.environment_health", "--record", *record_args]
+        )
     if args.action in {"validate", "fix"} and not correction_only:
         plan.extend(python_validation_hooks(root, architecture, validation_hooks))
     publication = _publication
@@ -1285,6 +1342,8 @@ def _main(
             if cache_stage == "pytest":
                 executable_command = executable_command.copy()
                 stage_environment = environment.copy()
+                stage_environment["FORGE_PYTEST_REQUESTED"] = args.workers or "auto"
+                stage_environment["FORGE_PYTEST_PROFILE"] = args.profile or args.action
                 pytest_run = PytestRun(
                     StageCache(root, environment.copy()), events, cache_command, deadline
                 )
@@ -1367,6 +1426,14 @@ def _main(
                         except ProcessLookupError:
                             pass
 
+                    from forge_ci_engine.monitor import StageMonitor
+
+                    monitor = StageMonitor(
+                        process.pid,
+                        emit=renderer.performance,
+                    )
+                    if monitor:
+                        monitor.start()
                     timer = threading.Timer(deadline, terminate_test, args=(process, expired))
                     if deadline:
                         timer.start()
@@ -1412,6 +1479,11 @@ def _main(
                         timer.cancel()
                         if deadline:
                             timer.join()
+                        if monitor:
+                            summary = monitor.finish()
+                            if summary:
+                                renderer.performance(summary)
+                                log.write((summary + "\n").encode())
                     elapsed = time.monotonic() - started
                     outcome = f"signal {-result}" if result < 0 else f"exit {result}"
                     message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
@@ -1427,6 +1499,12 @@ def _main(
                         if args.action in {"validate", "fix", "docs", "docs-build"}
                         else ("FAIL" if result else "PASS")
                     )
+                    if (
+                        result == 3
+                        and "forge_ci.module_size" in command
+                        and "--advisory" in command
+                    ):
+                        outcome = "WARN"
                     if (
                         result == 1
                         and formatting == "advisory"
@@ -1506,16 +1584,20 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
         status = record(
-            root, "python", results, status, log, labeled, repr(arguments), before, args.profile
+            root, "python", results, status, log, labeled, repr(arguments), before, args.profile,
+            performance=renderer.performance_records,
         )
-        summary_text = validation_summary(results, status)
+        summary_text = validation_summary(
+            results, status, fix_only=correction_only, candidate=_candidate
+        )
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):
             print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
         if detailed:
-            summary = quality_report(root, log, labeled, summary_text, log_path)
+            focus = diagnostic_ranges(results, labeled)
+            summary = quality_report(root, log, focus, summary_text, log_path)
             if was_live:
                 print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
             try:

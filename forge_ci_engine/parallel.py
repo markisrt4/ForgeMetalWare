@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci_engine.history import history
-from forge_core.resources import detect
+from forge_core.resources import detect, reserve_mib
 
 
 def allocation(
@@ -46,12 +46,13 @@ def allocation(
     if os.getenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD") or importlib.util.find_spec("xdist") is None:
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
+    reserve = reserve_mib()
     count = capacity.workers(maximum, memory)
     explicit = requested is not None and requested != "auto"
     if explicit and not (capacity.hot or capacity.pressure or capacity.restricted):
         cpu = min(capacity.logical, capacity.affinity)
         quota = int(capacity.quota) if capacity.quota is not None else cpu
-        if capacity.available_mib is not None and capacity.available_mib >= 512:
+        if capacity.available_mib is not None and capacity.available_mib >= reserve:
             count = max(1, min(maximum, cpu, quota))
             if count > 1:
                 return ["-n", str(count), "--dist", strategy], (
@@ -68,14 +69,14 @@ def allocation(
             reasons.append("memory pressure")
         if capacity.restricted:
             reasons.append("nested worker or restricted platform")
-        if capacity.available_mib is None or capacity.available_mib < 512 + 2 * budget:
-            reasons.append(f"insufficient available memory (need {512 + 2 * budget} MiB)")
+        if capacity.available_mib is None or capacity.available_mib < reserve + 2 * budget:
+            reasons.append(f"insufficient available memory (need {reserve + 2 * budget} MiB)")
         return [], "serial: " + (
             ", ".join(reasons) or "CPU, affinity, load or quota limit"
         ) + f" ({capacity})"
     detail = ""
     if capacity.mobile:
-        detail = f"mobile cap 2, {capacity.available_mib} MiB available, 512 MiB reserved, "
+        detail = f"mobile cap 2, {capacity.available_mib} MiB available, {reserve} MiB reserved, "
     return [
         "-n",
         str(count),

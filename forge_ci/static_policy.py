@@ -3,7 +3,7 @@
 import tomllib
 from pathlib import Path
 
-from forge_ci.policy import DEFAULT_MODULE_LIMIT
+from forge_ci.policy import module_policy
 
 
 def verify_static_policy(
@@ -42,13 +42,13 @@ def verify_static_policy(
     if legacy_root is not None and not actual_doxygen:
         raise ValueError("Static policy mismatch: doxygen_root")
     expected_exceptions = "forge-ci-exceptions.toml" if exceptions == "true" else None
+    mode, _ = module_policy(quality)
     expected = {
         "module_root": module_root,
-        "max_module_lines": DEFAULT_MODULE_LIMIT,
         "module_exceptions": expected_exceptions,
     }
     for key, value in expected.items():
-        actual = quality.get(key, DEFAULT_MODULE_LIMIT if key == "max_module_lines" else None)
+        actual = quality.get(key)
         if actual != value:
             raise ValueError(f"Static policy mismatch: quality.{key}")
     if "module_roots" in quality:
@@ -60,5 +60,6 @@ def verify_static_policy(
     ):
         raise ValueError("Static policy mismatch: Markdown or Mermaid")
     stages = quality.get("stages", [])
-    if not isinstance(stages, list) or not {"docs", "size"}.issubset(stages):
+    required = {"docs"} if mode == "disabled" else {"docs", "size"}
+    if not isinstance(stages, list) or not required.issubset(stages):
         raise ValueError("Static policy mismatch: required validation stages")

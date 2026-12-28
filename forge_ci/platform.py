@@ -128,6 +128,9 @@ def provision(root: Path, runtime: Path) -> None:
 
     target = project_environment(root, runtime)
     settings = tomllib.loads((root / "forge-ci.toml").read_text())
+    from forge_ci.consumer_policy import preflight_policy
+
+    preflight_policy(root, settings)
     language = settings.get("language", "python")
     setup_installs_tools = (
         language in {"python", "mixed"}
@@ -150,7 +153,8 @@ def provision(root: Path, runtime: Path) -> None:
         )
         verify_interpreter(python)
         baseline = baseline_path(root, target)
-        baseline.unlink(missing_ok=True)
+        if not setup_installs_tools:
+            baseline.unlink(missing_ok=True)
 
         def run(action: str) -> None:
             subprocess.run(
@@ -170,6 +174,21 @@ def provision(root: Path, runtime: Path) -> None:
                 run("setup-tools")
             if language in {"python", "mixed"}:
                 verify_interpreter(python, tests=True)
+                if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
+                    subprocess.run(
+                        [
+                            str(python),
+                            "-I",
+                            "-m",
+                            "forge_ci.environment_health",
+                            "--record",
+                            "--project",
+                        ],
+                        cwd=root,
+                        env=env,
+                        stdout=sys.stderr,
+                        check=True,
+                    )
             if language == "mixed":
                 run("doctor")
         except BaseException:
@@ -197,6 +216,10 @@ def launch(name: str, args: list[str]) -> int:
             and args.index("--profile") + 1 < len(args)
         ):
             chosen = args[args.index("--profile") + 1]
+        elif name == "forge-release":
+            chosen = next(
+                (arg.split("=", 1)[1] for arg in args if arg.startswith("--profile=")), None
+            )
         limits = contract(root, profile(chosen))
     if os.getenv("FORGE_CHANNEL") and name != "forge" and not consumer:
         limits = requirements(limits, {"channel": os.environ["FORGE_CHANNEL"]})
@@ -258,6 +281,9 @@ def launch(name: str, args: list[str]) -> int:
 
 def main(arguments: list[str] | None = None) -> int:
     """Manage installations without altering consumer application environments."""
+    if (sys.argv[1:] if arguments is None else arguments) == ["--version"]:
+        print(f"forge {tool_version()}")
+        return 0
     parser = argparse.ArgumentParser(prog="forge")
     parser.add_argument(
         "action", choices=("install", "update", "version", "doctor", "rollback", "init", "profiles")
@@ -311,14 +337,20 @@ def main(arguments: list[str] | None = None) -> int:
             limits = contract(root, policy)
             if args.channel:
                 limits["channel"] = args.channel
-            state = snapshot()
+            state = snapshot(readonly=args.dry_run)
             report.update(executing=tool_version(), contract=limits, **state, **diagnostics(root))
             if args.action == "init":
                 from forge_ci.consumer import migrate
 
-                report["migration"] = migrate(root, apply=not args.dry_run, policy=policy)
+                if args.provision:
+                    report["provision"] = "project environment after policy preflight"
+                    if not args.dry_run:
+                        report["resolved"] = resolve(state, limits)
+                report["migration"] = migrate(
+                    root, apply=not args.dry_run, diff=args.dry_run, policy=policy
+                )
                 if not args.dry_run and any(
-                    value != "created" for value in report["migration"].values()
+                    value not in {"created", "updated"} for value in report["migration"].values()
                 ):
                     report["error"] = "Review consumer drift before provisioning"
                 elif args.provision and not args.dry_run:

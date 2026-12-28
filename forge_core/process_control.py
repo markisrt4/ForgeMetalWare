@@ -61,6 +61,7 @@ def run_owned(
     check: bool = False,
     on_cancel: Callable[[], None] | None = None,
     input: str | bytes | None = None,
+    telemetry: Callable[[str], None] | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Run a command with explicit subprocess-group ownership."""
@@ -72,6 +73,12 @@ def run_owned(
         start_new_session=os.name == "posix",
         **kwargs,
     ) as process:
+        monitor = None
+        if telemetry is not None:
+            from forge_ci_engine.monitor import StageMonitor
+
+            monitor = StageMonitor(process.pid, emit=telemetry)
+            monitor.start()
         try:
             stdout, stderr = process.communicate(input=input, timeout=timeout)
         except KeyboardInterrupt:
@@ -85,6 +92,14 @@ def run_owned(
             signal_process(process, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
             process.wait()
             raise
+        finally:
+            if monitor is not None and telemetry is not None:
+                summary = monitor.finish()
+                if summary:
+                    try:
+                        telemetry(summary)
+                    except Exception:
+                        pass  # Optional reporting cannot change the command result.
 
         result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
         if check:

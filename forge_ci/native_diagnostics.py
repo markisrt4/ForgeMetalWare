@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import IO, Any
 
-from forge_ci.aggregate import validation_summary
+from forge_ci.aggregate import diagnostic_ranges, validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
@@ -56,6 +56,9 @@ def run_logged(
     """Capture native tool output when a diagnostic session is active."""
     if runner is _standard_runner:
         runner = run_owned
+        renderer = _active_renderer.get()
+        if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
+            kwargs["telemetry"] = renderer.performance
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
@@ -215,7 +218,8 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
         status = record(
-            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile
+            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile,
+            performance=renderer.performance_records,
         )
         summary = validation_summary(results, status)
         if not (was_live and status):
@@ -223,7 +227,8 @@ def validate_native(
         log.write((summary + "\n").encode())
         log.flush()
         if status:
-            report = quality_report(root, log, labeled, summary, log.name)
+            focus = diagnostic_ranges(results, labeled)
+            report = quality_report(root, log, focus, summary, log.name)
             if was_live:
                 print(bounded_report(report).decode("utf-8", errors="replace"), flush=True)
             try:

@@ -58,6 +58,12 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         raise ValueError("Repository tree truncated; inspect language manually")
     paths = {entry["path"] for entry in tree["tree"] if entry["type"] == "blob"}
     cmake = sorted(path for path in paths if Path(path).name == "CMakeLists.txt")
+    manifest = python
+    python = python or any(
+        Path(path).suffix in {".py", ".pyi"}
+        and Path(path).parts[0] not in {"ci", "tests", "scripts"}
+        for path in paths
+    )
     native = bool(cmake)
     cpp = any(Path(path).suffix.lower() in {".cc", ".cpp", ".cxx"} for path in paths)
     language = (
@@ -70,7 +76,7 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         else "unknown"
     )
     extras: list[str] = []
-    if python:
+    if manifest:
         project_text = capture(
             root,
             "gh",
@@ -84,6 +90,10 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         extras = sorted(name for name in ("dev", "quality") if name in declared)
     return {
         "quality_extras": extras,
+        "needs_manifest": python and not manifest,
+        "profile": "application"
+        if python and not manifest and not any(path.endswith("/__init__.py") for path in paths)
+        else "library",
         "repository": repository,
         "branch": selected_branch,
         "revision": revision,
@@ -172,6 +182,20 @@ def main(arguments: list[str], *, root: Path) -> int:
                     native_root=args.native_root,
                     cmake_directory=args.cmake_directory,
                 )
+                if result.get("needs_manifest"):
+                    from forge_ci.consumer_policy import minimal_manifest
+
+                    files = result["proposed_files"]
+                    files["pyproject.toml"] = minimal_manifest(
+                        Path(args.repository), [args.module_root], result["profile"]
+                    )
+                    if result["profile"] == "application":
+                        from forge_ci.consumer_policy import render_policy
+
+                        settings = tomllib.loads(files["forge-ci.toml"])
+                        settings["profile"] = "application"
+                        settings["quality"]["stages"].remove("build")
+                        files["forge-ci.toml"] = render_policy(settings)
                 result["template_warning"] = "Review existing files before installation"
             if args.checkout and not args.apply:
                 raise ValueError("--checkout requires --apply")

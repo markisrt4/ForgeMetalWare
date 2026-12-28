@@ -210,9 +210,18 @@ def release(args: argparse.Namespace) -> int:
 
 def main() -> int:
     """Parse explicit release operations. Planning never calls GitHub."""
+    if sys.argv[1:] == ["--version"]:
+        from forge_core.platform import tool_version
+
+        print(f"forge-release {tool_version()}")
+        return 0
     from forge_release.console import ACTIONS, console
 
-    if len(sys.argv) > 1 and sys.argv[1] in {"--profile", "--repository", "--repo"}:
+    if len(sys.argv) > 1 and sys.argv[1].partition("=")[0] in {
+        "--profile",
+        "--repository",
+        "--repo",
+    }:
         return console(["dashboard", *sys.argv[1:]])
     if (len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty()) or (
         len(sys.argv) > 1 and sys.argv[1] in ACTIONS

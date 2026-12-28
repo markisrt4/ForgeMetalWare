@@ -86,7 +86,16 @@ case "${1:-}" in
     --repo) repo=${2:-.} ;;
     --repo=*) repo=${1#--repo=} ;;
 esac
-if [ -f "$repo/forge-ci.toml" ]; then
+action=${1:-}
+case "$action" in
+    --repo) action=${3:-} ;;
+    --repo=*) action=${2:-} ;;
+esac
+case "$action" in
+    --version|-V|version|init|policy-preflight|consumer) offline=1 ;;
+    *) offline=0 ;;
+esac
+if [ "$offline" = 0 ] && [ -f "$repo/forge-ci.toml" ]; then
     repo=$(cd -- "$repo" && pwd -P) || exit
     target="$repo/.venv-quality/bin/forge-ci"
     if [ -L "$repo/.venv-quality" ] || [ ! -x "$target" ]; then

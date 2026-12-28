@@ -1,33 +1,25 @@
 """Plan explicit, collision-free renames and reconcile literal references."""
 
 import ast
-import os
 import re
 import tempfile
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from forge_ci.publish import git
+from forge_ci.maintenance_inventory import describe, entries, kind
 from forge_ci_engine.source_scope import configured_scope
 
 
 def inventory(root: Path) -> set[str]:
-    """Only regular tracked paths may be rewritten."""
-    return {os.fsdecode(p) for p in git(root, "ls-files", "-z").split(b"\0") if p}
+    """Return all index names for collision detection, including opaque entries."""
+    return set(entries(root))
 
 
 def regular(root: Path, name: str) -> Path:
-    path = root / name
-    if (
-        not name
-        or path.is_absolute()
-        and not path.is_relative_to(root)
-        or path.resolve() != path
-        or not path.is_file()
-        or name != path.relative_to(root).as_posix()
-    ):
-        raise ValueError(f"Unsafe correction path {name}")
-    return path
+    actual = kind(root, name)
+    if actual != "regular file":
+        raise ValueError(f"Unsafe correction path {name} ({actual})")
+    return root / name
 
 
 def python_imports(text: str, old: str, new: str) -> str:
@@ -86,7 +78,8 @@ def rename(root: Path, rules: dict[str, str], styles: dict[str, str] | None = No
     if not rules and not styles:
         return []
     files = inventory(root)
-    owned = set(configured_scope(root).files)
+    owned = set(configured_scope(root).files) & {Path(p) for p in files}
+    writable = {path.as_posix() for path in owned}
     rules = {**conventions(owned, styles or {}), **rules}
     moves: dict[str, str] = {}
     references: dict[str, str] = {}
@@ -114,23 +107,23 @@ def rename(root: Path, rules: dict[str, str], styles: dict[str, str] | None = No
             p.casefold() == new.casefold() or p.casefold().startswith(new.casefold() + "/")
             for p in files - matches
         ):
-            raise ValueError(f"Rename collision {new}")
+            raise ValueError(f"Rename collision {new} ({describe(root, new)})")
         if old in files and Path(old).suffix != Path(new).suffix:
             raise ValueError("Cannot change file type")
         for p in matches:
             if Path(p) not in owned:
-                raise ValueError(f"Excluded rename {p}")
+                raise ValueError(f"Excluded rename {p} ({describe(root, p)})")
             regular(root, p)
             moves[p] = new + p[len(old) :]
         a, b = Path(old).name, Path(new).name
-        if any(a in Path(p).parts for p in files - matches) or a in references:
+        if any(a in Path(p).parts for p in writable - matches) or a in references:
             raise ValueError(f"Ambiguous reference {a}")
         references[a] = b
         if old.endswith(".py") or any(p.endswith(".py") for p in matches):
             key = Path(a).stem
             if any(
                 key in (*Path(p).parent.parts, Path(p).stem)
-                for p in files - matches
+                for p in writable - matches
                 if p.endswith(".py")
             ):
                 raise ValueError(f"Ambiguous module {key}")
@@ -144,7 +137,7 @@ def rename(root: Path, rules: dict[str, str], styles: dict[str, str] | None = No
     ):
         raise ValueError("Overlapping rename targets")
     pattern = re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, references)) + r")(?![\w-])")
-    for name in sorted(files - {"forge-maintenance.toml"}):
+    for name in sorted(writable - {"forge-maintenance.toml"}):
         path = regular(root, name)
         raw = path.read_bytes()
         if b"\0" in raw:
@@ -171,8 +164,6 @@ def rename(root: Path, rules: dict[str, str], styles: dict[str, str] | None = No
 
         updated = pattern.sub(replace, text)
         if updated.encode() != raw:
-            if Path(name) not in owned:
-                raise ValueError(f"Reference outside correction scope {name}")
             path.write_bytes(updated.encode())
     with tempfile.TemporaryDirectory(dir=root) as directory:
         for i, (source, target) in enumerate(moves.items()):

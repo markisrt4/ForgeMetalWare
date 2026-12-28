@@ -71,6 +71,7 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
                     "revision": sha,
                     "exit_code": status,
                     "recovery": "Inspect the local transcript, correct the failed stage and repeat release.",
+                    "error": f"Local qualification exited {status}; inspect Forge diagnostic logs",
                 }
         require_local(repo, sha)
         if display:

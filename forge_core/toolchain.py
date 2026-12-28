@@ -24,10 +24,11 @@ def platform_tool(name: str) -> str | None:
     candidates: tuple[str, ...] = (name,)
     if name in {"clang", "clang++", "clang-format", "clang-tidy"}:
         candidates = (f"{name}-18", name)
-    for candidate in candidates:
-        tool = shutil.which(candidate, path=str(directory)) or shutil.which(candidate)
-        if tool is not None:
-            return os.path.abspath(tool)
+    for search in (str(directory), None):
+        for candidate in candidates:
+            tool = shutil.which(candidate, path=search)
+            if tool is not None:
+                return os.path.abspath(tool)
     return None
 
 

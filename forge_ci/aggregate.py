@@ -69,9 +69,24 @@ def stage_name(command: list[str]) -> str:
     return command_summary("+ " + " ".join(command)).removeprefix("+ ")
 
 
-def validation_summary(results: list[tuple[str, str, float, int | None]], status: int) -> str:
+def diagnostic_ranges(
+    results: list[tuple[str, str, float, int | None]], labeled: list[tuple[str, int, int]]
+) -> list[tuple[str, int, int]]:
+    """Reserve the report budget for failures before advisory findings."""
+    failures = {name for name, state, _, _ in results if state in {"FAIL", "CANCELLED"}}
+    return [entry for entry in labeled if entry[0] in failures] or labeled
+
+
+def validation_summary(
+    results: list[tuple[str, str, float, int | None]],
+    status: int,
+    *,
+    fix_only: bool = False,
+    candidate: bool = False,
+) -> str:
     """Render stage outcomes and the aggregate exit status."""
-    lines = ["Forge CI Validation Summary", "=" * 40]
+    title = "Forge CI Correction Summary" if fix_only else "Forge CI Validation Summary"
+    lines = [title, "=" * 40]
     for name, outcome, elapsed, code in results:
         detail = "not executed" if code is None else f"exit {code}"
         lines.append(f"{outcome:4}  {name} ({elapsed:.2f}s; {detail})")
@@ -93,5 +108,12 @@ def validation_summary(results: list[tuple[str, str, float, int | None]], status
     overall = "CANCELLED" if status == 130 else "FAILED" if status else "PASSED"
     if not status and any(row[1] == "WARN" for row in results):
         overall = "PASSED WITH WARNINGS"
+    corrections = [row for row in results if row[0].endswith("corrections")]
+    if corrections:
+        completed = all(row[1] in {"PASS", "WARN"} for row in corrections)
+        changes = "candidate prepared" if candidate else "retained"
+        lines.append(f"Corrections: {changes}" if completed else "Corrections: incomplete")
+        qualification = "skipped" if fix_only else "failed" if status else "passed"
+        lines.append(f"Qualification: {qualification}")
     lines.extend([f"Overall result: {overall}", f"Exit code: {status}"])
     return "\n".join(lines)

@@ -67,6 +67,7 @@ def qualification_report(data: bytes) -> bytes:
     """Keep unsuccessful stage bodies and the outer qualification diagnostics."""
     outside = bytearray()
     stages = bytearray()
+    warnings = bytearray()
     pending = bytearray()
     active = ""
     for line in data.splitlines(keepends=True):
@@ -83,12 +84,13 @@ def qualification_report(data: bytes) -> bytes:
             active = name
         elif name == active:
             if outcome not in {"PASS", "CACHED PASS", "SKIP"}:
-                stages.extend(f"--- Forge stage: {name} ---\n".encode())
-                stages.extend(compact_pytest(bytes(pending)))
+                target = warnings if outcome == "WARN" else stages
+                target.extend(f"--- Forge stage: {name} ---\n".encode())
+                target.extend(compact_pytest(bytes(pending)))
             pending.clear()
             active = ""
     outside.extend(pending)
     header = compact_pytest(bytes(outside))
-    if stages and header and not header.endswith(b"\n"):
+    if (stages or warnings) and header and not header.endswith(b"\n"):
         header += b"\n"
-    return header + bytes(stages)
+    return header + bytes(stages or warnings)

@@ -5,6 +5,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 MIB = 1024**2
 
@@ -37,6 +38,7 @@ class Capacity:
     peak_millicelsius: int | None = None
     peak_zone: str | None = None
     excluded_trip: str | None = None
+    source: str = "standalone"
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
         """Reserve memory for the controller and avoid parallelism under pressure."""
@@ -56,7 +58,7 @@ class Capacity:
                 maximum,
                 cpu,
                 int(self.quota) if self.quota is not None else cpu,
-                (self.available_mib - 512) // memory,
+                (self.available_mib - reserve_mib()) // memory,
             ),
         )
 
@@ -78,6 +80,11 @@ def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
 
 def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     """Read Linux telemetry without requiring privileged access."""
+    if proc == Path("/proc") and sysfs == Path("/sys") and "FORGE_FIXED_THERMAL_READING" not in os.environ:
+        try:
+            return platform_capacity()
+        except (ImportError, AttributeError, OSError, ValueError, TypeError, RuntimeError):
+            pass
     logical = os.cpu_count() or 1
     try:
         affinity = len(os.sched_getaffinity(0))
@@ -129,11 +136,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         pressure = float(read(proc / "pressure/memory").split("avg10=")[1].split()[0]) >= 10
     except (ValueError, IndexError):
         pressure = False
-    mobile = (
-        sys.platform == "android"
-        or bool(os.getenv("TERMUX_VERSION"))
-        or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
-    )
+    mobile = is_mobile()
     # Retain the conservative cutoff across all readable thermal zones.
     peak: int | None = None
     peak_zone: str | None = None
@@ -166,7 +169,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         peak = value
         kind = kind[:48]
         peak_zone = f"{zone} ({kind or 'unknown'})"
-    hot = peak is not None and peak >= 85000
+    hot = peak is not None and peak >= thermal_limit()
     return Capacity(
         logical,
         affinity,
@@ -182,4 +185,60 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         peak,
         peak_zone,
         ", ".join(excluded) or None,
+    )
+
+
+def limit(name: str, default: int) -> int:
+    value = os.getenv(name, "")
+    if len(value) <= 8 and value.isascii() and value.isdecimal():
+        return int(value) or default
+    return default
+
+
+def reserve_mib() -> int:
+    return limit("FORGE_MEMORY_RESERVE_MIB", 512)
+
+
+def thermal_limit() -> int:
+    return limit("FORGE_THERMAL_LIMIT_C", 85) * 1000
+
+
+def performance_api() -> ModuleType:
+    """Optional dependency, including compatibility with older platform installs."""
+    from importlib import import_module
+
+    return import_module("forge_platform.performance")
+
+
+def platform_capacity() -> Capacity:
+    api = performance_api()
+    sample = api.LinuxPerformanceBackend().snapshot()
+    bounds = api.resource_bounds(sample)
+    logical = sample.cpu.logical_count or os.cpu_count() or 1
+    sensor = max(sample.thermal.sensors, key=lambda s: s.temperature_celsius, default=None)
+    peak = round(sensor.temperature_celsius * 1000) if sensor else None
+    available = bounds.available_bytes
+    return Capacity(
+        logical,
+        sample.cpu.affinity_count or logical,
+        bounds.physical_cores,
+        bounds.effective_cpus,
+        available // MIB if available is not None else None,
+        (bounds.swap_free_bytes or 0) // MIB,
+        sample.load.one if sample.load else 0.0,
+        (bounds.memory_pressure_avg10 or 0) >= 10,
+        peak is not None and peak >= thermal_limit(),
+        sys.platform in {"emscripten", "wasi"} or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        is_mobile(),
+        peak,
+        sensor.zone if sensor else None,
+        source="forge-platform",
+    )
+
+
+def is_mobile() -> bool:
+    return (
+        sys.platform == "android"
+        or bool(os.getenv("TERMUX_VERSION"))
+        or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
     )
