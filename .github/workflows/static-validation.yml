@@ -93,6 +93,10 @@ jobs:
           actual=$(cut -d: -f3 "/proc/$pid/cgroup")
           echo "Container cgroup: $actual"
           [[ "$actual" == "$parent/"* ]]
+          if ! podman --cgroup-manager=cgroupfs exec "$name" python3 -I -B -c 'import subprocess, tomllib; subprocess.run(["git", "--version"], check=True)'; then
+            echo "Static image dependency preflight failed: $image requires Python TOML support and Git." >&2
+            exit 1
+          fi
           podman --cgroup-manager=cgroupfs rm -f --time 0 "$name"
           token=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$token"
