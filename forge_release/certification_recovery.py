@@ -65,6 +65,26 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         ):
             raise ValueError("Retry requires a failed recovery for this exact release")
         args.input.append(f"retry_run={args.retry_run}")
+    prefix = f"Resume release / certification / {args.version} / {number} / "
+    history = provider.history("resume-release.yml", original["created_at"])
+    matching = [
+        row
+        for row in history
+        if str(row.get("display_title", "")).startswith(prefix)
+        and row.get("repository", {}).get("full_name") == args.repository
+        and row.get("head_repository", {}).get("full_name") == args.repository
+        and row.get("path") == ".github/workflows/resume-release.yml"
+        and row.get("event") == "workflow_dispatch"
+        and row.get("head_branch") == "main"
+    ]
+    if matching:
+        latest = max(matching, key=lambda row: int(row["id"]))
+        if any(row.get("status") != "completed" for row in matching):
+            raise ValueError("Recovery already active; watch the existing run")
+        if any(row.get("conclusion") == "success" for row in matching):
+            raise ValueError("Recovery already succeeded; inspect existing evidence")
+        if latest["id"] != args.retry_run:
+            raise ValueError("Retry requires --retry-run for the latest failed recovery")
     submission = submit_workflow(provider, args)
     result = dict(submission, publication="succeeded", original_run=number)
     if submission["state"] != "confirmed":
