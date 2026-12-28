@@ -1365,7 +1365,7 @@ def _main(
 
                     monitor = StageMonitor(
                         process.pid,
-                        emit=lambda message: renderer.output((message + "\n").encode()),
+                        emit=renderer.performance,
                     )
                     if monitor:
                         monitor.start()
@@ -1417,7 +1417,7 @@ def _main(
                         if monitor:
                             summary = monitor.finish()
                             if summary:
-                                renderer.output((summary + "\n").encode())
+                                renderer.performance(summary)
                                 log.write((summary + "\n").encode())
                     elapsed = time.monotonic() - started
                     outcome = f"signal {-result}" if result < 0 else f"exit {result}"
@@ -1513,7 +1513,8 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
         status = record(
-            root, "python", results, status, log, labeled, repr(arguments), before, args.profile
+            root, "python", results, status, log, labeled, repr(arguments), before, args.profile,
+            performance=renderer.performance_records,
         )
         summary_text = validation_summary(results, status)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
