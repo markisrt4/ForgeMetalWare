@@ -20,7 +20,8 @@ from urllib.parse import urlsplit
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from forge_ci.revision_sources import archive_digest, git_source, local_path, wheel_source
+from forge_ci.revision_sources import git_source, local_path, wheel_source
+from forge_core.archive_provenance import archive_digest
 from forge_core.qualification import normalize_extras
 
 COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)

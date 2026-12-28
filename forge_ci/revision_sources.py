@@ -7,8 +7,6 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-from forge_core.archive_provenance import archive_digest as archive_digest
-
 
 def git_source(url: str, *, declaration: bool = False) -> str:
     """Compare SSH and HTTPS Git transport without exposing user information."""
