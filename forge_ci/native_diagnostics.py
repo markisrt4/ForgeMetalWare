@@ -62,11 +62,17 @@ def run_logged(
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Capture native tool output when a diagnostic session is active."""
+    summaries: list[str] = []
     if runner is _standard_runner:
         runner = run_owned
         renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
-            kwargs["telemetry"] = renderer.performance
+            def telemetry(message: str) -> None:
+                if not message.startswith("Forge live "):
+                    summaries.append(message)
+                renderer.performance(message)
+
+            kwargs["telemetry"] = telemetry
             kwargs["start_monitor"] = start_stage_monitor
     log = _active_log.get()
     if log is None:
@@ -75,7 +81,12 @@ def run_logged(
     print(command_summary(heading), flush=True)
     log.write((heading + "\n").encode())
     log.flush()
-    return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+    try:
+        return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+    finally:
+        for summary in summaries:
+            log.write((summary + "\n").encode())
+        log.flush()
 
 
 def run_followed(
