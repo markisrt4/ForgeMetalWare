@@ -1,10 +1,14 @@
 name: Resume release rollout
-run-name: Resume release / ${{ inputs.request_id || inputs.certification_run_id }}
+run-name: Resume release / ${{ inputs.version }} / ${{ inputs.certification_run_id }} / ${{ inputs.retry_run || 'initial' }} / ${{ inputs.request_id || 'manual' }}
 on:
   workflow_dispatch:
     inputs:
       request_id:
         description: Optional recovery dispatch correlation
+        required: false
+        type: string
+      retry_run:
+        description: Prior failed certification recovery run
         required: false
         type: string
       version:
