@@ -97,7 +97,7 @@ jobs:
           token=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$token"
           status=0
-          (cd "$work/source" && python3 -I -B "$GITHUB_WORKSPACE/forge_ci/whitespace.py") || status=1
+          (cd "$work/source" && python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from forge_ci.whitespace import check; raise SystemExit(check(Path.cwd()))' "$GITHUB_WORKSPACE") || status=1
           podman --cgroup-manager=cgroupfs run --rm --name "$name" --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=64 --memory=192m --cpus=0.5 --cgroup-parent="$parent" --userns=keep-id --volume "$work/source:/source:ro" --volume "$GITHUB_WORKSPACE:/engine:ro" --workdir /source "$image" bash /engine/scripts/static_gate.sh "$TARGET_REPO" || status=1
           echo "::$token::"
           exit "$status"
