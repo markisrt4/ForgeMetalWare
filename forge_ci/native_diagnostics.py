@@ -24,6 +24,7 @@ from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import record, revision
 from forge_core.live_report import LiveReport, StageEvent
+from forge_ci_engine.monitor import StageMonitor
 from forge_core.process_control import run_owned
 
 _standard_runner = subprocess.run
@@ -48,6 +49,13 @@ def progress(message: str) -> None:
         log.write(data)
 
 
+def start_stage_monitor(pid: int, emit: Callable[[str], None]) -> Callable[[], str]:
+    """Attach engine telemetry without coupling core subprocess ownership to the engine."""
+    monitor = StageMonitor(pid, emit=emit)
+    monitor.start()
+    return monitor.finish
+
+
 def run_logged(
     runner: Callable[..., subprocess.CompletedProcess[Any]],
     command: list[str],
@@ -59,6 +67,7 @@ def run_logged(
         renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
             kwargs["telemetry"] = renderer.performance
+            kwargs["start_monitor"] = start_stage_monitor
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
