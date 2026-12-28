@@ -132,13 +132,21 @@ class ReleaseStatus:
         """Show recently observed consumer runs without treating them as gate evidence."""
         prefix = f"release-{original_run}-"
         try:
-            rows = provider.runs("main", "", "ruff-quality.yml")
+            anchor = provider.run(original_run)
+            rows = provider.history("ruff-quality.yml", anchor["created_at"])
             for run in sorted(rows, key=lambda row: int(row["id"])):
                 parts = str(run.get("display_title", "")).split(" / ")
                 if len(parts) != 5 or parts[0] != "Forge CI":
                     continue
                 _, repo, branch, sha, request = parts
-                if request != f"{prefix}{repo}-{sha}" or not branch:
+                if (
+                    request != f"{prefix}{repo}-{sha}"
+                    or not branch
+                    or run.get("event") != "workflow_dispatch"
+                    or run.get("head_branch") != "main"
+                    or run.get("repository", {}).get("full_name") != self.repository
+                    or run.get("head_repository", {}).get("full_name") != self.repository
+                ):
                     continue
                 previous = self.consumers.get(repo)
                 if previous is None or int(run["id"]) >= int(previous["id"]):
