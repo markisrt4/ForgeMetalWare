@@ -19,7 +19,14 @@ from forge_release.registry import valid_repository
 def failure_excerpt(logs: str) -> list[str]:
     """Extract bounded error lines before verbose build output can displace them."""
 
-    messages = failed_diagnostics("\n".join(line.split("\t", 2)[-1] for line in logs.splitlines()))
+    raw = "\n".join(line.split("\t", 2)[-1] for line in logs.splitlines())
+    messages = failed_diagnostics(raw)
+    messages.extend(
+        line.strip()
+        for line in sanitize(raw).splitlines()
+        if re.search(r"validation outcome failure|blocked by", line)
+    )
+
     def priority(line: str) -> int:
         if re.search(r"^(?:\\w+(?:Error|Exception):|.*?:\\d+(?::\\d+)?:\\s+(?:fatal )?error:)", line):
             return 0
@@ -31,7 +38,7 @@ def failure_excerpt(logs: str) -> list[str]:
             return 2
         return 1
 
-    ranked = sorted(messages, key=priority)
+    ranked = sorted(dict.fromkeys(messages), key=priority)
     return [" ".join(line.split())[:240] for line in ranked[:3]]
 
 
