@@ -1,0 +1,61 @@
+"""Resume certification without modifying published release assets."""
+
+import argparse
+
+from forge_core.ecosystem import Record
+from forge_release.cli import version_tuple
+from forge_release.operations import monitor, submit_workflow
+from forge_release.provider import Provider
+from forge_release.release_status import ReleaseStatus
+
+
+def resume_certification(
+    provider: Provider, args: argparse.Namespace, policy: Record
+) -> Record:
+    """Bind recovery to the original published revision and current engine."""
+    if args.repository != policy.get("distribution"):
+        raise ValueError("Recovery requires the configured distribution repository")
+    if not args.version or len(args.run) != 1 or args.run[0] < 1:
+        raise ValueError("Supply --version and one original package --run")
+    version_tuple(args.version)
+    number = args.run[0]
+    published = provider.revision("tags/v" + args.version)
+    original = provider.run(number)
+    if (
+        original.get("id") != number
+        or original.get("repository", {}).get("full_name") != args.repository
+        or original.get("head_repository", {}).get("full_name") != args.repository
+        or original.get("path") != ".github/workflows/package-release.yml"
+        or original.get("event") != "workflow_dispatch"
+        or original.get("head_branch") != "main"
+        or original.get("head_sha") != published
+        or original.get("status") != "completed"
+    ):
+        raise ValueError("Original package run does not match the published revision")
+    if not any(
+        job.get("name") == "publish" and job.get("conclusion") == "success"
+        for job in provider.jobs(number)
+    ):
+        raise ValueError("Original publication job did not succeed")
+    revision = provider.revision("main")
+    if args.branch not in ("", "main") or args.revision not in ("", revision):
+        raise ValueError("Recovery requires the current main revision")
+    if args.input or args.workflow:
+        raise ValueError("Certification recovery inputs are fixed")
+    args.branch, args.revision = "main", revision
+    args.workflow = "resume-release.yml"
+    args.input = [
+        f"version={args.version}",
+        f"certification_run_id={number}",
+        "certification_only=true",
+    ]
+    submission = submit_workflow(provider, args)
+    result = dict(submission, publication="verified", original_run=number)
+    if submission["state"] != "confirmed":
+        return result
+    display = ReleaseStatus.create(args.json, args.repository, revision, args.version)
+    observed = monitor(
+        provider, args.repository, [submission["run_id"]], revision,
+        args.timeout, args.json, display=display,
+    )
+    return dict(result, **observed, certification=observed["state"])
