@@ -1,8 +1,9 @@
-"""Optional pytest stage monitoring. Sampling and aggregation belong to forge-platform."""
+"""Optional quality stage monitoring. Sampling and aggregation belong to forge-platform."""
 
 import json
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import asdict
 from threading import Event, Thread
 from typing import Any
@@ -19,8 +20,9 @@ def warning(temperature: float | None, available: int | None) -> str:
 
 
 class StageMonitor:
-    def __init__(self, pid: int) -> None:
+    def __init__(self, pid: int, *, emit: Callable[[str], None] | None = None) -> None:
         self.pid = pid
+        self.emit = emit
         self.cancel = Event()
         self.summary = ""
         self.thread = Thread(target=self.collect, daemon=True)
@@ -35,7 +37,7 @@ class StageMonitor:
     def finish(self) -> str:
         self.cancel.set()
         if self.thread.ident is not None:
-            self.thread.join(timeout=1)
+            self.thread.join()
         return self.summary
 
     def collect(self) -> None:
@@ -59,7 +61,11 @@ class StageMonitor:
                     "warning": warning(temperature, bounds.available_bytes),
                 }
                 if not self.cancel.is_set():
-                    print("Forge live " + json.dumps(live), file=sys.stderr, flush=True)
+                    message = "Forge live " + json.dumps(live)
+                    if self.emit is not None:
+                        self.emit(message)
+                    else:
+                        print(message, file=sys.stderr, flush=True)
                 return sample
 
             config = api.SamplingConfig(limit("FORGE_SAMPLE_SECONDS", 5), None, 0)
@@ -68,5 +74,4 @@ class StageMonitor:
                 self.summary = "Forge peaks " + json.dumps(asdict(report), sort_keys=True)
         except Exception as exc:
             # Optional telemetry must never change a stage result.
-            if not isinstance(exc, ImportError):
-                self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"
+            self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"
