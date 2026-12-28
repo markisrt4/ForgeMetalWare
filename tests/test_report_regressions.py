@@ -75,3 +75,23 @@ def test_clipboard_readback_detects_truncation(monkeypatch):
     assert not clipboard.verify_termux(b"complete payload with more data")
     result.returncode = 1
     assert not clipboard.verify_termux(b"complete payload")
+
+
+def test_formatter_diagnostics_preserve_source_indentation() -> None:
+    """Retain source locations and context even without error keywords."""
+    result = failed_diagnostics(
+        "unformatted: File would be reformatted\n"
+        " --> example.py:10:1\n"
+        "    10 +\n"
+        "1 file would be reformatted\n"
+    )
+    assert " --> example.py:10:1" in result
+    assert "    10 +" in result
+
+
+def test_timestamp_removal_preserves_diagnostic_indentation() -> None:
+    """Remove the hosted timestamp separator, not the diagnostic indentation."""
+    result = failed_diagnostics(
+        "2026-12-28T01:07:56.2038525Z  --> example.py:10:1\n2026-12-28T01:07:56.2038525Z     10 +\n"
+    )
+    assert result == [" --> example.py:10:1", "    10 +"]

@@ -91,3 +91,31 @@ git switch hotfix/consumer-certification
 git pull --ff-only
 forge-ci quality --check
 ```
+
+
+## Managed certification recovery
+
+Use the original package-release run ID, not a downstream consumer run ID.
+The release must already have a successful publication job.
+
+```bash
+forge-release resume-certification --profile techforge \
+  --version 0.12.5 --run 52194804741 --timeout 14400
+```
+
+Review the generated approval request before supplying its approval token.
+To retry a failed managed recovery, add `--retry-run RUN_ID` using the latest
+failed recovery with matching certification lineage. A new approval is required.
+Do not retry while dispatch acceptance is unresolved; reconcile the original
+reservation and inspect existing runs first.
+
+The CLI checks release-scoped history, and the workflow rechecks prior attempts
+under the release concurrency lock. History at the GitHub search cap is rejected.
+Legacy recovery titles do not establish retry lineage and are not accepted as
+retry parents. Inspect legacy attempts manually before initiating managed recovery.
+
+The interactive monitor shows observed consumer runs, not independently verified
+certification evidence. Supplemental history failures do not change gate outcomes.
+Certification-only recovery verifies existing artifacts without republishing or
+synchronizing pins. A corrected package requires a new version and fresh
+certification; existing release assets must remain immutable.

@@ -251,3 +251,34 @@ def test_nested_watching_reuses_release_lifecycle() -> None:
             assert display.live is live
         assert display.live is live
     assert display.live is None
+
+
+def test_consumer_history_observation() -> None:
+    """Keep matching consumer observations through supplemental read failures."""
+    stream = StringIO()
+    display = ReleaseStatus(Console(file=stream, width=100), REPO, SHA)
+    provider = Mock()
+    provider.run.return_value = {"created_at": "2026-12-27T00:00:00Z"}
+    row = {
+        **run("completed", "success"),
+        "head_repository": {"full_name": REPO},
+        "head_branch": "main",
+        "event": "workflow_dispatch",
+        "display_title": f"Forge CI / library / main / {SHA} / release-42-library-{SHA}",
+    }
+    provider.history.return_value = [
+        row,
+        {
+            **row,
+            "id": 43,
+            "display_title": row["display_title"].replace("release-42", "release-41"),
+        },
+    ]
+    display.observe_consumers(provider, 42)
+    assert set(display.consumers) == {"library"}
+    assert "library" in rendered(display, stream)
+    provider.history.side_effect = OSError("unavailable")
+    display.observe_consumers(provider, 42)
+    assert set(display.consumers) == {"library"}
+    display.reset_observations()
+    assert not display.consumers

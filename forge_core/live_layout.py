@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import time
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from forge_core import theme
 from forge_core.live_progress import StageEvent
-from forge_core.redaction import sanitize
 
 if TYPE_CHECKING:
     from forge_core.live_report import LiveReport
@@ -154,12 +154,12 @@ def dashboard(self: LiveReport) -> Any:
         overflow="ellipsis",
     )
     grid = table(expand=True, box=None, pad_edge=False, show_header=False)
-    grid.add_column("", no_wrap=True, width=1 if narrow else None)
+    grid.add_column("", no_wrap=True, width=1 if narrow and not self.advanced else None)
     grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
     grid.add_column("", justify="right", no_wrap=True, width=7)
     styles = theme.STATUS_STYLES
     activity_height = min(10, max(3, height - len(events) - 10))
-    visible_count = max(1, height - activity_height - 10)
+    visible_count = max(1, height - activity_height - 12)
     active_index = next(
         (index for index in range(total - 1, -1, -1) if events[index].outcome == "RUN"),
         max(0, completed - 1),
@@ -186,7 +186,7 @@ def dashboard(self: LiveReport) -> Any:
                 )
             else:
                 selected.extend(members)
-        selected = selected[-max(3, height - 10) :]
+        selected = selected[-max(1, height - 12) :]
     for event in selected:
         elapsed = event.elapsed
         if event.outcome == "RUN":
@@ -224,6 +224,18 @@ def dashboard(self: LiveReport) -> Any:
             continue
         label = "CACHED" if compact and key == "CACHED PASS" else key
         stats.append(f"{counts[key]} {label}  ", style=styles[key])
+
+    def activity_line(line: str) -> Any:
+        style = theme.SECONDARY
+        if re.search(r"\b(?:FAILED|ERROR)\s", line):
+            style = theme.ERROR
+        elif re.search(r"\bPASSED\s", line):
+            style = theme.SUCCESS
+        return rich_text(
+            short_activity(line, self.advanced), style=style, no_wrap=True, overflow="ellipsis"
+        )
+
+    recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
         active = events[active_index] if events else None
         status = display_stage(active.name, self.advanced) if active else ""
@@ -253,7 +265,7 @@ def dashboard(self: LiveReport) -> Any:
             rows.append(grid)
         if height >= 9 and self.planned and progress_total:
             rows.insert(
-                1,
+                2,
                 bar(
                     total=max(progress_total, 1),
                     completed=progress_completed,
@@ -266,33 +278,25 @@ def dashboard(self: LiveReport) -> Any:
                 4,
                 bar(total=100, completed=self.pytest_percent, complete_style=progress_style),
             )
-        if height >= 8:
-            rows.insert(
-                len(rows) - 1,
+        if height >= 12:
+            rows.append(activity_line(recent[-1] if recent else "Waiting for output..."))
+            rows.append(
                 rich_text(
-                    short_activity(
-                        sanitize(self.partial) or (self.activity[-1] if self.activity else ""),
-                        self.advanced,
-                    ),
-                    style=self.activity_style(),
+                    "A: details | H: history | Ctrl+C",
+                    style=theme.SECONDARY,
                     no_wrap=True,
                     overflow="ellipsis",
-                ),
+                )
             )
         return panel(
             group(*rows),
-            title=rich_text("Validation", style=theme.TITLE),
+            title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
         )
-    activity = rich_text(
-        "\n".join(
-            short_activity(line, self.advanced)
-            for line in self.recent_lines()[-(activity_height - 2) :]
-        )
-        or "Waiting for output...",
-        no_wrap=True,
-        overflow="ellipsis",
-        style=self.activity_style(),
+    activity = (
+        group(*(activity_line(line) for line in recent[-max(1, activity_height - 2) :]))
+        if recent
+        else activity_line("Waiting for output...")
     )
     pytest_progress = [
         rich_text(

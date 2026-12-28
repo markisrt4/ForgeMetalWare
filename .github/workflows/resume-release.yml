@@ -1,7 +1,16 @@
 name: Resume release rollout
+run-name: Resume release / ${{ inputs.certification_only && 'certification' || 'rollout' }} / ${{ inputs.version }} / ${{ inputs.certification_run_id }} / ${{ inputs.retry_run || 'initial' }} / ${{ inputs.request_id || 'manual' }}
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: Optional recovery dispatch correlation
+        required: false
+        type: string
+      retry_run:
+        description: Prior failed certification recovery run
+        required: false
+        type: string
       version:
         description: Existing published release version
         required: true
@@ -35,6 +44,7 @@ jobs:
           DIST_REPOSITORY: ${{ vars.FORGE_CI_DIST_REPOSITORY }}
           CERTIFICATION_RUN_ID: ${{ inputs.certification_run_id }}
           CERTIFICATION_ONLY: ${{ inputs.certification_only }}
+          RETRY_RUN: ${{ inputs.retry_run }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -55,6 +65,39 @@ jobs:
               .path == ".github/workflows/package-release.yml" and
               .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == $revision
             ' <<< "$original" >/dev/null
+          fi
+          if [[ -n "$RETRY_RUN" ]]; then
+            test "$CERTIFICATION_ONLY" = true
+            [[ "$RETRY_RUN" =~ ^[1-9][0-9]*$ ]]
+            previous=$(retry_gh_read api "repos/$GITHUB_REPOSITORY/actions/runs/$RETRY_RUN")
+            jq -e --arg repo "$GITHUB_REPOSITORY" \
+              --arg prefix "Resume release / certification / $VERSION / $CERTIFICATION_RUN_ID / " '
+              .repository.full_name == $repo and .head_repository.full_name == $repo and
+              .path == ".github/workflows/resume-release.yml" and
+              .event == "workflow_dispatch" and .head_branch == "main" and
+              .status == "completed" and .conclusion == "failure" and
+              (.display_title | startswith($prefix))
+            ' <<< "$previous" >/dev/null
+          fi
+          if [[ "$CERTIFICATION_ONLY" == true ]]; then
+            # Concurrency serializes execution; reject already executed matching attempts.
+            created=$(jq -er .created_at <<< "$original")
+            history=$(gh api --paginate --slurp --method GET \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/resume-release.yml/runs" \
+              -f branch=main -f event=workflow_dispatch -f "created=>=$created" -F per_page=100)
+            jq -e --arg prefix "Resume release / certification / $VERSION / $CERTIFICATION_RUN_ID / " \
+              --argjson current "$GITHUB_RUN_ID" --arg retry "$RETRY_RUN" '
+              ([.[].workflow_runs[]] | length) as $count |
+              $count < 1000 and
+              ([.[].workflow_runs[] |
+                select(.id < $current and (.display_title | startswith($prefix)))] |
+                all(.status == "completed" and .conclusion == "failure") and
+                ((length == 0 and $retry == "") or
+                 (length > 0 and ((max_by(.id).id | tostring) == $retry))))
+            ' <<< "$history" >/dev/null || {
+              echo "Recovery history conflicts with this attempt; reconcile before retrying." >&2
+              exit 1
+            }
           fi
           private=$(retry_gh_read api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
           public=$(retry_gh_read api "repos/$DIST_REPOSITORY/releases/tags/$tag")

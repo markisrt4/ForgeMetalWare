@@ -161,6 +161,7 @@ def monitor(
     plain: bool,
     *,
     display: ReleaseStatus | None = None,
+    original_run: int | None = None,
 ) -> Record:
     """Watch independently running jobs with bounded restartable polling."""
     if not runs or len(runs) > 100 or min(runs) < 1 or not 1 <= timeout <= 86400:
@@ -213,6 +214,8 @@ def monitor(
             record("monitor", repo, report)
             if display:
                 display.observe(provider, observations)
+                if original_run is not None:
+                    display.observe_consumers(provider, original_run)
                 if state == "failed" and display.active_phase:
                     display.mark(display.active_phase, "FAIL")
             if complete or time.monotonic() - start >= timeout:
