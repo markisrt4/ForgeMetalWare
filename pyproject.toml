@@ -14,6 +14,7 @@ incremental = ["pytest-testmon==2.4.2"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
+performance = ["forge-platform @ git+https://github.com/markisrt4/forge-platform.git@ddbdaa76f4cfff70bee83697bd129f1772ea93b6"]
 
 [project.scripts]
 forge = "forge_ci.platform:main"
