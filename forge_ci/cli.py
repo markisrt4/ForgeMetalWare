@@ -1413,7 +1413,7 @@ def _main(
 
                     monitor = StageMonitor(
                         process.pid,
-                        emit=renderer.performance,
+                        emit=renderer.performance_sink(),
                     )
                     if monitor:
                         monitor.start()
