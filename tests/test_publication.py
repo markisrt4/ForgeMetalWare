@@ -80,7 +80,9 @@ def test_untracked_mutation_rejected(checkout: Path) -> None:
         ("mixed", "python"),
     ],
 )
-def test_native_cli_publication(checkout: Path, language: str, failure: str) -> None:
+def test_native_cli_publication(
+    checkout: Path, language: str, failure: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Exercise real formatting, validation and publication to a bare remote."""
     for tool in ("cmake", "ctest", "clang-format", "clang-tidy", "c++"):
         if shutil.which(tool) is None:
@@ -115,7 +117,11 @@ def test_native_cli_publication(checkout: Path, language: str, failure: str) -> 
     git(checkout, "commit", "-m", "native fixture")
     git(checkout, "push")
     before = git(checkout, "rev-parse", "HEAD")
-    with patch.object(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]):
+    # Exercise local publication only inside the isolated bare-remote fixture.
+    with monkeypatch.context() as local:
+        local.delenv("CI", raising=False)
+        local.delenv("GITHUB_ACTIONS", raising=False)
+        local.setattr(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"])
         assert main(_environment_checked=True) == int(not valid)
     after = git(checkout, "rev-parse", "HEAD")
     assert (after != before) is valid
@@ -124,3 +130,20 @@ def test_native_cli_publication(checkout: Path, language: str, failure: str) -> 
         if language == "mixed":
             assert git(checkout, "show", "HEAD:source.py") == b"value = 1\n"
         assert git(checkout, "show", "HEAD:src/main.cpp") == (b"int main() { return 0; }\n")
+
+
+@pytest.mark.parametrize("hosted_flag", ["CI", "GITHUB_ACTIONS"])
+def test_hosted_publication_rejected(
+    checkout: Path, hosted_flag: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hosted qualification must not authorize correction publication."""
+    monkeypatch.setenv(hosted_flag, "true")
+    before = git(checkout, "rev-parse", "HEAD")
+    (checkout / "source.py").write_text("value=2\n")
+    with patch.object(sys, "argv", ["forge-ci", "--repo", str(checkout), "fix", "--push"]):
+        with pytest.raises(SystemExit) as error:
+            main(_environment_checked=True)
+    assert error.value.code == 2
+    assert git(checkout, "rev-parse", "HEAD") == before
+    assert git(checkout, "rev-parse", "@{upstream}") == before
+    assert (checkout / "source.py").read_text() == "value=2\n"
