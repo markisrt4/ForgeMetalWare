@@ -19,6 +19,7 @@ from forge_ci.aggregate import diagnostic_ranges, validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
+from forge_core.monitor import StageMonitor
 from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
@@ -48,17 +49,35 @@ def progress(message: str) -> None:
         log.write(data)
 
 
+def start_stage_monitor(pid: int, emit: Callable[[str], None]) -> Callable[[], str]:
+    """Attach shared telemetry to the native validation command."""
+    monitor = StageMonitor(pid, emit=emit)
+    monitor.start()
+    return monitor.finish
+
+
 def run_logged(
     runner: Callable[..., subprocess.CompletedProcess[Any]],
     command: list[str],
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[Any]:
     """Capture native tool output when a diagnostic session is active."""
+    summaries: list[str] = []
     if runner is _standard_runner:
         runner = run_owned
         renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
-            kwargs["telemetry"] = renderer.performance
+            live_sink = renderer.performance_sink()
+
+            def telemetry(message: str) -> None:
+                if message.startswith("Forge live "):
+                    live_sink(message)
+                else:
+                    summaries.append(message)
+                    renderer.performance(message)
+
+            kwargs["telemetry"] = telemetry
+            kwargs["start_monitor"] = start_stage_monitor
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
@@ -66,7 +85,12 @@ def run_logged(
     print(command_summary(heading), flush=True)
     log.write((heading + "\n").encode())
     log.flush()
-    return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+    try:
+        return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+    finally:
+        for summary in summaries:
+            log.write((summary + "\n").encode())
+        log.flush()
 
 
 def run_followed(

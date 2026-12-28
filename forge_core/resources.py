@@ -218,7 +218,18 @@ def _probe_performance() -> ModuleType | str:
     from importlib import import_module
 
     try:
-        return import_module("forge_platform.performance")
+        api = import_module("forge_platform.performance")
+        required = (
+            "LinuxPerformanceBackend",
+            "resource_bounds",
+            "difference",
+            "SamplingConfig",
+            "sample_periodically",
+        )
+        missing = [name for name in required if not callable(getattr(api, name, None))]
+        if missing or not hasattr(api, "ALL_CATEGORIES"):
+            return "Incompatible forge-platform performance API"
+        return api
     except ImportError as exc:
         return f"{type(exc).__name__}: {exc.name or 'forge_platform.performance'}"
 

@@ -46,6 +46,8 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
     count = 0
     partial = 0
     measured = 0
+    sample_intervals = 0
+    utilization: dict[str, list[float]] = {}
     for command in commands:
         report = command.get("report")
         if not isinstance(report, dict) or report.get("schema_version") != 1:
@@ -55,9 +57,30 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         measured += 1
         count += samples
+        sample_intervals += samples - 1
         intervals = report.get("partial_tree_intervals")
         if type(intervals) is int and intervals >= 0:
             partial += intervals
+        for key in ("host_cpu", "process_cpu", "tree_cpu"):
+            metric = report.get(key)
+            if not isinstance(metric, dict):
+                continue
+            average = metric.get("average_percent")
+            duration = metric.get("observed_seconds")
+            peak = metric.get("peak_percent")
+            if (
+                not isinstance(average, (int, float))
+                or not isinstance(duration, (int, float))
+                or not isinstance(peak, (int, float))
+                or any(isinstance(value, bool) for value in (average, duration, peak))
+                or not all(math.isfinite(value) for value in (average, duration, peak))
+                or duration <= 0
+            ):
+                continue
+            totals = utilization.setdefault(key, [0.0, 0.0, 0.0])
+            totals[0] += average * duration
+            totals[1] += duration
+            totals[2] = max(totals[2], peak)
         extrema = report.get("peaks")
         if not isinstance(extrema, dict):
             continue
@@ -74,7 +97,16 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
         "measured_commands": measured,
         "samples": count,
         "partial_tree_intervals": partial,
+        "sample_intervals": sample_intervals,
         "sampled_extrema": peaks,
+        "utilization": {
+            key: {
+                "average_percent": totals[0] / totals[1],
+                "observed_seconds": totals[1],
+                "peak_percent": totals[2],
+            }
+            for key, totals in utilization.items()
+        },
     }
 
 
@@ -86,6 +118,16 @@ def performance_line(commands: list[dict[str, Any]]) -> str:
     fields = [f"{metrics['samples']} samples", f"{metrics['measured_commands']} commands"]
     fields.extend(f"{key}={value}" for key, value in metrics["sampled_extrema"].items())
     return "\nForge performance: " + ", ".join(fields)
+
+
+def performance_by_stage(commands: list[dict[str, Any]]) -> dict[str, Any]:
+    """Group command observations by their owning validation stage."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for command in commands:
+        stage = command.get("stage")
+        if isinstance(stage, str) and stage:
+            groups.setdefault(stage, []).append(command)
+    return {stage: performance_summary(group) for stage, group in groups.items()}
 
 
 def record(
@@ -152,6 +194,7 @@ def record(
                         "schema": 1,
                         "commands": performance or [],
                         "summary": performance_summary(performance or []),
+                        "stages": performance_by_stage(performance or []),
                     },
                     "stages": [
                         {"name": n, "outcome": o, "seconds": t, "code": c} for n, o, t, c in stages

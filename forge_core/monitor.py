@@ -5,6 +5,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
+from importlib.metadata import PackageNotFoundError, distribution
 from threading import Event, RLock, Thread
 from types import ModuleType
 from typing import Any
@@ -88,18 +89,31 @@ class StageMonitor:
             if api is None:
                 return
             backend = api.LinuxPerformanceBackend()
+            provenance: dict[str, Any] = {"backend": "forge-platform"}
+            try:
+                installed = distribution("forge-platform")
+                provenance["version"] = installed.version
+                direct = json.loads(installed.read_text("direct_url.json") or "{}")
+                vcs = direct.get("vcs_info", {})
+                revision = vcs.get("commit_id")
+                if isinstance(revision, str):
+                    provenance["revision"] = revision
+            except (PackageNotFoundError, OSError, ValueError, AttributeError):
+                pass
             previous = None
 
             def capture() -> Any:
                 nonlocal previous
                 sample = backend.snapshot(self.pid, categories=api.ALL_CATEGORIES)
+                if sample.schema_version != 1:
+                    raise ValueError("Unsupported performance snapshot schema")
                 bounds = api.resource_bounds(sample)
                 delta = api.difference(previous, sample) if previous else None
                 previous = sample
                 temperature = sample.thermal.maximum_celsius
                 live = {
                     "schema": 1,
-                    "backend": "forge-platform",
+                    **provenance,
                     "effective_cpus": bounds.effective_cpus,
                     "swap_free_bytes": bounds.swap_free_bytes,
                     "memory_pressure_avg10": bounds.memory_pressure_avg10,
@@ -119,9 +133,13 @@ class StageMonitor:
 
             config = api.SamplingConfig(limit("FORGE_SAMPLE_SECONDS", 5), None, 0)
             report = api.sample_periodically(capture, config, cancel=self.cancel)
-            self.summary = "Forge peaks " + json.dumps(asdict(report), sort_keys=True)
+            if report.schema_version != 1:
+                raise ValueError("Unsupported performance report schema")
+            self.summary = "Forge peaks " + json.dumps(
+                {**asdict(report), "provenance": provenance}, sort_keys=True
+            )
         except ImportError as exc:
             self.summary = _session.disable(exc)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             # Optional telemetry must never change a stage result.
             self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"

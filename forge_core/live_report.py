@@ -8,8 +8,10 @@ import os
 import select
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from threading import Lock
 from typing import Any
 
 from forge_core.diagnostics import hidden_activity
@@ -38,6 +40,8 @@ class LiveReport(LiveProgress):
         self.performance_latest: dict[str, Any] = {}
         self.performance_records: list[dict[str, Any]] = []
         self.performance_stage = ""
+        self.performance_generation = 0
+        self.performance_lock = Lock()
         self.parent = active_report.get()
         self.live: Any = None
         self.protocol_tail = b""
@@ -179,11 +183,14 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
-        if event.outcome == "RUN":
-            self.performance_stage = event.name
-            self.performance_latest = {}
-        elif event.name == self.performance_stage and event.outcome != "WAIT":
-            self.performance_latest = {}
+        with self.performance_lock:
+            if event.outcome == "RUN":
+                self.performance_generation += 1
+                self.performance_stage = event.name
+                self.performance_latest = {}
+            elif event.name == self.performance_stage and event.outcome != "WAIT":
+                self.performance_generation += 1
+                self.performance_latest = {}
         if self.parent is not None:
             self.parent.stage(event)
             if self.provision is None:
@@ -258,6 +265,28 @@ class LiveReport(LiveProgress):
         else:
             self.capture_activity((message + "\n").encode())
             self.refresh()
+
+    def performance_sink(self) -> Callable[[str], None]:
+        """Bind live observations to the current stage without terminal I/O."""
+        with self.performance_lock:
+            generation = self.performance_generation
+        parent_sink = self.parent.performance_sink() if self.parent is not None else None
+
+        def receive(message: str) -> None:
+            if not message.startswith("Forge live "):
+                return
+            try:
+                data = json.loads(message.removeprefix("Forge live "))
+            except ValueError:
+                return
+            with self.performance_lock:
+                if not isinstance(data, dict) or generation != self.performance_generation:
+                    return
+                self.performance_latest = data
+            if parent_sink is not None:
+                parent_sink(message)
+
+        return receive
 
     def performance(self, message: str) -> None:
         """Receive telemetry separately from subprocess output decoding."""

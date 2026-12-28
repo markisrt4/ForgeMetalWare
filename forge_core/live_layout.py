@@ -241,7 +241,7 @@ def dashboard(self: LiveReport) -> Any:
         parts = []
         for key, label, scale, unit in (
             ("tree_cpu_percent", "Tree CPU", 1, "%"),
-            ("available_bytes", "RAM free", 1024**2, " MiB"),
+            ("available_bytes", "RAM avail", 1024**2, " MiB"),
             ("tree_rss_bytes", "Tree RSS", 1024**2, " MiB"),
             ("temperature_c", "Temp", 1, " C"),
         ):
@@ -327,10 +327,12 @@ def dashboard(self: LiveReport) -> Any:
     )
     pytest_progress = [
         rich_text(
-            self.pytest_status() if self.pytest_active else "Waiting for test progress",
+            self.pytest_status() if self.pytest_active else " ",
             style=theme.SECONDARY,
         ),
-        bar(total=100, completed=0, complete_style=progress_style),
+        bar(total=100, completed=0, complete_style=progress_style)
+        if self.pytest_active
+        else rich_text(" "),
     ]
     if self.pytest_active and self.pytest_percent is not None:
         pytest_progress = [

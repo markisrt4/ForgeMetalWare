@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from forge_core.qualification import baseline_path as baseline_path
+from forge_core.qualification import baseline_path as baseline_path  # noqa: PLC0414
 from forge_core.quality_environment import (
     RelocatedEnvironment,
     check_environment_path,
