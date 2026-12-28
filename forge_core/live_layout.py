@@ -224,13 +224,16 @@ def dashboard(self: LiveReport) -> Any:
             continue
         label = "CACHED" if compact and key == "CACHED PASS" else key
         stats.append(f"{counts[key]} {label}  ", style=styles[key])
+
     def activity_line(line: str) -> Any:
         style = theme.SECONDARY
         if re.search(r"\b(?:FAILED|ERROR)\s", line):
             style = theme.ERROR
         elif re.search(r"\bPASSED\s", line):
             style = theme.SUCCESS
-        return rich_text(short_activity(line, self.advanced), style=style, no_wrap=True, overflow="ellipsis")
+        return rich_text(
+            short_activity(line, self.advanced), style=style, no_wrap=True, overflow="ellipsis"
+        )
 
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
@@ -277,15 +280,24 @@ def dashboard(self: LiveReport) -> Any:
             )
         if height >= 12:
             rows.append(activity_line(recent[-1] if recent else "Waiting for output..."))
-            rows.append(rich_text("A: details | H: history | Ctrl+C", style=theme.SECONDARY, no_wrap=True, overflow="ellipsis"))
+            rows.append(
+                rich_text(
+                    "A: details | H: history | Ctrl+C",
+                    style=theme.SECONDARY,
+                    no_wrap=True,
+                    overflow="ellipsis",
+                )
+            )
         return panel(
             group(*rows),
             title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
         )
-    activity = group(
-        *(activity_line(line) for line in recent[-max(1, activity_height - 2):])
-    ) if recent else activity_line("Waiting for output...")
+    activity = (
+        group(*(activity_line(line) for line in recent[-max(1, activity_height - 2) :]))
+        if recent
+        else activity_line("Waiting for output...")
+    )
     pytest_progress = [
         rich_text(
             self.pytest_status() if self.pytest_active else "Waiting for test progress",
