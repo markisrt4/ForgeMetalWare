@@ -49,6 +49,24 @@ def resume_certification(
         f"certification_run_id={number}",
         "certification_only=true",
     ]
+    if args.retry_run is not None:
+        previous = provider.run(args.retry_run)
+        title = previous.get("display_title", "")
+        prefix = f"Resume release / {args.version} / {number} / "
+        if (
+            args.retry_run <= 0
+            or previous.get("id") != args.retry_run
+            or previous.get("repository", {}).get("full_name") != args.repository
+            or previous.get("head_repository", {}).get("full_name") != args.repository
+            or previous.get("path") != ".github/workflows/resume-release.yml"
+            or previous.get("event") != "workflow_dispatch"
+            or previous.get("head_branch") != "main"
+            or previous.get("status") != "completed"
+            or previous.get("conclusion") != "failure"
+            or not title.startswith(prefix)
+        ):
+            raise ValueError("Retry requires a failed recovery for this exact release")
+        args.input.append(f"retry_run={args.retry_run}")
     submission = submit_workflow(provider, args)
     result = dict(submission, publication="succeeded", original_run=number)
     if submission["state"] != "confirmed":
