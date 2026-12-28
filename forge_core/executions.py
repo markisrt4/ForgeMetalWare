@@ -46,6 +46,7 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
     count = 0
     partial = 0
     measured = 0
+    sample_intervals = 0
     utilization: dict[str, list[float]] = {}
     for command in commands:
         report = command.get("report")
@@ -56,6 +57,7 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         measured += 1
         count += samples
+        sample_intervals += samples - 1
         intervals = report.get("partial_tree_intervals")
         if type(intervals) is int and intervals >= 0:
             partial += intervals
@@ -95,6 +97,7 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
         "measured_commands": measured,
         "samples": count,
         "partial_tree_intervals": partial,
+        "sample_intervals": sample_intervals,
         "sampled_extrema": peaks,
         "utilization": {
             key: {
