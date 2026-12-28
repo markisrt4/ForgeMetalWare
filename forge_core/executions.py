@@ -67,10 +67,11 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
             duration = metric.get("observed_seconds")
             peak = metric.get("peak_percent")
             if (
-                not all(
-                    type(value) in (int, float) and math.isfinite(value)
-                    for value in (average, duration, peak)
-                )
+                not isinstance(average, (int, float))
+                or not isinstance(duration, (int, float))
+                or not isinstance(peak, (int, float))
+                or any(isinstance(value, bool) for value in (average, duration, peak))
+                or not all(math.isfinite(value) for value in (average, duration, peak))
                 or duration <= 0
             ):
                 continue
