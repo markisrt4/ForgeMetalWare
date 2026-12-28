@@ -166,9 +166,10 @@ def successful_stage(adapter: str, row: list[object]) -> bool:
         return True
     # The trusted adapter emits WARN only under its active severity policy.
     # The receipt binds that policy and is collected only on overall success.
-    return adapter == "python" and outcome == "WARN" and (
-        (name == "Ruff advisory lint" and code == 1)
-        or (name == "Module size" and code == 3)
+    return (
+        adapter == "python"
+        and outcome == "WARN"
+        and ((name == "Ruff advisory lint" and code == 1) or (name == "Module size" and code == 3))
     )
 
 

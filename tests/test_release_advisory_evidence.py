@@ -19,9 +19,7 @@ from forge_release.evidence import check_stages, fingerprint
         ("Module size", "SKIP", 0, False),
     ],
 )
-def test_release_advisory_evidence(
-    name: str, outcome: str, code: int, accepted: bool
-) -> None:
+def test_release_advisory_evidence(name: str, outcome: str, code: int, accepted: bool) -> None:
     """Keep mandatory gates strict while retaining legitimate advisory results."""
     required = ["pytest", "Dependency revisions", "Tool preflight", "Environment preflight", "mypy"]
     rows = [[stage, "PASS", 0] for stage in required if stage != name]
