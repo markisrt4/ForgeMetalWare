@@ -1,5 +1,6 @@
 """Dispatch specialized commands before parsing quality options."""
 
+import sys
 from pathlib import Path
 
 from forge_ci.github_tools import main as github_main
@@ -48,4 +49,20 @@ def dispatch(arguments: list[str]) -> int | None:
         ["ci-logs"],
     ):
         return github_main(arguments)
+    from forge_ci import capabilities
+
+    action = arguments[action_index] if len(arguments) > action_index else ""
+    if action in capabilities.REPORTS or action in {"capabilities", "governance"}:
+        root = Path(arguments[1]).resolve() if action_index else Path.cwd()
+        options = arguments[action_index + 1 :]
+        if "--repo" in options and action in capabilities.REPORTS and not action_index:
+            index = options.index("--repo")
+            if len(options) > index + 1:
+                root = Path(options[index + 1]).resolve()
+                options = options[:index] + options[index + 2 :]
+        try:
+            return capabilities.dispatch(root, action, options)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            print(f"Unable to read {action} inputs ({type(exc).__name__})", file=sys.stderr)
+            return 2
     return None

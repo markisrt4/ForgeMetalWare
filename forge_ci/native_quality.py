@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -65,11 +66,13 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
                 (cache / key).touch(exist_ok=False)
             except FileExistsError:
                 pass
-    progress(f"clang-tidy {hits}/{len(files)} cached in {time.monotonic() - started:.2f}s")
+    progress(
+        f"clang-tidy {hits}/{len(files)} cached, {len(files) - hits} misses in {time.monotonic() - started:.2f}s"
+    )
     return status
 
 
-def test_native(root: Path, settings: dict[str, Any]) -> int:
+def test_native(root: Path, settings: dict[str, Any], *, changed: bool = False) -> int:
     """Run CTest with bounded test duration and JUnit output."""
     target = build_directory(root, settings)
     if not (target / "CTestTestfile.cmake").is_file():
@@ -80,10 +83,21 @@ def test_native(root: Path, settings: dict[str, Any]) -> int:
     report = target / "forge-ci-tests.xml"
     if report.is_symlink():
         raise ValueError("Unsafe native test report path")
+    selection = []
+    if changed:
+        from forge_ci.native_incremental import selected_tests
+
+        names = selected_tests(root, target, executable, settings.get("configuration", "Debug"))
+        if names:
+            selection = ["-R", "^(" + "|".join(map(re.escape, names)) + ")$"]
+        progress(
+            f"Development test selection: {len(names) if names else 'full suite (insufficient dependency evidence)'}"
+        )
     return run_logged(
         subprocess.run,
         [
             executable,
+            *selection,
             "--test-dir",
             str(target),
             "-C",

@@ -82,7 +82,7 @@ def test_custom(repo: Path) -> None:
     """Custom hooks remain data even when they name a nonexistent program."""
     config = repo / "forge-ci.toml"
     config.write_text(config.read_text() + 'validate = [["never-execute", "--local"]]\n')
-    (repo / "forge.toml").write_text('[platform]\nminimum = "0.12.2"\nmaximum = "0.12.9"\n')
+    (repo / "forge.toml").write_text('[platform]\nminimum = "0.12.2"\nmaximum = "0.13.9"\n')
     assert not consumer.migrate(repo)
     alias = repo / "ci/open_pr.sh"
     alias.write_text("custom")

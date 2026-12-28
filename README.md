@@ -12,6 +12,8 @@ for standalone setup, channel selection, migration and the release dashboard.
 
 See [0.12.5 maintenance and evidence](docs/releases/0.12.5.md) and the [roadmap](docs/roadmap.md).
 
+See [0.13.0 engineering reports and acceptance](docs/releases/0.13.0.md).
+
 See [Consumer drift and migration](docs/releases/0.12.3.md) for the shared and locked contracts.
 
 See [incremental Python testing](docs/incremental-python-testing.md) for Quick and Smart validation.

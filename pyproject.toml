@@ -10,6 +10,7 @@ description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
 
 [project.optional-dependencies]
+analysis = ["tree-sitter>=0.25,<0.27", "tree-sitter-c>=0.23", "tree-sitter-cpp>=0.23"]
 incremental = ["pytest-testmon==2.4.2"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]

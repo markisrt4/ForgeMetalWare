@@ -4,6 +4,8 @@ import argparse
 import os
 from pathlib import Path
 
+from forge_ci.capabilities import QUALITY_ACTIONS
+
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
@@ -96,31 +98,7 @@ def quality_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "action",
-        choices=(
-            "check",
-            "format",
-            "fix",
-            "types",
-            "types-report",
-            "types-fix",
-            "test",
-            "build",
-            "validate",
-            "static",
-            "quality",
-            "docs",
-            "docs-build",
-            "setup",
-            "init",
-            "policy-preflight",
-            "size",
-            "architecture",
-            "cpp-naming",
-            "setup-tools",
-            "sync-tools",
-            "create-env",
-            "doctor",
-        ),
+        choices=QUALITY_ACTIONS,
     )
     return parser
 
