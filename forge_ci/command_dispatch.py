@@ -8,6 +8,13 @@ from forge_ci.github_tools import main as github_main
 def dispatch(arguments: list[str]) -> int | None:
     """Return a specialized command result, or defer to quality parsing."""
     action_index = 2 if arguments[:1] == ["--repo"] else 0
+    if arguments and arguments[0].startswith("--repo="):
+        arguments = ["--repo", arguments[0].partition("=")[2], *arguments[1:]]
+        action_index = 2
+    if arguments[action_index:] in (["version"], ["--version"], ["-V"]):
+        from forge_ci.environment_health import report_version
+
+        return report_version(Path(arguments[1]).resolve() if action_index else Path.cwd())
     if arguments[action_index : action_index + 1] in (["consumer"], ["consumer-setup"]):
         from forge_ci import consumer
 

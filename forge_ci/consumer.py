@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -63,21 +64,18 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     )
     files.pop("Doxyfile", None)
     files.pop("AGENTS.md", None)
-    changes = compare(
-        root,
-        files,
-        shared=False,
-        apply=args.action == "sync" and not args.dry_run and pinned and config.exists(),
-        diff=args.action == "diff",
-        pinned=pinned,
-    )
-    changes.update(
-        reconcile(
-            root,
-            apply=args.action == "sync" and not args.dry_run and pinned and config.exists(),
-            diff=args.action == "diff",
-        )
-    )
+    diff = args.action == "diff"
+    changes = compare(root, files, shared=False, apply=False, diff=diff, pinned=pinned)
+    agents = reconcile(root, diff=diff)
+    if (
+        args.action == "sync" and not args.dry_run and pinned and config.exists()
+        and all(value == "missing" for value in changes.values())
+    ):
+        with ExitStack() as rollback:
+            write_missing(root, files, changes, rollback)
+            agents = reconcile(root, apply=True)
+            rollback.pop_all()
+    changes.update(agents)
     if args.action == "verify" and pinned and lock.exists():
         from forge_release.onboarding_release import verify_release
 
@@ -170,6 +168,10 @@ def setup(root: Path) -> int:
     """Provision configured extras and project-specific prerequisites."""
     config = tomllib.loads((root / "forge-ci.toml").read_text())
     extras = validate_settings(root, config)
+    if "schema_version" in config:
+        from forge_ci.consumer_policy import preflight_policy
+
+        preflight_policy(root, config)
     consumer = config.get("consumer", {})
     if "provision" in consumer:
         from forge_ci.provision import configured_setup
@@ -214,34 +216,45 @@ def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
 
 def shared_files(root: Path) -> dict[str, str]:
     """Reuse legacy project configuration with platform-neutral launchers."""
+    from forge_ci.consumer_policy import policy_plan
+
     config = root / "forge-ci.toml"
-    if config.is_file():
-        language = tomllib.loads(config.read_text()).get("language", "python")
-    else:
-        native = (root / "CMakeLists.txt").is_file()
-        python = (root / "pyproject.toml").is_file()
-        language = "mixed" if python and native else "cpp" if native else "python"
-        if (
-            native
-            and not python
-            and re.search(r"(?i)\bLANGUAGES\s+C\s*\)", (root / "CMakeLists.txt").read_text())
-        ):
-            language = "c"
+
     source = "src" if (root / "src").is_dir() else "."
-    return consumer_files(
+    planned = {}
+    if config.is_file():
+        settings = tomllib.loads(config.read_text())
+        language = settings.get("language", "python")
+        if language in {"python", "mixed"} and not (root / "pyproject.toml").exists():
+            _, _, auxiliary = policy_plan(root, update=True)
+            planned = {path.relative_to(root).as_posix(): value for path, value in auxiliary.items()}
+    else:
+        _, content, auxiliary = policy_plan(root, fallback_language="python")
+        language = tomllib.loads(content)["language"]
+        planned = {path.relative_to(root).as_posix(): value for path, value in auxiliary.items()}
+        planned["forge-ci.toml"] = content
+    files = consumer_files(
         source, "interfaces", shared=True, language=language, native_root=source, quality_extras=[]
     )
+    files.update(planned)
+    return files
 
 
 def migrate(
     root: Path, *, apply: bool = False, diff: bool = False, policy: dict[str, Any] | None = None
 ) -> dict[str, str]:
     """Only add missing files. Divergent wrappers require deliberate migration."""
-    safe_inputs(root, "forge-ci.toml", "forge.toml", "CMakeLists.txt")
+    safe_inputs(root, "forge-ci.toml", "forge.toml", "CMakeLists.txt", "pyproject.toml")
     files = shared_files(root)
     files.pop("AGENTS.md", None)
-    changes = compare(root, files, shared=True, apply=apply, diff=diff, policy=policy)
-    changes.update(reconcile(root, apply=apply, diff=diff))
+    changes = compare(root, files, shared=True, apply=False, diff=diff, policy=policy)
+    agents = reconcile(root, diff=diff)
+    if apply and not diff and all(value == "missing" for value in changes.values()):
+        with ExitStack() as rollback:
+            write_missing(root, files, changes, rollback)
+            agents = reconcile(root, apply=True)
+            rollback.pop_all()
+    changes.update(agents)
     return changes
 
 
@@ -263,7 +276,7 @@ def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
         not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
     ):
         raise ValueError("Invalid consumer extras")
-    if config["language"] in ("python", "mixed") and config.get("profile") != "application":
+    if config["language"] in ("python", "mixed"):
         manifest = root / "pyproject.toml"
         if manifest.is_file():
             available = (
@@ -275,7 +288,7 @@ def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
                 raise ValueError(
                     "Unknown consumer extras: " + ", ".join(sorted(set(extras) - available.keys()))
                 )
-            if available and "extras" not in consumer:
+            if available and "extras" not in consumer and config.get("profile") != "application":
                 raise ValueError(
                     "Select [consumer] extras explicitly in forge-ci.toml "
                     "(use [] for base dependencies only). Available: "
@@ -303,6 +316,8 @@ def canonical_manifest(files: dict[str, str], shared: bool) -> dict[str, Any]:
                 "forge-ci.toml",
                 "forge-ci-exceptions.toml",
                 "Doxyfile",
+                "pyproject.toml",
+                ".clang-format",
                 "ci/forge.lock",
             }
         },
@@ -337,6 +352,25 @@ def exceptions(root: Path, policy: dict[str, Any]) -> dict[str, str]:
             raise ValueError(f"Invalid or expired consumer exception for {name}")
         allowed[name] = entry["sha256"]
     return allowed
+
+
+def write_missing(
+    root: Path, files: dict[str, str], changes: dict[str, str], rollback: ExitStack
+) -> None:
+    """Register rollback only for files and directories created by this invocation."""
+    for name in changes:
+        path = root / name
+        for parent in reversed(path.relative_to(root).parents):
+            directory = root / parent
+            if not directory.exists():
+                directory.mkdir()
+                rollback.callback(directory.rmdir)
+        with path.open("xb") as stream:
+            rollback.callback(path.unlink, missing_ok=True)
+            stream.write(files[name].encode())
+        if name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock":
+            path.chmod(0o755)
+        changes[name] = "created"
 
 
 def compare(
@@ -411,14 +445,9 @@ def compare(
                 )
             )
     if apply and not diff and all(value == "missing" for value in changes.values()):
-        for name in changes:
-            path = root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("xb") as stream:
-                stream.write(files[name].encode())
-            if name in manifest["files"]:
-                path.chmod(manifest["files"][name]["mode"])
-            changes[name] = "created"
+        with ExitStack() as rollback:
+            write_missing(root, files, changes, rollback)
+            rollback.pop_all()
     return changes
 
 

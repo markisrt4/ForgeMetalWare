@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import json
 import os
 import shutil
 import sys
@@ -38,7 +39,9 @@ def host_readiness() -> int:
 def checkout_source_drift(root: Path) -> list[str]:
     """Compare installed engine sources with the checkout, including same-version builds."""
     drift = []
-    for package in ("forge_ci", "forge_ci_engine", "forge_core", "forge_release"):
+    for package in (
+        "forge_ci", "forge_ci_engine", "forge_core", "forge_release", "forge_audit", "forge_design"
+    ):
         source = root / package
         if not source.is_dir():
             continue
@@ -126,13 +129,98 @@ def verify_checkout_version(root: Path) -> int:
     return 1
 
 
+def report_version(root: Path) -> int:
+    """Identify the interpreter, launcher and distribution without requiring setup."""
+    from forge_core.platform import tool_version
+
+    print(f"forge-ci {tool_version()}")
+    print(f"Python: {sys.executable}")
+    print(f"Module: {Path(__file__).resolve()}")
+    print(f"Launcher: {shutil.which('forge-ci') or sys.argv[0]}")
+    if runtime := os.environ.get("FORGE_PLATFORM_VERSION"):
+        print(f"Platform: {runtime}")
+        if runtime != tool_version():
+            print("Stale launcher or installation. Inspect forge doctor and refresh the runtime.")
+            return 1
+    return verify_checkout_version(root)
+
+
+def provisioned_extras(root: Path) -> tuple[str, ...] | None:
+    """Read the exact selection from a project receipt. Legacy receipts need refresh."""
+    from forge_ci.revisions import selected_extras
+
+    path = baseline_path(root, Path(sys.prefix))
+    if path.is_symlink():
+        raise ValueError(f"Unsafe qualification receipt: {path}")
+    if not path.is_file():
+        return None
+    lines = path.read_text().splitlines()
+    if len(lines) == 1:
+        return None
+    if len(lines) != 2:
+        raise ValueError("Invalid qualification receipt; rerun setup")
+    values = json.loads(lines[1])
+    if not isinstance(values, list):
+        raise ValueError("Invalid recorded extras; rerun setup")
+    return selected_extras(root, values)
+
+
+def current_install(root: Path, selection: tuple[str, ...]) -> bool:
+    """Reuse only a verified editable checkout with unchanged provisioning inputs."""
+    from forge_ci.revisions import check
+
+    try:
+        if provisioned_extras(root) != selection:
+            return False
+        receipt = baseline_path(root, Path(sys.prefix)).read_text().splitlines()
+        if receipt[0] != fingerprint(root, selection=selection):
+            return False
+        project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+        installed = metadata.distribution(project["name"])
+        direct = json.loads(installed.read_text("direct_url.json") or "{}")
+        if not direct.get("dir_info", {}).get("editable") or direct.get("url") != root.as_uri():
+            return False
+        if "version" in project and installed.version != project["version"]:
+            return False
+        return check(root, context="quality", extras=selection)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, ImportError):
+        return False
+
+
+def project_required(root: Path) -> bool:
+    """Require project qualification for consumers declaring dependencies or setup."""
+    policy = root / "forge-ci.toml"
+    settings = tomllib.loads(policy.read_text()) if policy.is_file() else {}
+    if settings.get("language", "python") not in {"python", "mixed"}:
+        return False
+    manifest = root / "pyproject.toml"
+    data = tomllib.loads(manifest.read_text()) if manifest.is_file() else {}
+    project = data.get("project", {})
+    consumer = settings.get("consumer", {})
+    return bool(
+        data.get("dependency-groups", {}).get("forge-runtime")
+        or project.get("dependencies")
+        or consumer.get("extras")
+        or consumer.get("provision")
+        or consumer.get("setup") or (project.get("name") and settings.get("profile") != "application")
+    )
+
+
 def main() -> int:
     """Report drift or explicitly record a successfully provisioned environment."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--record", action="store_true")
     mode.add_argument("--require-baseline", action="store_true")
+    parser.add_argument("--project", action="store_true")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--extra", action="append")
+    selection.add_argument("--no-extras", action="store_true")
     args = parser.parse_args()
+    if args.project and not args.record:
+        parser.error("--project requires --record")
+    if (args.extra or args.no_extras) and not args.project:
+        parser.error("Select extras with --record --project")
     root = Path.cwd()
     status = host_readiness()
     if status:
@@ -141,7 +229,28 @@ def main() -> int:
     if status:
         return status
     tools = tool_versions()
-    digest = fingerprint(root, tools=tools)
+    from forge_ci.revisions import check, selected_extras
+
+    try:
+        extras = None
+        if args.project:
+            extras = selected_extras(root, [] if args.no_extras else args.extra)
+        elif not args.record:
+            extras = provisioned_extras(root)
+        required = project_required(root)
+        if extras is not None:
+            print("Project dependencies: " + (", ".join(extras) or "base only"))
+            if not check(root, context="quality", extras=extras):
+                return 1
+        else:
+            print("Tool-only environment. Run forge-ci setup for project dependencies.")
+        digest = (
+            fingerprint(root, tools=tools) if extras is None
+            else fingerprint(root, tools=tools, selection=extras)
+        )
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        print(f"Cannot qualify dependency selection: {error}. Review forge-ci.toml and rerun setup.")
+        return 1
     baseline = baseline_path(root, Path(sys.prefix))
     if baseline.is_symlink() or (baseline.exists() and not baseline.is_file()):
         print(f"Unsafe environment baseline: {baseline}")
@@ -157,6 +266,8 @@ def main() -> int:
             temporary = Path(stream.name)
             try:
                 stream.write(digest + "\n")
+                if extras is not None:
+                    stream.write(json.dumps(extras) + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
             except BaseException:
@@ -168,14 +279,17 @@ def main() -> int:
             temporary.unlink(missing_ok=True)
         print("Environment baseline recorded.")
     elif baseline.is_file():
-        if baseline.read_text().strip() != digest:
+        if required and extras is None:
+            print("Incomplete project provisioning. Run forge-ci setup or forge init --provision.")
             drifted = True
-            print("Environment drift detected; review forge-ci doctor and setup-tools.")
+        elif baseline.read_text().partition("\n")[0] != digest:
+            drifted = True
+            print("Environment drift detected. Review dependencies, constraints and tools, then rerun setup.")
         else:
             print("Environment matches provisioning baseline.")
     else:
         drifted = True
-        print("No provisioning baseline; run forge-ci setup-tools.")
+        print("No provisioning baseline. Run forge-ci setup or forge init --provision.")
     print(f"Python: {sys.executable}")
     for name, version in tools.items():
         print(f"Tool {name}: {version}")

@@ -91,16 +91,19 @@ def environment_receipt(root: Path, python: Path) -> Record:
                 "import json; from pathlib import Path; "
                 "from forge_core.toolchain import tool_versions; "
                 "from forge_ci_engine.environment import fingerprint; "
-                "from forge_ci.revisions import declarations, inspect; "
+                "from forge_ci.environment_health import provisioned_extras; "
+                "from forge_ci.revisions import declarations, inspect, selected_extras; "
+                "selection = provisioned_extras(Path.cwd()); "
+                "extras = selected_extras(Path.cwd()) if selection is None else selection; "
                 "from forge_ci.native_tools import probe; "
                 "from forge_core.quality_environment import repository_language; "
                 "tools = tool_versions(); "
                 "native = ('clang-format','clang-tidy','cmake','ctest','clang','clang++','gcc','g++') "
                 "if repository_language(Path.cwd())!='python' else (); "
-                "deps = [inspect(dep) for dep in declarations(Path.cwd()).values()]; "
+                "deps = [inspect(dep) for dep in declarations(Path.cwd(), extras).values()]; "
                 "tools.update({name:probe(name).version for name in (*native,'doxygen')}); "
                 "tools.update({'dependency:'+d.name:[d.version,d.revision,d.result] for d in deps}); "
-                "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools, portable=True))))"
+                "print(json.dumps(dict(tools=tools, fingerprint=fingerprint(Path.cwd(), tools=tools, portable=True, selection=selection))))"
             ),
         ],
         cwd=root,

@@ -32,12 +32,15 @@ class PolicyParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def preflight_policy(root: Path, settings: dict[str, Any]) -> None:
+def preflight_policy(
+    root: Path, settings: dict[str, Any], *, planned_manifest: bool = False
+) -> None:
     """Use the same language-specific policy parsers as quality execution."""
-    from forge_ci.consumer import validate_settings
+    from forge_ci.consumer import safe_inputs, validate_settings
 
     config = copy.deepcopy(settings)
     scope_settings(config.pop("scope", {}))
+    safe_inputs(root, "pyproject.toml", "forge-ci.toml")
     validate_settings(root, config)
     config.pop("consumer", None)
     display = config.pop("display", {})
@@ -56,7 +59,17 @@ def preflight_policy(root: Path, settings: dict[str, Any]) -> None:
         if language == "mixed":
             python_config.pop("native", None)
         python_config["language"] = "python"
-        parse_python_policy(root, python_config, parser, severity=severity)
+        parse_python_policy(
+            root, python_config, parser, severity=severity, planned_manifest=planned_manifest
+        )
+        quality = settings.get("quality", {})
+        for name in quality.get("module_roots") or [quality.get("module_root", ".")]:
+            if (root / name).resolve() != root / name:
+                raise ValueError(f"Indirect Python source root: {name}")
+        if not planned_manifest:
+            from forge_ci.revisions import declarations, selected_extras
+
+            declarations(root, selected_extras(root, config=settings))
     if language in {"c", "cpp", "mixed"}:
         native_config = (
             {
@@ -225,8 +238,13 @@ def _infer_roots(files: list[Path], *, python: bool) -> list[str]:
 
 
 def _create_exclusive(path: Path, content: str) -> None:
-    with path.open("x", encoding="utf-8") as stream:
-        stream.write(content)
+    stream = path.open("x", encoding="utf-8")
+    try:
+        with stream:
+            stream.write(content)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def _replace(path: Path, original: str, content: str) -> None:
@@ -246,7 +264,23 @@ def _replace(path: Path, original: str, content: str) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def initialize(
+def minimal_manifest(root: Path, roots: list[str], profile: str) -> str:
+    """Generate local metadata without guessing dependencies or publishing settings."""
+    name = re.sub(r"[^A-Za-z0-9]+", "-", root.name).strip("-") or "local-project"
+    metadata = f'[project]\nname = "{name}"\nversion = "0.0.0"\n'
+    if profile == "library":
+        metadata = (
+            '[build-system]\nrequires = ["setuptools>=77"]\n'
+            'build-backend = "setuptools.build_meta"\n\n' + metadata
+        )
+    return (
+        metadata + "\n[tool.ruff]\nline-length = 100\n"
+        '[tool.ruff.lint]\nextend-select = ["E4", "E7", "E9", "F", "B", "I"]\n'
+        f"\n[tool.mypy]\nstrict = true\nfiles = {json.dumps(roots)}\n"
+    )
+
+
+def policy_plan(
     root: Path,
     *,
     language: str | None = None,
@@ -254,9 +288,9 @@ def initialize(
     python_roots: list[str] | None = None,
     native_roots: list[str] | None = None,
     cmake_directory: str | None = None,
+    fallback_language: str | None = None,
     update: bool = False,
-    dry_run: bool = False,
-) -> int:
+) -> tuple[str | None, str, dict[Path, str]]:
     """Generate or complete a preflight-validated policy without running project code."""
     root = root.resolve(strict=True)
     config = root / "forge-ci.toml"
@@ -271,7 +305,7 @@ def initialize(
     scope = validation_scope(root, root)
     owned = list(scope.files)
     manifest = root / "pyproject.toml"
-    if manifest.is_symlink():
+    if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):
         raise ValueError("Unsafe pyproject.toml")
     project = tomllib.loads(manifest.read_text()).get("project", {}) if manifest.is_file() else {}
     native_files = [path for path in owned if path.suffix.lower() in NATIVE_SUFFIXES]
@@ -290,20 +324,38 @@ def initialize(
         else:
             cmake_directory = existing_build.get("source_directory", ".")
     cpp = any(path.suffix.lower() in CPP_SUFFIXES for path in native_files)
+    sources = [path for path in owned if path.suffix in {".py", ".pyi"}]
+    product_sources = [
+        path for path in sources if path.parts[0] not in {"tests", "scripts", "ci", "tools"}
+    ]
+    python = bool(project or product_sources or (manifest.is_file() and not cmake_files))
+    if cmake_files and not native_files:
+        cmake = (root / cmake_files[0]).read_text(errors="replace")
+        cpp = not re.search(r"(?i)\bLANGUAGES\s+C\s*\)", cmake)
+    if not (python or cmake_files or native_files or language or previous.get("language")):
+        if fallback_language is None:
+            raise ValueError("Cannot infer repository language; specify --language")
+        language = fallback_language
+        profile = profile or "application"
     language = (
         language
         or previous.get("language")
         or (
             "mixed"
-            if manifest.is_file() and cmake_files
+            if python and cmake_files
             else "python"
-            if manifest.is_file()
+            if python
             else "cpp"
             if cpp
             else "c"
         )
     )
-    profile = profile or previous.get("profile", "library")
+    application = bool(product_sources) and not project and not any(
+        path.name == "__init__.py" and path.parts[0] != "tests" for path in sources
+    )
+    if language in {"c", "cpp"}:
+        application = False
+    profile = profile or previous.get("profile", "application" if application else "library")
     if language not in {"python", "mixed", "cpp", "c"} or profile not in {"library", "application"}:
         raise ValueError("Select a supported language and project profile")
     if (
@@ -328,8 +380,15 @@ def initialize(
     else:
         content = render_policy(suggested)
     settings = tomllib.loads(content)
-    preflight_policy(root, settings)
     auxiliary: dict[Path, str] = {}
+    if language in {"python", "mixed"} and not manifest.exists():
+        quality = settings["quality"]
+        roots = quality.get("module_roots") or [quality["module_root"]]
+        auxiliary[manifest] = minimal_manifest(root, roots, profile)
+        tomllib.loads(auxiliary[manifest])
+        if settings["consumer"]["extras"]:
+            raise ValueError("Declare selected optional dependencies in pyproject.toml first")
+    preflight_policy(root, settings, planned_manifest=manifest in auxiliary)
     if language in {"c", "cpp", "mixed"}:
         native = settings["native"]
         source = root / native.get("build", {}).get("source_directory", ".") / "CMakeLists.txt"
@@ -344,12 +403,34 @@ def initialize(
                 "PROJECT_NAME = Consumer\nGENERATE_HTML = NO\nGENERATE_LATEX = NO\nQUIET = YES\n",
             ),
         ):
+            if not path.resolve().is_relative_to(root) or path.resolve() != path:
+                raise ValueError(f"Unsafe native configuration path: {path}")
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise ValueError(f"Unsafe native configuration file: {path}")
             if not path.exists():
                 if not path.parent.is_dir():
                     raise ValueError(f"Missing configuration directory: {path.parent}")
                 auxiliary[path] = default
+    return original, content, auxiliary
+
+
+def initialize(root: Path, *, dry_run: bool = False, **options: Any) -> int:
+    """Apply a reviewed policy plan and roll back newly created files on failure."""
+    root = root.resolve(strict=True)
+    config = root / "forge-ci.toml"
+    original, content, auxiliary = policy_plan(root, **options)
+    settings = tomllib.loads(content)
+    previous = tomllib.loads(original or "")
+    for key in ("language", "profile"):
+        origin = "existing" if key in previous else "explicit" if options.get(key) else "detected"
+        print(f"{key} = {settings[key]} ({origin})")
+    consumer = previous.get("consumer", {})
+    origin = "existing" if "extras" in consumer else "detected"
+    print(f"consumer.extras = {settings['consumer']['extras']} ({origin})")
+    operation = "create" if original is None else "preserve" if content == original else "extend"
+    print(f"{operation} forge-ci.toml")
+    for path in auxiliary:
+        print(f"create {path.relative_to(root)}")
     if dry_run:
         print(f"--- {config.relative_to(root)} ---\n{content}", end="")
         for path, value in auxiliary.items():

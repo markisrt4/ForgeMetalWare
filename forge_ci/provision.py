@@ -145,7 +145,10 @@ def checkout_version_repair(root: Path) -> list[str]:
     except metadata.PackageNotFoundError:
         installed = None
     if installed == expected:
-        return []
+        from forge_ci.environment_health import checkout_source_drift
+
+        if not checkout_source_drift(root):
+            return []
     if sys.prefix == sys.base_prefix:
         raise ValueError("Checkout repair requires a dedicated quality environment")
     return [sys.executable, "-m", "pip", "install", "--no-deps", "-e", "."]
@@ -175,7 +178,7 @@ def main() -> int:
         parser.error("Provide project installation arguments after --")
     if sys.prefix == sys.base_prefix:
         parser.error("Activate the quality environment first")
-    android = sys.platform == "android"
+    android = is_termux()
     if android:
         forbidden = {
             "--force-reinstall",

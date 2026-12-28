@@ -49,6 +49,7 @@ def parse_python_policy(
     parser: argparse.ArgumentParser,
     *,
     action: str = "validate",
+    planned_manifest: bool = False,
     profile_name: str = "smart",
     severity: dict[str, str] | None = None,
 ) -> PythonPolicy:
@@ -393,7 +394,7 @@ def parse_python_policy(
             parser.error("Explicit size stage requires quality.module_root")
     if action == "docs" and not docs:
         parser.error("Configure at least one documentation validator")
-    if not (root / "pyproject.toml").is_file():
+    if not planned_manifest and not (root / "pyproject.toml").is_file():
         parser.error("Repository must contain pyproject.toml")
     return PythonPolicy(
         strict=strict,

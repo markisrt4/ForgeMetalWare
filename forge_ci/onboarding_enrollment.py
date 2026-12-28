@@ -61,7 +61,7 @@ def enroll(
     else:
         entry["release"] = {"branch": branch, "pins": "installer"}
     if quality_extras is not None:
-        if any(name not in {"dev", "quality"} for name in quality_extras):
+        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in quality_extras):
             raise ValueError("Invalid automatic quality extras")
         entry["quality_extras"] = quality_extras
     if language == "mixed":

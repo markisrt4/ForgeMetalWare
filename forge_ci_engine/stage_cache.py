@@ -12,6 +12,7 @@ from importlib import metadata
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from forge_ci.environment_health import provisioned_extras
 from forge_ci_engine.environment import fingerprint
 from forge_ci_engine.inputs import snapshot
 
@@ -97,7 +98,9 @@ class StageCache:
                     engine.update(path.name.encode() + hashlib.sha256(path.read_bytes()).digest())
             self.parts = {
                 "files": revision,
-                "dependencies/config": fingerprint(self.root),
+                "dependencies/config": fingerprint(
+                    self.root, selection=provisioned_extras(self.root)
+                ),
                 "platform": digest(
                     [
                         platform.platform(),

@@ -286,7 +286,9 @@ def maintain(
                     raise ValueError("Candidate differs from planned changes")
                 if publication:
                     publication.capture()
-                selected_profile = "full" if patch or profile != "smart" else "smart"
+                selected_profile = profile if profile == "release" else (
+                    "full" if patch or profile != "smart" else "smart"
+                )
                 validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
                 validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
                     flag
@@ -461,7 +463,14 @@ def tools(root: Path, python: Path, *, push: bool = False) -> None:
                 env=env,
                 check=True,
             )
-        command = [str(python), "-I", "-m", "forge_ci", "setup-tools"]
+        from forge_ci.environment_health import project_required
+
+        action = "setup" if project_required(root) else "setup-tools"
+        if action == "setup":
+            config = tomllib.loads((root / "forge-ci.toml").read_text())
+            if config.get("profile") == "application" or config.get("consumer", {}).get("provision"):
+                raise ValueError("Refresh project dependencies with the configured consumer setup")
+        command = [str(python), "-I", "-m", "forge_ci", action]
         report = active_report.get()
         if report is not None and report.live is not None:
             report.phase("Provisioning")

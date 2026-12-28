@@ -104,12 +104,39 @@ def is_termux() -> bool:
     return bool(os.environ.get("TERMUX_VERSION") or "/com.termux/" in os.environ.get("PREFIX", ""))
 
 
+def selected_extras(
+    root: Path,
+    explicit: list[str] | None = None,
+    *,
+    config: dict[str, object] | None = None,
+) -> tuple[str, ...]:
+    """Resolve explicit selections before repository defaults, including base-only."""
+    if explicit is None:
+        policy = root / "forge-ci.toml"
+        if config is None:
+            config = tomllib.loads(policy.read_text()) if policy.is_file() else {}
+        consumer = config.get("consumer", {})
+        if not isinstance(consumer, dict):
+            raise ValueError("Expected a [consumer] table in forge-ci.toml")
+        values = consumer.get("extras", [])
+    else:
+        values = explicit
+    if not isinstance(values, list) or any(
+        not isinstance(item, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", item)
+        for item in values
+    ):
+        raise ValueError("Expected dependency names in [consumer] extras")
+    return tuple(sorted(set(values)))
+
+
 def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependency]:
     """Load project dependencies and the optional Forge runtime dependency group."""
     if not root.is_dir():
         raise ValueError("Dependency project directory does not exist")
     manifest = root / "pyproject.toml"
     if not manifest.is_file():
+        if extras:
+            raise ValueError("Selected extras require pyproject.toml")
         return {}
     try:
         with manifest.open("rb") as stream:
@@ -118,7 +145,7 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
         groups = data.get("dependency-groups", {})
         optional = project.get("optional-dependencies", {})
         if set(extras) - optional.keys():
-            raise ValueError("Unknown project extra")
+            raise ValueError("Unknown project extra: " + ", ".join(sorted(set(extras) - optional.keys())))
         sources = [
             (project.get("dependencies", []), False, True),
             *((optional[key], False, True) for key in extras),
@@ -436,7 +463,11 @@ def reconcile_requirements(
         targets.append(
             f"{dep.name}=={status.version}" if status.provenance == "termux-native" else dep.target
         )
-    if not targets:
+    if not targets or (
+        not dry_run
+        and all(status.result == "matching" for _, status in statuses)
+        and not any("[" in dep.target for dep, _ in statuses)
+    ):
         return True
     command = [
         sys.executable,
@@ -498,10 +529,11 @@ def check(
     *,
     remediation: str = "",
     context: str = "runtime",
+    extras: tuple[str, ...] = (),
 ) -> bool:
     """Report dependency failures before importing application modules."""
     try:
-        specs = declarations(root)
+        specs = declarations(root, extras)
         selected = (
             [replace(specs[normalize(name)], optional=False) for name in names]
             if names
@@ -535,6 +567,7 @@ def check(
                 status,
                 context=context,
                 remediation=remediation,
+                extras=extras,
             ),
             file=sys.stderr,
         )
@@ -575,7 +608,9 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     )
     parser.add_argument("--project-root", type=Path)
     parser.add_argument("names", nargs="*", metavar="DEPENDENCY")
-    parser.add_argument("--extra", action="append", default=[])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--extra", action="append", default=[])
+    selection.add_argument("--no-extras", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--python", type=Path, help="Run with this Python interpreter")
@@ -596,6 +631,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             args.action,
             *args.names,
         ]
+        if args.no_extras:
+            command.append("--no-extras")
         for extra in args.extra:
             command.extend(("--extra", extra))
         if args.json:
@@ -614,6 +651,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         parser.error("Use --dry-run with sync")
     root = args.project_root or root or Path.cwd()
     try:
+        if not args.no_extras and args.environment != "runtime":
+            args.extra = list(selected_extras(root, args.extra or None))
         specs = declarations(root, tuple(args.extra))
         selected = (
             [specs[name] for name in dict.fromkeys(map(normalize, args.names))]
