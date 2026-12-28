@@ -273,6 +273,11 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(arguments)
+    from forge_core.terminal import dashboard, enabled
+
+    if args.action == "init" and args.provision and not args.json and enabled():
+        with dashboard("Provision environment"):
+            return main(arguments)
     root = args.repo.resolve()
     try:
         policy = profile(args.profile)

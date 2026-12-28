@@ -72,6 +72,23 @@ def main(
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
     os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    from forge_core.terminal import dashboard, enabled
+
+    arguments = sys.argv[1:]
+    index = 2 if arguments[:1] == ["--repo"] else 0
+    action = arguments[index] if len(arguments) > index else ""
+    if (
+        action in {"setup", "setup-tools", "sync-tools", "create-env", "fix", "validate",
+                   "quality", "static", "consumer-setup"}
+        and not {"--plain", "--quiet", "--json", "--help", "-h"}.intersection(arguments)
+        and enabled()
+    ):
+        with dashboard(action):
+            status = main(_config=_config, _publication=_publication,
+                          _correction_scope=_correction_scope,
+                          _environment_checked=_environment_checked)
+        print(f"{'FAIL' if status else 'PASS'} | {action} | exit {status}")
+        return status
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
         with session(), ExitStack() as stack:

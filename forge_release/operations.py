@@ -22,16 +22,29 @@ class ApprovalRequired(ValueError):
     def __init__(self, message: str, token: str = "") -> None:
         super().__init__(message)
         self.token = token
+        self.plan = ""
 
 
 def approval(args: argparse.Namespace, request: Record) -> str:
     """Display the exact challenge before any consequential action."""
     token = f"{args.action}:{args.repository}:{fingerprint(request)}"
     if args.approve != token:
-        raise ApprovalRequired(
+        challenge = ApprovalRequired(
             f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}",
             token,
         )
+        if args.action in {"release", "prepare-release"}:
+            steps = ["Verify local qualification", *request.get("qualification", []),
+                     f"Fast-forward {request.get('target')} from {request.get('target_revision')}"]
+            if request.get("publish"):
+                steps.extend(["Publish immutable package", "Synchronize consumer pins",
+                              "Certify enrolled consumers"])
+            challenge.plan = (
+                f"{args.repository} v{request.get('version')}\n"
+                f"Source {request.get('source')} @ {request.get('revision')}\n"
+                + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+            )
+        raise challenge
     return token
 
 
@@ -166,7 +179,10 @@ def monitor(
     """Watch independently running jobs with bounded restartable polling."""
     if not runs or len(runs) > 100 or min(runs) < 1 or not 1 <= timeout <= 86400:
         raise ValueError("Supply 1–100 runs and timeout in 1–86400 seconds")
-    record("watch", repo, {"repository": repo, "runs": runs, "revision": revision})
+    watch: Record = {"repository": repo, "runs": runs, "revision": revision}
+    if original_run is not None:
+        watch["original_run"] = original_run
+    record("watch", repo, watch)
     start = time.monotonic()
     display = display or ReleaseStatus.create(plain, repo, revision)
     with (
@@ -192,7 +208,7 @@ def monitor(
                 if complete
                 else "pending"
             )
-            report = {
+            report: Record = {
                 "state": state,
                 "elapsed": int(time.monotonic() - start),
                 "runs": [
@@ -211,13 +227,28 @@ def monitor(
                     for r in observations
                 ],
             }
-            record("monitor", repo, report)
+            if original_run is not None:
+                report["original_run"] = original_run
+            if state == "failed":
+                report["recovery"] = "Inspect the failed job and attempt before retrying."
+            elif state == "pending":
+                report["recovery"] = "Use forge-release resume with the same repository."
             if display:
                 display.observe(provider, observations)
                 if original_run is not None:
                     display.observe_consumers(provider, original_run)
+                else:
+                    for observed in observations:
+                        if observed.get("path") == ".github/workflows/package-release.yml":
+                            display.observe_consumers(provider, observed["id"])
                 if state == "failed" and display.active_phase:
                     display.mark(display.active_phase, "FAIL")
+                if display.consumers:
+                    report["consumers"] = {
+                        name: {k: row.get(k) for k in ("id", "run_attempt", "status", "conclusion")}
+                        for name, row in display.consumers.items()
+                    }
+            record("monitor", repo, report)
             if complete or time.monotonic() - start >= timeout:
                 return report
             time.sleep(min(5, max(0, timeout - (time.monotonic() - start))))

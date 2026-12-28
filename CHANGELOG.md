@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.9 (unreleased)
+
+- Share terminal output and stage progress across provisioning, validation and release.
+- Review and approve releases in place, resume publication monitoring and preserve evidence.
+- Qualify VPS images before activation and restrict offline cleanup to unused managed images.
+- See [release notes](docs/releases/0.12.9.md).
+
 ## 0.12.6 (unreleased)
 
 - Correct Git-backed hosted static validation and qualify static image dependencies.

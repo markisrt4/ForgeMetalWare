@@ -26,7 +26,9 @@ forge_workload_lock() {
           -L /var/lib/forge-ci-locks/admission/runner.pending ||
           -L /var/lib/forge-ci-locks/admission/independent.pending ||
           -e /var/lib/forge-ci-locks/admission/independent.pending ]]; then
-        echo "Workload admission requires offline reconciliation" >&2
+        echo "Workload admission requires offline reconciliation. Inspect pending markers and runner units." >&2
+        ls -ld /var/lib/forge-ci-locks/admission{,/runner.pending,/independent.pending} >&2 || true
+        df -h /srv/forge-ci >&2 || true
         exec 7<&-
         return 1
     fi

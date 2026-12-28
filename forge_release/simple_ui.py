@@ -38,6 +38,8 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
     except ApprovalRequired as exc:
         if not exc.token:
             raise
+        if exc.plan:
+            console.print(Text(sanitize(exc.plan)))
         selected = args.profile or os.environ.get("FORGE_PROFILE") or "standalone"
         console.print(Text(f"Profile: {selected}"))
         console.print(Text(f"Distribution: {policy['distribution']}"))
@@ -98,6 +100,9 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         body.append(f"\nStage: {safe(label(str(stage)))}", style=theme.BODY)
     if error := result.get("error"):
         body.append(f"\nError: {safe(error)}", style=theme.ERROR)
+    for field in ("version", "revision", "integrated", "publish", "certify", "request", "recovery"):
+        if value := result.get(field):
+            body.append(f"\n{field.capitalize()}: {safe(value)}")
     runs = result.get("runs")
     if isinstance(runs, list):
         for run in runs:

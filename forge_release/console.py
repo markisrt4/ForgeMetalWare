@@ -242,6 +242,9 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             if not saved:
                 raise ValueError("No watch session for this repository")
             args.run, args.revision = saved["runs"], saved["revision"]
+            if saved.get("original_run"):
+                return monitor(provider, repo, args.run, args.revision, args.timeout, args.json,
+                               original_run=saved["original_run"])
         return monitor(provider, repo, args.run, args.revision, args.timeout, args.json)
     if action == "certify":
         return qualify(args, policy, Path.cwd())
@@ -423,11 +426,31 @@ def console(arguments: list[str]) -> int:
             from forge_release.dashboard import dashboard
 
             return dashboard(args)
-        result = execute(args)
+        from forge_release.operations import ApprovalRequired
+        from forge_core.terminal import enabled
+
+        try:
+            result = execute(args)
+        except ApprovalRequired as challenge:
+            if (not challenge.plan or not challenge.token or args.approve is not None
+                    or args.json or not sys.stdin.isatty() or not enabled()):
+                raise
+            print(sanitize(challenge.plan))
+            if input("Approve this exact plan [y/N]? ").strip().lower() != "y":
+                print("Cancelled before submission.")
+                return 1
+            args.approve = challenge.token
+            result = execute(args)
         output = json.dumps(result, indent=None if args.json else 2)
         if not args.json and "logs" in result:
             output = result["logs"]
-        print(output)
+        if args.action in {"release", "prepare-release", "resume-certification"} and not args.json and enabled():
+            from rich.console import Console
+            from forge_release.simple_ui import show_result
+
+            show_result(Console(), result)
+        else:
+            print(output)
         if args.clipboard:
             copy(output.encode())
         state = result.get("state")

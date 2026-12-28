@@ -9,5 +9,5 @@ sudo -v
 while read -r version tag; do
     echo "=== Provision $repo Python $version ==="
     bash build_vps_base.sh "$repo" "$version" "$revision"
-    bash provision_vps_image.sh "${repo,,}" "$version"
+    bash provision_vps_image.sh "${repo,,}" "$version" "$revision"
 done <<< "$matrix"

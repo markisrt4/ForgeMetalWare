@@ -87,6 +87,8 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
             raise ValueError("Retry requires --retry-run for the latest failed recovery")
     submission = submit_workflow(provider, args)
     result = dict(submission, publication="succeeded", original_run=number)
+    if args.retry_run is not None:
+        result["retry_run"] = args.retry_run
     if submission["state"] != "confirmed":
         return result
     display = ReleaseStatus.create(args.json, args.repository, revision, args.version)

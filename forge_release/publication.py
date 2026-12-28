@@ -130,10 +130,65 @@ def publish_hosted(
     record("publication", repo, report)
     if result.state is not SubmissionState.CONFIRMED or result.run_id is None:
         return report
-    observed = monitor(provider, repo, [result.run_id], revision, timeout, plain, display=display)
-    if observed["state"] == "verified":
-        jobs = provider.jobs(result.run_id)
+    return finish_publication(provider, report, timeout, plain, display)
+
+
+def observe_publication(
+    provider: GitHub, revision: str, version: str, timeout: int, plain: bool
+) -> Record:
+    """Reattach after tag creation without ever entering a dispatch path."""
+    if provider.revision("tags/v" + version) != revision:
+        raise ValueError("Existing release tag differs from candidate. Preserve published assets.")
+    remote = provider.identity()
+    key = ExecutionKey(
+        "hosted-release", remote["owner"]["id"], remote["id"], version, "publish", revision
+    )
+    with closing(database()) as db:
+        store = SQLiteExecutionStore(db)
+        attempts = [(request_id, run) for old, request_id, run in store.related(key) if old == key]
+        if len(attempts) != 1:
+            raise ValueError("Existing tag without unique local receipt. Inspect publication history.")
+        correlation, number = attempts[0]
+        if number is None:
+            from forge_core.persistence import ExecutionTenant
+            from forge_core.recovery import reconcile
+
+            def find(token: str) -> list[int]:
+                return [
+                    run["id"] for run in provider.runs("main", revision, "package-release.yml")
+                    if run.get("display_title") == f"Forge release / {token}"
+                    and run.get("head_repository", {}).get("id") == remote["id"]
+                    and run.get("event") == "workflow_dispatch"
+                ]
+
+            tenant = ExecutionTenant(key.capability, key.installation_id, key.repository_id)
+            number = reconcile(store, tenant, correlation, find).run_id
+            if number is None:
+                raise ValueError("Publication unresolved. Inspect request " + correlation)
+        publication_key(store, provider, key)
+    report = dict(revision=revision, version=version, run_id=number, request=correlation)
+    return finish_publication(provider, report, timeout, plain, None)
+
+
+def finish_publication(
+    provider: GitHub, report: Record, timeout: int, plain: bool, display: ReleaseStatus | None
+) -> Record:
+    """Require both synchronization and certification before reporting success."""
+    number = report["run_id"]
+    observed = monitor(provider, provider.repository, [number], report["revision"],
+                       timeout, plain, display=display)
+    if observed["state"] != "pending":
+        jobs = provider.jobs(number)
         for name in ("publish", "certify"):
-            if not any(j["name"] == name and j["conclusion"] == "success" for j in jobs):
+            passed = any(j["name"] == name and j["conclusion"] == "success" for j in jobs)
+            report[name] = "verified" if passed else "unverified"
+            if observed["state"] == "verified" and not passed:
                 raise ValueError(f"Release workflow did not complete {name}")
-    return dict(report, **observed)
+        if report["publish"] == "verified" and report["certify"] != "verified":
+            observed["recovery"] = (
+                f"Preserve published assets. Use resume-certification --version {report['version']} "
+                f"--run {number} with the original profile."
+            )
+    result = dict(report, **observed)
+    record("publication", provider.repository, result)
+    return result

@@ -48,3 +48,10 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' "$digest")" = "$expected"
           docker run --rm --network none "$digest" clang --version
           printf '%s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+          [[ "${digest##*@sha256:}" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s %s %s %s %s\n' "$GITHUB_SHA" "$digest" "$expected" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/image-receipt.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-image-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image-receipt.txt
+          if-no-files-found: error

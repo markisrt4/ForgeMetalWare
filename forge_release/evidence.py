@@ -273,12 +273,14 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     else:
         print("Revalidating | forced", flush=True)
     scope = f"{repository}@{sha}"
-    record("validation", scope, {"state": "failed"})
+    attempt = {"started": time.time(), "forced": force}
+    record("validation-attempt", scope, dict(attempt, state="running"))
     initial = binding(root, repository, sha)
     stages: dict[str, list[Stage]] = {}
     token = qualification_stages.set(stages)
     try:
         status = run()
+        record("validation-attempt", scope, dict(attempt, state="failed" if status else "checking"))
     finally:
         qualification_stages.reset(token)
     if status:
@@ -292,6 +294,7 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     data["stage_digest"] = fingerprint(data["stages"])
     verify(data, binding(root, repository, sha))
     save(data)
+    record("validation-attempt", scope, dict(attempt, state="verified"))
     return 0
 
 

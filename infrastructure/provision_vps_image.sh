@@ -11,13 +11,15 @@ if [[ -n "$python_version" ]]; then
         *) echo "Unsupported matrix version" >&2; exit 2 ;;
     esac
 fi
+revision=${3:-}
+[[ -z $revision || $revision =~ ^[0-9a-f]{40}$ ]] || exit 2
 base=/srv/forge-ci
 mountpoint -q /srv/forge-ci
 source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/vps_storage_lock.sh"
 forge_workload_lock exclusive || exit 2
 forge_storage_lock exclusive
 cd /
-sudo -u forge-ci -H bash -s -- "$base" "$repo" "$python_version" "${FORGE_CI_DIST_REPOSITORY:-}" <<'REMOTE'
+sudo -u forge-ci -H bash -s -- "$base" "$repo" "$python_version" "${FORGE_CI_DIST_REPOSITORY:-}" "$revision" <<'REMOTE'
 set -euo pipefail
 base=$1
 repo=$2
@@ -25,6 +27,7 @@ source="localhost/forge-types-cache:$repo"
 target="localhost/forge-validation:$repo"
 python_version=$3
 FORGE_CI_DIST_REPOSITORY=$4
+revision=$5
 if [[ -n "$python_version" ]]; then
     source="$source-py$python_version"
     target="$target-py$python_version"
@@ -33,11 +36,39 @@ podman image exists "$source" || {
     echo "Missing cached base image: $source" >&2
     exit 2
 }
-if [[ -n "$python_version" ]]; then
-    podman run --rm --pull=never --network=none --entrypoint /opt/quality/bin/python "$source" -I -c 'import sys; assert ".".join(map(str, sys.version_info[:2])) == sys.argv[1]' "$python_version"
+source_id=$(podman image inspect --format '{{.Id}}' "$source")
+if [[ -n $revision ]]; then
+    actual=$(podman image inspect --format '{{index .Labels "org.forge.source"}}' "$source_id")
+    [[ $actual == "$revision" ]] || { echo "Base revision changed; reprovision matrix" >&2; exit 2; }
 fi
+promote() {
+    local candidate=$1 previous digest
+    digest=$(podman image inspect --format '{{.Digest}}' "$candidate")
+    [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || exit 2
+    podman run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+        --security-opt=no-new-privileges --memory=256m --pids-limit=64 \
+        --entrypoint /opt/quality/bin/python "$candidate" -I -c '
+import sys, importlib.metadata as m
+if sys.argv[1]:
+    assert ".".join(map(str, sys.version_info[:2])) == sys.argv[1]
+    assert m.version("mypy") == "2.4.1" and m.version("ruff") == "0.17.6"
+if sys.argv[2] != "forge-ci":
+    from forge_ci.cli import main
+' "$python_version" "$repo"
+    if podman image exists "$target"; then
+        previous=$(podman image inspect --format '{{.Id}}' "$target")
+        if [[ $previous != "$candidate" ]]; then
+            podman tag "$previous" "$target-rollback"
+        fi
+    else
+        [[ $? == 1 ]] || exit 2
+    fi
+    podman tag "$candidate" "$target"
+    [[ $(podman image inspect --format '{{.Id}}' "$target") == "$candidate" ]]
+    printf 'Qualified %s id=%s digest=%s source=%s\n' "$target" "$candidate" "$digest" "$revision"
+}
 if [[ "$repo" == forge-ci ]]; then
-    podman tag "$source" "$target"
+    promote "$source_id"
     exit 0
 fi
 work=$(mktemp -d "$base/work/image-build.XXXXXXXX")
@@ -76,6 +107,7 @@ RUN xvfb-run -a /opt/quality/bin/python -I -c "import tkinter; root = tkinter.Tk
 EOF
         ;;
 esac
-podman build --pull=never --tag "$target" --file "$work/Containerfile" "$work"
-podman image inspect "$target" --format '{{.Id}} {{.Size}}'
+podman build --pull=never --label org.forge.managed=validation --iidfile "$work/id" \
+    --file "$work/Containerfile" "$work"
+promote "$(podman image inspect --format '{{.Id}}' "$(cat "$work/id")")"
 REMOTE

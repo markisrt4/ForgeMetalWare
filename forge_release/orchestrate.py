@@ -30,7 +30,9 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
         if target != "main":
             raise ValueError("Hosted publication requires main")
         if github_request(f"{provider.base}/git/matching-refs/tags/v{version}"):
-            raise ValueError("Existing or overlapping release tag; inspect publication recovery")
+            from forge_release.publication import observe_publication
+
+            return observe_publication(provider, sha, version, args.timeout, args.json)
     approval(args, dict(plan, qualification=required, version=version, publish=publishing))
     evidence = qualification_plan(provider, policy, repo, branch, sha)
     display = ReleaseStatus.create(args.json, repo, sha, version)
@@ -127,7 +129,7 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
             if display and result["state"] == "verified":
                 display.mark("package-release.yml", "PASS")
                 display.announce()
-            return result
+            return dict(result, qualification_runs=numbers, integrated=target)
         if display:
             display.announce()
         return {"state": "verified", "integrated": target, "revision": sha, "runs": numbers}

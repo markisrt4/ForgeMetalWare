@@ -56,7 +56,7 @@ class LiveReport(LiveProgress):
             return
         if stages and os.getenv("FORGE_STAGE_STREAM") == "1":
             self.plan(stages)
-        if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
+        if plain or os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
@@ -161,7 +161,7 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.parent.plan(stages)
             return
-        if os.getenv("FORGE_STAGE_STREAM") == "1":
+        if os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
             print("FORGE_PLAN " + json.dumps(stages), flush=True)
         for name in stages:
             if self.revalidating:
@@ -178,7 +178,9 @@ class LiveReport(LiveProgress):
             self.parent.stage(event)
             if self.provision is None:
                 return
-        if self.parent is None and os.getenv("FORGE_STAGE_STREAM") == "1":
+        if self.parent is None and (
+            os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")
+        ):
             print(
                 "FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True
             )
