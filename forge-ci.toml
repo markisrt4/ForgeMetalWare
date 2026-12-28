@@ -3,7 +3,7 @@ policy_version = 1
 language = "python"
 
 [consumer]
-extras = []
+extras = ["incremental", "parallel"]
 
 [quality]
 stages = ["check", "types", "docs", "size", "test", "build"]
