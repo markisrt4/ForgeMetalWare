@@ -9,7 +9,7 @@ import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from forge_core.clipboard import sanitize_report
 from forge_core.diagnostic_store import DiagnosticStore
@@ -49,6 +49,8 @@ def record(
     scope: str,
     before: tuple[str | None, bool] | None = None,
     profile: str = "smart",
+    *,
+    performance: list[dict[str, Any]] | None = None,
 ) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
     after = revision(root)
@@ -97,6 +99,7 @@ def record(
                     "clean_revision": exact,
                     "scope": identity,
                     "status": status,
+                    "performance": {"schema": 1, "commands": performance or []},
                     "stages": [
                         {"name": n, "outcome": o, "seconds": t, "code": c} for n, o, t, c in stages
                     ],
