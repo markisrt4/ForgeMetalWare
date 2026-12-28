@@ -68,7 +68,10 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     changes = compare(root, files, shared=False, apply=False, diff=diff, pinned=pinned)
     agents = reconcile(root, diff=diff)
     if (
-        args.action == "sync" and not args.dry_run and pinned and config.exists()
+        args.action == "sync"
+        and not args.dry_run
+        and pinned
+        and config.exists()
         and all(value == "missing" for value in changes.values())
     ):
         with ExitStack() as rollback:
@@ -231,7 +234,9 @@ def shared_files(root: Path) -> dict[str, str]:
             and not (root / "ci/forge.lock").exists()
         ):
             _, _, auxiliary = policy_plan(root, update=True)
-            planned = {path.relative_to(root).as_posix(): value for path, value in auxiliary.items()}
+            planned = {
+                path.relative_to(root).as_posix(): value for path, value in auxiliary.items()
+            }
     else:
         _, content, auxiliary = policy_plan(root, fallback_language="python")
         language = tomllib.loads(content)["language"]

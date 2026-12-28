@@ -60,7 +60,8 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
     cmake = sorted(path for path in paths if Path(path).name == "CMakeLists.txt")
     manifest = python
     python = python or any(
-        Path(path).suffix in {".py", ".pyi"} and Path(path).parts[0] not in {"ci", "tests", "scripts"}
+        Path(path).suffix in {".py", ".pyi"}
+        and Path(path).parts[0] not in {"ci", "tests", "scripts"}
         for path in paths
     )
     native = bool(cmake)
@@ -90,9 +91,9 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
     return {
         "quality_extras": extras,
         "needs_manifest": python and not manifest,
-        "profile": "application" if python and not manifest and not any(
-            path.endswith("/__init__.py") for path in paths
-        ) else "library",
+        "profile": "application"
+        if python and not manifest and not any(path.endswith("/__init__.py") for path in paths)
+        else "library",
         "repository": repository,
         "branch": selected_branch,
         "revision": revision,

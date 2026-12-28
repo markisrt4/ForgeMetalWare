@@ -34,8 +34,13 @@ def test_single_script_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
 
 def test_package_ownership(tmp_path: Path) -> None:
     """Exclude generated files, nested checkouts and independent subsystems."""
-    for name in ("src/demo/__init__.py", ".venv-quality/a.cpp", "build/CMakeLists.txt",
-                 "foreign/CMakeLists.txt", "vendor/CMakeLists.txt"):
+    for name in (
+        "src/demo/__init__.py",
+        ".venv-quality/a.cpp",
+        "build/CMakeLists.txt",
+        "foreign/CMakeLists.txt",
+        "vendor/CMakeLists.txt",
+    ):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -87,7 +92,7 @@ def test_receipt_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(environment_health, "in_host_runtime", lambda: False)
     monkeypatch.setattr(environment_health, "host_readiness", lambda: 0)
     monkeypatch.setattr(environment_health, "tool_versions", dict)
-    monkeypatch.setattr(environment_health.metadata, "distributions", lambda: [])
+    monkeypatch.setattr(environment_health.metadata, "distributions", list)
     (tmp_path / "forge-ci.toml").write_text('[consumer]\nextras = ["api"]\n')
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[project.optional-dependencies]\napi = ["service>=2"]\n')
@@ -120,7 +125,7 @@ def test_receipt_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_nested_requirements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Invalidate qualification when included constraint files change."""
-    monkeypatch.setattr(environment_health.metadata, "distributions", lambda: [])
+    monkeypatch.setattr(environment_health.metadata, "distributions", list)
     (tmp_path / "forge-ci.toml").write_text(
         '[consumer.provision]\nrequirements = ["-r", "dev.in"]\n'
     )

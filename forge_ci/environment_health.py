@@ -42,7 +42,12 @@ def checkout_source_drift(root: Path) -> list[str]:
     """Compare installed engine sources with the checkout, including same-version builds."""
     drift = []
     for package in (
-        "forge_ci", "forge_ci_engine", "forge_core", "forge_release", "forge_audit", "forge_design"
+        "forge_ci",
+        "forge_ci_engine",
+        "forge_core",
+        "forge_release",
+        "forge_audit",
+        "forge_design",
     ):
         source = root / package
         if not source.is_dir():
@@ -198,7 +203,8 @@ def project_required(root: Path) -> bool:
         or project.get("dependencies")
         or consumer.get("extras")
         or consumer.get("provision")
-        or consumer.get("setup") or (project.get("name") and settings.get("profile") != "application")
+        or consumer.get("setup")
+        or (project.get("name") and settings.get("profile") != "application")
     )
 
 
@@ -241,11 +247,14 @@ def main() -> int:
         else:
             print("Tool-only environment. Run forge-ci setup for project dependencies.")
         digest = (
-            fingerprint(root, tools=tools) if extras is None
+            fingerprint(root, tools=tools)
+            if extras is None
             else fingerprint(root, tools=tools, selection=extras)
         )
     except (OSError, ValueError, AttributeError, TypeError) as error:
-        print(f"Cannot qualify dependency selection: {error}. Review forge-ci.toml and rerun setup.")
+        print(
+            f"Cannot qualify dependency selection: {error}. Review forge-ci.toml and rerun setup."
+        )
         return 1
     baseline = baseline_path(root, Path(sys.prefix))
     if baseline.is_symlink() or (baseline.exists() and not baseline.is_file()):
@@ -280,7 +289,9 @@ def main() -> int:
             drifted = True
         elif baseline.read_text().partition("\n")[0] != digest:
             drifted = True
-            print("Environment drift detected. Review dependencies, constraints and tools, then rerun setup.")
+            print(
+                "Environment drift detected. Review dependencies, constraints and tools, then rerun setup."
+            )
         else:
             print("Environment matches provisioning baseline.")
     else:

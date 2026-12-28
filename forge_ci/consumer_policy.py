@@ -343,18 +343,12 @@ def policy_plan(
     language = (
         language
         or previous.get("language")
-        or (
-            "mixed"
-            if python and cmake_files
-            else "python"
-            if python
-            else "cpp"
-            if cpp
-            else "c"
-        )
+        or ("mixed" if python and cmake_files else "python" if python else "cpp" if cpp else "c")
     )
-    application = bool(product_sources) and not project and not any(
-        path.name == "__init__.py" and path.parts[0] != "tests" for path in sources
+    application = (
+        bool(product_sources)
+        and not project
+        and not any(path.name == "__init__.py" and path.parts[0] != "tests" for path in sources)
     )
     if language in {"c", "cpp"}:
         application = False

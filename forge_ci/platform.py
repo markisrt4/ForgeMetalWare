@@ -176,9 +176,18 @@ def provision(root: Path, runtime: Path) -> None:
                 verify_interpreter(python, tests=True)
                 if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
                     subprocess.run(
-                        [str(python), "-I", "-m", "forge_ci.environment_health",
-                         "--record", "--project"],
-                        cwd=root, env=env, stdout=sys.stderr, check=True,
+                        [
+                            str(python),
+                            "-I",
+                            "-m",
+                            "forge_ci.environment_health",
+                            "--record",
+                            "--project",
+                        ],
+                        cwd=root,
+                        env=env,
+                        stdout=sys.stderr,
+                        check=True,
                     )
             if language == "mixed":
                 run("doctor")

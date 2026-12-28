@@ -46,7 +46,9 @@ def test_module_modes(tmp_path: Path, options: dict[str, Any], mode: str) -> Non
     else:
         (command,) = commands
         assert ("--advisory" in command) == (mode == "advisory")
-        assert command[command.index("--max-lines") + 1] == str(options.get("max_module_lines", 500))
+        assert command[command.index("--max-lines") + 1] == str(
+            options.get("max_module_lines", 500)
+        )
 
 
 def test_cache_receipt_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +105,8 @@ def test_qualification_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep all failing bodies ahead of long correction reports."""
     monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "failures")
     report = qualification_report(
-        b'FORGE_STAGE ["lint","RUN",0]\n' + b"correction noise\n" * 2000
+        b'FORGE_STAGE ["lint","RUN",0]\n'
+        + b"correction noise\n" * 2000
         + b'FORGE_STAGE ["lint","WARN",1]\n'
         b'FORGE_STAGE ["pytest","RUN",0]\nAssertionError: example\n'
         b'FORGE_STAGE ["pytest","FAIL",1]\n'

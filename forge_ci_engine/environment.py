@@ -30,8 +30,16 @@ def fingerprint(
     )
     configuration = {}
     names = [
-        "pyproject.toml", "forge-ci.toml", "setup.cfg", "setup.py", "uv.lock",
-        "poetry.lock", "Pipfile.lock", "pdm.lock", "requirements.txt", "constraints.txt",
+        "pyproject.toml",
+        "forge-ci.toml",
+        "setup.cfg",
+        "setup.py",
+        "uv.lock",
+        "poetry.lock",
+        "Pipfile.lock",
+        "pdm.lock",
+        "requirements.txt",
+        "constraints.txt",
     ]
     policy = root / "forge-ci.toml"
     if policy.is_file():
@@ -57,7 +65,9 @@ def fingerprint(
             continue
         seen.add(path)
         content = path.read_bytes()
-        configuration[path.relative_to(root.resolve()).as_posix()] = hashlib.sha256(content).hexdigest()
+        configuration[path.relative_to(root.resolve()).as_posix()] = hashlib.sha256(
+            content
+        ).hexdigest()
         if path.suffix in {".txt", ".in"}:
             for line in content.decode(errors="replace").splitlines():
                 parts = line.split("#", 1)[0].strip().replace("=", " ", 1).split()

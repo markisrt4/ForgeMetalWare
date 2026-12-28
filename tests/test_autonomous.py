@@ -447,9 +447,9 @@ def test_local_retention(
     qualify = Mock(return_value=7)
     monkeypatch.setattr(maintenance, "revalidate", qualify)
     if action == "fix":
-        assert maintenance.maintain(
-            repo, dry=False, push=False, plain=True, local_action=action
-        ) == 0
+        assert (
+            maintenance.maintain(repo, dry=False, push=False, plain=True, local_action=action) == 0
+        )
         qualify.assert_not_called()
     else:
         with pytest.raises(maintenance.QualificationFailure) as failure:

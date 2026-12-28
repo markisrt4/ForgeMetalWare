@@ -181,7 +181,9 @@ def require_baseline(root: Path, interpreter: Path | None = None) -> None:
         env=activated_environment(interpreter),
     )
     if status:
-        raise ValueError("Environment qualification failed; run forge-ci setup or forge init --provision")
+        raise ValueError(
+            "Environment qualification failed; run forge-ci setup or forge init --provision"
+        )
 
 
 def report_relocation(error: RelocatedEnvironment) -> None:

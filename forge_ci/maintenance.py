@@ -336,8 +336,10 @@ def maintain(
                     return 0
                 if publication:
                     publication.capture()
-                selected_profile = profile if profile == "release" else (
-                    "full" if patch or profile != "smart" else "smart"
+                selected_profile = (
+                    profile
+                    if profile == "release"
+                    else ("full" if patch or profile != "smart" else "smart")
                 )
                 validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
                 validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
@@ -528,7 +530,9 @@ def tools(root: Path, python: Path, *, push: bool = False) -> None:
         action = "setup" if project_required(root) else "setup-tools"
         if action == "setup":
             config = tomllib.loads((root / "forge-ci.toml").read_text())
-            if config.get("profile") == "application" or config.get("consumer", {}).get("provision"):
+            if config.get("profile") == "application" or config.get("consumer", {}).get(
+                "provision"
+            ):
                 raise ValueError(
                     "Refresh project dependencies with the configured consumer setup"
                 ) from exc

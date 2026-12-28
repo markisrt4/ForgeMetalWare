@@ -375,9 +375,8 @@ def parse_python_policy(
         if any(module in command for module in DOCUMENTATION_CHECKS):
             command.extend(["--severity", *severity_options(severity)])
     if strict and action in {"validate", "fix"}:
-        if (
-            not (docs_root or doxygen_enabled or documentation.get("interface_contracts"))
-            or (not size and mode != "disabled")
+        if not (docs_root or doxygen_enabled or documentation.get("interface_contracts")) or (
+            not size and mode != "disabled"
         ):
             parser.error("Policy requires Doxygen validation and quality.module_root")
         if not documentation.get("markdown_links") or not documentation.get("mermaid_legends"):

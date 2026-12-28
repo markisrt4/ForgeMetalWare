@@ -316,8 +316,10 @@ def _main(
                     start_dashboard()
                     tools(root, selected, push=args.push)
             delegation = arguments
-            if args.autonomous and not local_action and not (
-                {"--transactional", "--autonomous"} & set(arguments[:separator])
+            if (
+                args.autonomous
+                and not local_action
+                and not ({"--transactional", "--autonomous"} & set(arguments[:separator]))
             ):
                 delegation = [*arguments[:separator], "--autonomous", *arguments[separator:]]
             delegated = qualify_environment(root, args.action, delegation, hosted=hosted)

@@ -218,7 +218,9 @@ def main() -> int:
     from forge_release.console import ACTIONS, console
 
     if len(sys.argv) > 1 and sys.argv[1].partition("=")[0] in {
-        "--profile", "--repository", "--repo"
+        "--profile",
+        "--repository",
+        "--repo",
     }:
         return console(["dashboard", *sys.argv[1:]])
     if (len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty()) or (

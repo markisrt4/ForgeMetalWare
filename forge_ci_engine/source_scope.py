@@ -89,10 +89,25 @@ def _exclusion_reason(
     if path.is_absolute() or ".." in path.parts:
         return "unsafe path"
     for part in path.parts[:-1]:
-        if part in {
-            ".git", ".venv", "venv", ".tox", ".nox", "__pycache__", ".mypy_cache",
-            ".pytest_cache", ".ruff_cache", "build", "dist", "node_modules",
-        } or part.startswith(".venv-") or part.endswith(".egg-info"):
+        if (
+            part
+            in {
+                ".git",
+                ".venv",
+                "venv",
+                ".tox",
+                ".nox",
+                "__pycache__",
+                ".mypy_cache",
+                ".pytest_cache",
+                ".ruff_cache",
+                "build",
+                "dist",
+                "node_modules",
+            }
+            or part.startswith(".venv-")
+            or part.endswith(".egg-info")
+        ):
             return "generated or environment directory"
     ancestors = (path, *path.parents)
     if any(parent in gitlinks for parent in ancestors):

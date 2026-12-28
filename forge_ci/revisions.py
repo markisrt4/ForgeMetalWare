@@ -153,7 +153,9 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
         groups = data.get("dependency-groups", {})
         optional = project.get("optional-dependencies", {})
         if set(extras) - optional.keys():
-            raise ValueError("Unknown project extra: " + ", ".join(sorted(set(extras) - optional.keys())))
+            raise ValueError(
+                "Unknown project extra: " + ", ".join(sorted(set(extras) - optional.keys()))
+            )
         sources = [
             (project.get("dependencies", []), False, True),
             *((optional[key], False, True) for key in extras),
