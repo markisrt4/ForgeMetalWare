@@ -50,12 +50,17 @@ def resume_certification(
         "certification_only=true",
     ]
     submission = submit_workflow(provider, args)
-    result = dict(submission, publication="verified", original_run=number)
+    result = dict(submission, publication="succeeded", original_run=number)
     if submission["state"] != "confirmed":
         return result
     display = ReleaseStatus.create(args.json, args.repository, revision, args.version)
     observed = monitor(
-        provider, args.repository, [submission["run_id"]], revision,
-        args.timeout, args.json, display=display,
+        provider,
+        args.repository,
+        [submission["run_id"]],
+        revision,
+        args.timeout,
+        args.json,
+        display=display,
     )
-    return dict(result, **observed, certification=observed["state"])
+    return {**result, **observed, "certification": observed["state"]}
