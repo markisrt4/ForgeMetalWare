@@ -197,7 +197,8 @@ def failed_diagnostics(raw: str) -> list[str]:
     context: list[str] = []
     fallback: list[str] = []
     for source in sanitize(raw).splitlines():
-        line = re.sub(r"^\d{4}-\d\d-\d\dT\S+\s+", "", _ANSI.sub("", source)).strip()
+        original = re.sub(r"^\d{4}-\d\d-\d\dT\S+[ \t]", "", _ANSI.sub("", source)).rstrip()
+        line = original.strip()
         if (
             not line
             or line.startswith(("[command]", "##[group]", "##[endgroup]", "+ "))
@@ -214,11 +215,11 @@ def failed_diagnostics(raw: str) -> list[str]:
             or ("test_native_" in line and " SKIPPED " in line)
             or re.search(r"\b(?:\w*Error|Exception):|Lifecycle: superseded|^Failed stage:", line)
         ):
-            primary.append(line)
+            primary.append(original)
         elif re.search(r'(?i)error:|warning:|##\[error\]|::error|traceback|^File "|^E\s+', line):
-            context.append(line)
+            context.append(original)
         else:
-            fallback.append(line)
+            fallback.append(original)
     if not primary and all("Process completed with exit code" in item for item in context):
         primary.extend(fallback[-40:])
     ranked = list(dict.fromkeys(primary + context))
