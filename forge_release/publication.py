@@ -147,7 +147,9 @@ def observe_publication(
         store = SQLiteExecutionStore(db)
         attempts = [(request_id, run) for old, request_id, run in store.related(key) if old == key]
         if len(attempts) != 1:
-            raise ValueError("Existing tag without unique local receipt. Inspect publication history.")
+            raise ValueError(
+                "Existing tag without unique local receipt. Inspect publication history."
+            )
         correlation, number = attempts[0]
         if number is None:
             from forge_core.persistence import ExecutionTenant
@@ -155,7 +157,8 @@ def observe_publication(
 
             def find(token: str) -> list[int]:
                 return [
-                    run["id"] for run in provider.runs("main", revision, "package-release.yml")
+                    run["id"]
+                    for run in provider.runs("main", revision, "package-release.yml")
                     if run.get("display_title") == f"Forge release / {token}"
                     and run.get("head_repository", {}).get("id") == remote["id"]
                     and run.get("event") == "workflow_dispatch"
@@ -175,8 +178,16 @@ def finish_publication(
 ) -> Record:
     """Require both synchronization and certification before reporting success."""
     number = report["run_id"]
-    observed = monitor(provider, provider.repository, [number], report["revision"],
-                       timeout, plain, display=display)
+    observed = monitor(
+        provider,
+        provider.repository,
+        [number],
+        report["revision"],
+        timeout,
+        plain,
+        display=display,
+        include_recovery=True,
+    )
     if observed["state"] != "pending":
         jobs = provider.jobs(number)
         for name in ("publish", "certify"):

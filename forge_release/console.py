@@ -94,7 +94,13 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--run", type=int, action="append", default=[])
     parser.add_argument("--retry-run", type=int, help="Failed certification recovery run")
     parser.add_argument("--gate", type=int)
-    long_watch = action in {"dashboard", "release", "prepare-release", "resume-certification", "resume"}
+    long_watch = action in {
+        "dashboard",
+        "release",
+        "prepare-release",
+        "resume-certification",
+        "resume",
+    }
     parser.add_argument("--timeout", type=int, default=86400 if long_watch else 900)
     parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--consumer", action="append", default=[])
@@ -244,8 +250,15 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
                 raise ValueError("No watch session for this repository")
             args.run, args.revision = saved["runs"], saved["revision"]
             if saved.get("original_run"):
-                return monitor(provider, repo, args.run, args.revision, args.timeout, args.json,
-                               original_run=saved["original_run"])
+                return monitor(
+                    provider,
+                    repo,
+                    args.run,
+                    args.revision,
+                    args.timeout,
+                    args.json,
+                    original_run=saved["original_run"],
+                )
         return monitor(provider, repo, args.run, args.revision, args.timeout, args.json)
     if action == "certify":
         return qualify(args, policy, Path.cwd())
@@ -427,14 +440,20 @@ def console(arguments: list[str]) -> int:
             from forge_release.dashboard import dashboard
 
             return dashboard(args)
-        from forge_release.operations import ApprovalRequired
         from forge_core.terminal import enabled
+        from forge_release.operations import ApprovalRequired
 
         try:
             result = execute(args)
         except ApprovalRequired as challenge:
-            if (not challenge.plan or not challenge.token or args.approve is not None
-                    or args.json or not sys.stdin.isatty() or not enabled()):
+            if (
+                not challenge.plan
+                or not challenge.token
+                or args.approve is not None
+                or args.json
+                or not sys.stdin.isatty()
+                or not enabled()
+            ):
                 raise
             print(sanitize(challenge.plan))
             if input("Approve this exact plan [y/N]? ").strip().lower() != "y":
@@ -445,8 +464,13 @@ def console(arguments: list[str]) -> int:
         output = json.dumps(result, indent=None if args.json else 2)
         if not args.json and "logs" in result:
             output = result["logs"]
-        if args.action in {"release", "prepare-release", "resume-certification"} and not args.json and enabled():
+        if (
+            args.action in {"release", "prepare-release", "resume-certification"}
+            and not args.json
+            and enabled()
+        ):
             from rich.console import Console
+
             from forge_release.simple_ui import show_result
 
             show_result(Console(), result)

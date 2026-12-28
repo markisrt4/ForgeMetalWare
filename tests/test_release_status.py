@@ -108,6 +108,36 @@ def test_monitor_plain_keeps_existing_report(monkeypatch: pytest.MonkeyPatch) ->
     provider.logs.assert_not_called()
 
 
+@pytest.mark.parametrize("include_recovery", [False, True])
+def test_plain_recovery_contract(monkeypatch: pytest.MonkeyPatch, include_recovery: bool) -> None:
+    """Persist the original run even when returning only legacy JSON fields."""
+    record = Mock()
+    monkeypatch.setattr("forge_release.operations.record", record)
+    provider = Mock()
+    provider.run.return_value = run("completed", "failure")
+    report = monitor(
+        provider,
+        REPO,
+        [42],
+        SHA,
+        1,
+        True,
+        original_run=17,
+        include_recovery=include_recovery,
+    )
+    watch, observation = record.call_args_list
+    assert watch.args[2]["original_run"] == 17
+    assert observation.args[2]["recovery"]
+    if include_recovery:
+        assert report["recovery"] == observation.args[2]["recovery"]
+        assert report["original_run"] == 17
+    else:
+        assert set(report) == {"state", "elapsed", "runs"}
+    provider.jobs.assert_not_called()
+    provider.logs.assert_not_called()
+    provider.history.assert_not_called()
+
+
 def test_monitor_checks_identity_before_details(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never look at supplemental diagnostics for a different revision."""
     monkeypatch.setattr("forge_release.operations.record", Mock())

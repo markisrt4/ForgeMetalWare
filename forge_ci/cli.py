@@ -77,16 +77,29 @@ def main(
     arguments = sys.argv[1:]
     index = 2 if arguments[:1] == ["--repo"] else 0
     action = arguments[index] if len(arguments) > index else ""
+    dashboard_actions = {
+        "setup",
+        "setup-tools",
+        "sync-tools",
+        "create-env",
+        "fix",
+        "validate",
+        "quality",
+        "static",
+        "consumer-setup",
+    }
     if (
-        action in {"setup", "setup-tools", "sync-tools", "create-env", "fix", "validate",
-                   "quality", "static", "consumer-setup"}
+        action in dashboard_actions
         and not {"--plain", "--quiet", "--json", "--help", "-h"}.intersection(arguments)
         and enabled()
     ):
         with dashboard(action):
-            status = main(_config=_config, _publication=_publication,
-                          _correction_scope=_correction_scope,
-                          _environment_checked=_environment_checked)
+            status = main(
+                _config=_config,
+                _publication=_publication,
+                _correction_scope=_correction_scope,
+                _environment_checked=_environment_checked,
+            )
         print(f"{'FAIL' if status else 'PASS'} | {action} | exit {status}")
         return status
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
@@ -1514,25 +1527,19 @@ def _main(
             print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
-        if detailed:
-            summary = quality_report(root, log, labeled, summary_text, log_path)
-            if was_live:
-                print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
+        if detailed or args.action in {"validate", "fix", "test"}:
+            diagnostic_report = quality_report(
+                root, log, labeled if detailed else [], summary_text, log_path
+            )
+            if was_live and detailed:
+                preview = bounded_report(diagnostic_report)
+                print(preview.decode("utf-8", errors="replace"), flush=True)
             try:
-                store = DiagnosticStore(root)
-                store.append(summary)
+                DiagnosticStore(root).append(diagnostic_report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                submit(summary, copy)
-        elif args.action in {"validate", "fix", "test"}:
-            summary = quality_report(root, log, [], summary_text, log_path)
-            try:
-                DiagnosticStore(root).append(summary)
-            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
-                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
-            if clipboard:
-                submit(summary, copy)
+                submit(diagnostic_report, copy)
         if log_path is not None:
             if not (was_live and detailed):
                 print(f"Diagnostic log: {log_path}", flush=True)
