@@ -9,6 +9,7 @@ from importlib.metadata import PackageNotFoundError, distribution
 from threading import Event, Thread
 from typing import Any
 
+from forge_ci.revision_sources import archive_digest
 from forge_core.resources import MIB, limit, performance_api, reserve_mib, thermal_limit
 
 
@@ -56,6 +57,9 @@ class StageMonitor:
                 revision = vcs.get("commit_id")
                 if isinstance(revision, str):
                     provenance["revision"] = revision
+                digest = archive_digest(direct.get("archive_info"))
+                if digest:
+                    provenance["archive_sha256"] = digest
             except (PackageNotFoundError, OSError, ValueError, AttributeError):
                 pass
             previous = None
