@@ -432,3 +432,89 @@ def test_interactive_repair_uses_owner(repo: Path, monkeypatch: pytest.MonkeyPat
     finally:
         active_report.reset(token)
         owner.close()
+
+
+@pytest.mark.parametrize("action", ["fix", "quality"])
+def test_local_retention(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, action: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Keep local corrections and existing user edits even when qualification fails."""
+    (repo / "main.py").write_text("import Old\nprint(Old.x)\n# work in progress\n")
+    git(repo, "add", "main.py")
+    index = git(repo, "write-tree")
+    (repo / "README.md").write_text("[source](Src/file.cpp)   \n\nUser note\n")
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    qualify = Mock(return_value=7)
+    monkeypatch.setattr(maintenance, "revalidate", qualify)
+    if action == "fix":
+        assert maintenance.maintain(
+            repo, dry=False, push=False, plain=True, local_action=action
+        ) == 0
+        qualify.assert_not_called()
+    else:
+        with pytest.raises(maintenance.QualificationFailure) as failure:
+            maintenance.maintain(repo, dry=False, push=False, plain=True, local_action=action)
+        assert failure.value.status == 7
+        qualify.assert_called_once()
+    output = capsys.readouterr().out
+    assert "Corrections: retained" in output
+    assert ("Qualification: skipped" if action == "fix" else "Qualification: failed") in output
+    assert "Rollback complete" not in output
+    assert git(repo, "write-tree") == index
+    assert (repo / "main.py").read_text().startswith("import old as Old")
+    assert "# work in progress" in (repo / "main.py").read_text()
+    assert "User note" in (repo / "README.md").read_text()
+
+
+def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even a misbehaving correction tool cannot edit an independent subsystem."""
+    path = repo / "private" / "data.py"
+    path.parent.mkdir()
+    path.write_text("original\n")
+    policy = repo / "forge-ci.toml"
+    policy.write_text(policy.read_text() + '[scope]\nsubsystems = ["private"]\n')
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "scope")
+
+    def change(candidate: Path) -> int:
+        (candidate / "private/data.py").write_text("changed\n")
+        return 0
+
+    monkeypatch.setattr(maintenance, "correct", change)
+    with pytest.raises(ValueError, match="outside managed scope"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True, local_action="fix")
+    assert path.read_text() == "original\n"
+    assert not status(repo)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "local_action"),
+    [
+        (["fix"], "fix"),
+        (["quality"], "quality"),
+        (["quality", "--check"], "read-only"),
+        (["fix", "--transactional", "--no-push"], None),
+        (["quality", "--autonomous", "--no-push"], None),
+    ],
+)
+def test_local_cli_modes(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, arguments: list[str], local_action: str | None
+) -> None:
+    """Route local operations before invoking any managed tool or correction."""
+    from forge_ci import cli
+
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(repo), *arguments])
+    transaction = Mock(return_value=0)
+    monkeypatch.setattr(maintenance, "maintain", transaction)
+    monkeypatch.setattr(maintenance, "tools", Mock())
+    monkeypatch.setattr(environment, "selected_python", lambda root: Path(sys.executable))
+    delegate = Mock(return_value=0 if local_action == "read-only" else None)
+    monkeypatch.setattr(cli, "qualify_environment", delegate)
+    assert cli.main() == 0
+    if local_action == "read-only":
+        assert delegate.call_args.args[1] == "validate"
+        transaction.assert_not_called()
+    else:
+        transaction.assert_called_once()
+        assert transaction.call_args.kwargs["local_action"] == local_action
+        assert transaction.call_args.kwargs["push"] is False

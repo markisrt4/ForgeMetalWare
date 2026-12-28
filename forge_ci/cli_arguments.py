@@ -49,8 +49,9 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-fix", action="store_true", help="Run validate or fix read-only")
     parser.add_argument(
         "--autonomous",
+        "--transactional",
         action="store_true",
-        help="Explicitly request the default policy-driven validate/fix transaction",
+        help="Request managed correction and qualification with rollback on failure",
     )
     parser.add_argument(
         "--evidence-repository",

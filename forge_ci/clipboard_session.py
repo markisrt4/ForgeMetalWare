@@ -34,11 +34,14 @@ def submit(data: bytes, sender: Sender, *, sensitive: bool = False) -> bool:
     return True
 
 
-def combined_pending(data: bytes) -> bytes:
-    """Keep the final transaction first and the qualification report last."""
+def combined_pending(data: bytes, *, qualification_failed: bool = False) -> bytes:
+    """Prefer failed qualification over intermediate candidate diagnostics."""
     pending = _pending.get()
     if not pending:
         return data
+    if qualification_failed:
+        # The qualification subprocess submits one combined report after correction.
+        return pending[-1][0] + b"\n\n" + data
     return b"\n\n".join(dict.fromkeys([data, *(report for report, _ in pending)]))
 
 

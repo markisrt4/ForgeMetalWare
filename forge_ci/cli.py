@@ -18,6 +18,7 @@ from typing import IO, Any
 
 from forge_ci.aggregate import (
     MANDATORY_RUFF_RULES,
+    diagnostic_ranges,
     prerequisite,
     stage_name,
     stage_outcome,
@@ -67,6 +68,7 @@ def main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _candidate: bool = False,
     _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
@@ -79,6 +81,7 @@ def main(
                 _config=_config,
                 _publication=_publication,
                 _correction_scope=_correction_scope,
+                _candidate=_candidate,
                 _environment_checked=_environment_checked,
             )
     finally:
@@ -94,6 +97,7 @@ def _main(
     _config: dict[str, Any] | None = None,
     _publication: Publication | None = None,
     _correction_scope: bool = False,
+    _candidate: bool = False,
     _environment_checked: bool = False,
 ) -> int:
     """Execute a configured repository's quality gates."""
@@ -108,6 +112,7 @@ def _main(
                     _config=_config,
                     _publication=_publication,
                     _correction_scope=_correction_scope,
+                    _candidate=_candidate,
                     _environment_checked=_environment_checked,
                 )
         finally:
@@ -121,6 +126,11 @@ def _main(
     args = parser.parse_args(arguments[:separator])
     if args.display is not None:
         os.environ["FORGE_CI_DISPLAY"] = args.display
+    local_action = (
+        args.action
+        if args.action in {"fix", "quality"} and not (args.autonomous or args.push or args.dry_run)
+        else None
+    )
     forwarded = arguments[separator + 1 :]
     if (
         args.advanced
@@ -297,7 +307,7 @@ def _main(
 
     if _config is None and not _environment_checked:
         try:
-            if args.autonomous and not args.dry_run:
+            if args.autonomous and not args.dry_run and not local_action:
                 from forge_ci.environment import selected_python
                 from forge_ci.maintenance import tools
 
@@ -306,7 +316,9 @@ def _main(
                     start_dashboard()
                     tools(root, selected, push=args.push)
             delegation = arguments
-            if args.autonomous and "--autonomous" not in arguments[:separator]:
+            if args.autonomous and not local_action and not (
+                {"--transactional", "--autonomous"} & set(arguments[:separator])
+            ):
                 delegation = [*arguments[:separator], "--autonomous", *arguments[separator:]]
             delegated = qualify_environment(root, args.action, delegation, hosted=hosted)
             if delegated is not None:
@@ -319,7 +331,8 @@ def _main(
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
             parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
-    start_dashboard()
+    if not args.autonomous:
+        start_dashboard()
     if args.autonomous:
         from forge_ci.maintenance import QualificationFailure, maintain
 
@@ -327,7 +340,8 @@ def _main(
             return maintain(
                 root,
                 dry=args.dry_run,
-                push=False if args.no_push else (True if args.push else None),
+                push=False if args.no_push or local_action else (True if args.push else None),
+                local_action=local_action,
                 plain=args.plain,
                 profile=args.profile,
                 no_cache_results=args.no_cache_results or args.force,
@@ -534,18 +548,18 @@ def _main(
                 python_config["consumer"] = consumer_settings
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
-                    return main(_config=python_config)
+                    return main(_config=python_config, _candidate=_candidate)
                 native_settings = config.get("native")
                 if (
                     args.action in {"docs", "docs-build"}
                     and isinstance(native_settings, dict)
                     and "documentation" not in native_settings
                 ):
-                    return main(_config=python_config)
-                python_status = main(_config=python_config)
+                    return main(_config=python_config, _candidate=_candidate)
+                python_status = main(_config=python_config, _candidate=_candidate)
                 if python_status == 130 or (python_status and args.fail_fast):
                     return python_status
-                native_status = main(_config=native_config)
+                native_status = main(_config=native_config, _candidate=_candidate)
                 if native_status == 130:
                     return 130
                 return int(bool(python_status or native_status))
@@ -687,7 +701,11 @@ def _main(
                     )
                 if args.action in {"build", "types", "test"}:
                     return run(root, roots, variants, args.action, clean=args.clean)
-                return format_sources(root, roots, fix=args.action != "check")
+                code = format_sources(root, roots, fix=args.action != "check")
+                if correction_only and not _candidate:
+                    print("Corrections: incomplete" if code else "Corrections: retained")
+                    print("Qualification: skipped (fix only)")
+                return code
             except (
                 TypeError,
                 ValueError,
@@ -849,6 +867,9 @@ def _main(
         plan = architecture
     elif args.action == "size":
         if not size:
+            if config.get("quality", {}).get("module_size") == "disabled":
+                print("SKIP Module size disabled by repository policy")
+                return 0
             parser.error("Configure quality.module_root first")
         plan = size
     elif args.action in {"validate", "fix"}:
@@ -1072,7 +1093,7 @@ def _main(
         "build",
         "doctor",
     }:
-        from forge_ci.environment_health import provisioned_extras
+        from forge_core.qualification import provisioned_extras
 
         try:
             selection = provisioned_extras(root) if not hosted else None
@@ -1436,6 +1457,12 @@ def _main(
                         else ("FAIL" if result else "PASS")
                     )
                     if (
+                        result == 3
+                        and "forge_ci.module_size" in command
+                        and "--advisory" in command
+                    ):
+                        outcome = "WARN"
+                    if (
                         result == 1
                         and formatting == "advisory"
                         and command[:2] == ["ruff", "format"]
@@ -1516,14 +1543,17 @@ def _main(
         status = record(
             root, "python", results, status, log, labeled, repr(arguments), before, args.profile
         )
-        summary_text = validation_summary(results, status)
+        summary_text = validation_summary(
+            results, status, fix_only=correction_only, candidate=_candidate
+        )
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):
             print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
         if detailed:
-            summary = quality_report(root, log, labeled, summary_text, log_path)
+            focus = diagnostic_ranges(results, labeled)
+            summary = quality_report(root, log, focus, summary_text, log_path)
             if was_live:
                 print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
             try:

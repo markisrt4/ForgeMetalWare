@@ -240,7 +240,12 @@ def dashboard(self: LiveReport) -> Any:
         active = events[active_index] if events else None
         status = display_stage(active.name, self.advanced) if active else ""
         if self.pytest_active:
-            status = f"{status} | {self.pytest_status()}"
+            if self.pytest_reported is not None and self.pytest_total is not None:
+                status = f"pytest {self.pytest_reported}/{self.pytest_total}"
+                if self.pytest_percent is not None:
+                    status += f" {self.pytest_percent}%"
+            else:
+                status = self.pytest_status()
         if active and active.outcome != "RUN":
             status = f"{active.outcome} {status}"
         if self.native_progress:
@@ -256,7 +261,12 @@ def dashboard(self: LiveReport) -> Any:
         if height < 6 or width < 24:
             return current
         rows = [
-            rich_text(self.title, style=theme.PRIMARY, no_wrap=True, overflow="ellipsis"),
+            rich_text(
+                self.title if len(self.title) < width else self.title.rsplit(" | ", 1)[-1],
+                style=theme.PRIMARY,
+                no_wrap=True,
+                overflow="ellipsis",
+            ),
             heading,
             current,
             stats,

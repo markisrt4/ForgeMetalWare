@@ -219,6 +219,7 @@ def sanitize_report(data: bytes) -> bytes:
     """Suppress recognizable credentials in automatic validation reports."""
     text = data.decode("utf-8", errors="replace")
     text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = re.sub(r"(?m)^[ \t\r\x1e]*FORGE_TEST [^\n]*\n?", "", text)
     text = re.sub(
         r"-----BEGIN [^-\n]*PRIVATE KEY-----.*?(?:-----END [^-\n]*PRIVATE KEY-----|\Z)",
         "[REDACTED PRIVATE KEY]",
