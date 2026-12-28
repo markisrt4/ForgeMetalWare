@@ -44,6 +44,7 @@ def test_engine_package_contains_only_engine_resources():
         "environment.py",
         "stage_cache.py",
         "telemetry.py",
+        "monitor.py",
         "history.py",
         "inputs.py",
         "incremental.py",
