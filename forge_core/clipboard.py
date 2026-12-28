@@ -12,6 +12,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -445,6 +446,53 @@ def redirected_file() -> str | None:
     return None
 
 
+def run_capture(command: list[str], args: argparse.Namespace) -> int:
+    """Stream command output and retain a private log before clipboard delivery."""
+    with tempfile.NamedTemporaryFile(
+        prefix="forge-command-", suffix=".log", delete=False
+    ) as log:
+        path = Path(log.name)
+        try:
+            with subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            ) as child:
+                assert child.stdout is not None
+                while chunk := child.stdout.read1(65536):
+                    log.write(chunk)
+                    sys.stdout.buffer.write(chunk)
+                    sys.stdout.buffer.flush()
+                status = child.wait()
+        except OSError as exc:
+            message = f"Command capture: {exc}\n"
+            log.write(message.encode())
+            print(message, end="", file=sys.stderr)
+            status = 127 if isinstance(exc, FileNotFoundError) else 126
+        except KeyboardInterrupt:
+            status = 130
+    status = 128 - status if status < 0 else status
+    print(f"Command exit: {status}\nDiagnostic log: {path}", file=sys.stderr)
+    print(f"forge-clipboard --full < {shlex.quote(str(path))}", file=sys.stderr)
+    try:
+        data = path.read_bytes()
+        report = sanitize_report(
+            f"Command exit: {status}\nDiagnostic log: {path}\n\n".encode() + data
+        )
+        try:
+            DiagnosticStore(args.repo).append(report)
+        except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
+            print(f"Diagnostic retention unavailable: {exc}", file=sys.stderr)
+        payload = (
+            data
+            if args.full
+            else bounded_report(compact_pytest(summarize(report)), args.max_bytes)
+        )
+        if not copy(payload, verify=args.verify):
+            print("Clipboard unavailable; original log retained.", file=sys.stderr)
+    except (OSError, ValueError) as exc:
+        print(f"Clipboard capture unavailable: {exc}", file=sys.stderr)
+    return status
+
+
 def main() -> int:
     """Copy a file or standard input and report the capture on stderr."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -473,9 +521,23 @@ def main() -> int:
     parser.add_argument(
         "--max-bytes", type=int, help="Report byte limit (minimum 1024, default 131072)"
     )
+    parser.add_argument(
+        "--run", nargs=argparse.REMAINDER, help="Capture a command and its arguments"
+    )
     args = parser.parse_args()
     if args.max_bytes is not None and args.max_bytes < 1024:
         parser.error("--max-bytes must be at least 1024")
+    if args.run is not None:
+        if (
+            not args.run
+            or args.filename is not None
+            or any((
+                args.listen, args.summary, args.doctor, args.probe, args.last,
+                args.status, args.clear, args.history, args.json, args.active,
+            ))
+        ):
+            parser.error("--run requires a command and cannot be combined with other modes")
+        return run_capture(args.run, args)
     limit = _output_limit(args.max_bytes, transport=False)
     if args.probe:
         path = os.environ.get("FORGE_CLIPBOARD_SOCKET")
