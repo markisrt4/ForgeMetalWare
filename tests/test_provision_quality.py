@@ -87,7 +87,7 @@ def test_custom_setup_selects_extras_after_installation():
     assert "Verify dependency revisions" in action
 
 
-def test_redirected_provision_preserves_commands(monkeypatch):
+def test_redirected_provision_preserves_commands(monkeypatch, tmp_path):
     """Leave pip arguments and the inherited output streams unchanged outside a TTY."""
     import sys
     from io import StringIO
@@ -96,6 +96,9 @@ def test_redirected_provision_preserves_commands(monkeypatch):
     from forge_ci import provision
 
     runner = Mock()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TERMUX_VERSION", raising=False)
+    monkeypatch.delenv("PREFIX", raising=False)
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "stdout", StringIO())
@@ -133,6 +136,9 @@ def test_interactive_provision_failure_retains_log(monkeypatch, tmp_path, capsys
     renderer.live = Mock()
     monkeypatch.setattr(live_report, "LiveReport", lambda **kwargs: renderer)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TERMUX_VERSION", raising=False)
+    monkeypatch.delenv("PREFIX", raising=False)
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "argv", ["provision", "--", "native"])
@@ -214,7 +220,7 @@ def test_provision_ci_preserves_inherited_streams(monkeypatch, capsys):
     assert capsys.readouterr().err == "Provisioning cancelled by user.\n"
 
 
-def test_termux_provision_preserves_native_ruff(monkeypatch):
+def test_termux_provision_preserves_native_ruff(monkeypatch, tmp_path):
     """Register native Ruff before resolving consumer dependencies."""
     import sys
     from io import StringIO
@@ -223,6 +229,8 @@ def test_termux_provision_preserves_native_ruff(monkeypatch):
     from forge_ci import provision
 
     runner = Mock()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PIP_CONSTRAINT", raising=False)
     monkeypatch.setattr(sys, "platform", "android")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "stdout", StringIO())
@@ -278,6 +286,7 @@ def test_termux_provision_preserves_native_ruff(monkeypatch):
 
 def test_termux_provision_stops_before_pip_on_native_failure(
     monkeypatch,
+    tmp_path,
 ):
     """Never invoke pip when native Ruff verification fails."""
     import subprocess
@@ -288,6 +297,8 @@ def test_termux_provision_stops_before_pip_on_native_failure(
     from forge_ci import provision
 
     runner = Mock(side_effect=subprocess.CalledProcessError(1, "native Ruff"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PIP_CONSTRAINT", raising=False)
     monkeypatch.setattr(sys, "platform", "android")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "stdout", StringIO())
@@ -299,7 +310,7 @@ def test_termux_provision_stops_before_pip_on_native_failure(
     assert "forge_ci.termux_ruff" in runner.call_args.args[0]
 
 
-def test_termux_install_only_preserves_native_protection(monkeypatch):
+def test_termux_install_only_preserves_native_protection(monkeypatch, tmp_path):
     """Defer final checks without bypassing native protection."""
     import sys
     from io import StringIO
@@ -308,6 +319,8 @@ def test_termux_install_only_preserves_native_protection(monkeypatch):
     from forge_ci import provision
 
     runner = Mock()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PIP_CONSTRAINT", raising=False)
     monkeypatch.setattr(sys, "platform", "android")
     monkeypatch.setattr(sys, "prefix", "/quality")
     monkeypatch.setattr(sys, "stdout", StringIO())

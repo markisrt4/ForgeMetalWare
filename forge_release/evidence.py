@@ -91,7 +91,7 @@ def environment_receipt(root: Path, python: Path) -> Record:
                 "import json; from pathlib import Path; "
                 "from forge_core.toolchain import tool_versions; "
                 "from forge_ci_engine.environment import fingerprint; "
-                "from forge_ci.environment_health import provisioned_extras; "
+                "from forge_core.qualification import provisioned_extras; "
                 "from forge_ci.revisions import declarations, inspect, selected_extras; "
                 "selection = provisioned_extras(Path.cwd()); "
                 "extras = selected_extras(Path.cwd()) if selection is None else selection; "

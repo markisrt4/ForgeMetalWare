@@ -15,6 +15,7 @@ from pathlib import Path
 from forge_ci.environment import baseline_path, in_host_runtime, is_termux
 from forge_ci_engine.environment import fingerprint
 from forge_core.clipboard import clipboard_command
+from forge_core.qualification import provisioned_extras as provisioned_extras
 from forge_core.toolchain import tool_versions
 
 
@@ -158,26 +159,6 @@ def report_version(root: Path) -> int:
             print("Stale launcher or installation. Inspect forge doctor and refresh the runtime.")
             return 1
     return verify_checkout_version(root)
-
-
-def provisioned_extras(root: Path) -> tuple[str, ...] | None:
-    """Read the exact selection from a project receipt. Legacy receipts need refresh."""
-    from forge_ci.revisions import selected_extras
-
-    path = baseline_path(root, Path(sys.prefix))
-    if path.is_symlink():
-        raise ValueError(f"Unsafe qualification receipt: {path}")
-    if not path.is_file():
-        return None
-    lines = path.read_text().splitlines()
-    if len(lines) == 1:
-        return None
-    if len(lines) != 2:
-        raise ValueError("Invalid qualification receipt; rerun setup")
-    values = json.loads(lines[1])
-    if not isinstance(values, list):
-        raise ValueError("Invalid recorded extras; rerun setup")
-    return selected_extras(root, values)
 
 
 def current_install(root: Path, selection: tuple[str, ...]) -> bool:

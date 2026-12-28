@@ -21,6 +21,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from forge_ci.revision_sources import git_source, local_path
+from forge_core.qualification import normalize_extras
 
 COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)
 DIRECT = re.compile(
@@ -121,12 +122,7 @@ def selected_extras(
         values = consumer.get("extras", [])
     else:
         values = explicit
-    if not isinstance(values, list) or any(
-        not isinstance(item, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", item)
-        for item in values
-    ):
-        raise ValueError("Expected dependency names in [consumer] extras")
-    return tuple(sorted(set(values)))
+    return normalize_extras(values)
 
 
 def setup_extras(root: Path, explicit: list[str] | None) -> tuple[str, ...]:
@@ -475,11 +471,7 @@ def reconcile_requirements(
         targets.append(
             f"{dep.name}=={status.version}" if status.provenance == "termux-native" else dep.target
         )
-    if not targets or (
-        not dry_run
-        and all(status.result == "matching" for _, status in statuses)
-        and not any("[" in dep.target for dep, _ in statuses)
-    ):
+    if not targets:
         return True
     command = [
         sys.executable,

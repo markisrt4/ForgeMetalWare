@@ -225,7 +225,11 @@ def shared_files(root: Path) -> dict[str, str]:
     if config.is_file():
         settings = tomllib.loads(config.read_text())
         language = settings.get("language", "python")
-        if language in {"python", "mixed"} and not (root / "pyproject.toml").exists():
+        if (
+            language in {"python", "mixed"}
+            and not (root / "pyproject.toml").exists()
+            and not (root / "ci/forge.lock").exists()
+        ):
             _, _, auxiliary = policy_plan(root, update=True)
             planned = {path.relative_to(root).as_posix(): value for path, value in auxiliary.items()}
     else:
@@ -254,6 +258,14 @@ def migrate(
             write_missing(root, files, changes, rollback)
             agents = reconcile(root, apply=True)
             rollback.pop_all()
+    elif (
+        apply
+        and not diff
+        and agents == {"AGENTS.md": "missing"}
+        and (root / "ci/forge.lock").is_file()
+    ):
+        # The independent managed instructions can be adopted in a locked checkout.
+        agents = reconcile(root, apply=True)
     changes.update(agents)
     return changes
 
@@ -368,8 +380,8 @@ def write_missing(
         with path.open("xb") as stream:
             rollback.callback(path.unlink, missing_ok=True)
             stream.write(files[name].encode())
-        if name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock":
-            path.chmod(0o755)
+        executable = name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock"
+        path.chmod(0o755 if executable else 0o644)
         changes[name] = "created"
 
 

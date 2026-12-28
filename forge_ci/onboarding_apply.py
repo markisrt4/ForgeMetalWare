@@ -63,6 +63,8 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
             if name.endswith(".sh") or name == "ci/forge":
                 path.chmod(0o755)
                 subprocess.run(["bash", "-n", str(path)], check=True)
+            else:
+                path.chmod(0o644)
     except BaseException:
         for name in created:
             (checkout / name).unlink(missing_ok=True)

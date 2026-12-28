@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -12,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from forge_core.qualification import baseline_path as baseline_path
 from forge_core.quality_environment import (
     RelocatedEnvironment,
     check_environment_path,
@@ -44,12 +44,6 @@ def provision(root: Path) -> Path:
     else:
         subprocess.run([sys.executable, "-m", "venv", str(directory)], check=True)
     return interpreter
-
-
-def baseline_path(root: Path, prefix: Path) -> Path:
-    """Identify the qualification receipt for a repository and interpreter."""
-    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()
-    return prefix / f".forge-environment-{key}.sha256"
 
 
 def verify_interpreter(interpreter: Path, *, hosted: bool = False, tests: bool = False) -> None:
@@ -252,7 +246,7 @@ def qualify_environment(
         delegate_repair = (
             switching
             and action in {"fix", "validate"}
-            and "--autonomous" in options
+            and bool({"--autonomous", "--transactional"} & set(options))
             and "--dry-run" not in options
             and not hosted
         )
