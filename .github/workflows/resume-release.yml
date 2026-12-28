@@ -1,5 +1,5 @@
 name: Resume release rollout
-run-name: Resume release / ${{ inputs.version }} / ${{ inputs.certification_run_id }} / ${{ inputs.retry_run || 'initial' }} / ${{ inputs.request_id || 'manual' }}
+run-name: Resume release / ${{ inputs.certification_only && 'certification' || 'rollout' }} / ${{ inputs.version }} / ${{ inputs.certification_run_id }} / ${{ inputs.retry_run || 'initial' }} / ${{ inputs.request_id || 'manual' }}
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +44,7 @@ jobs:
           DIST_REPOSITORY: ${{ vars.FORGE_CI_DIST_REPOSITORY }}
           CERTIFICATION_RUN_ID: ${{ inputs.certification_run_id }}
           CERTIFICATION_ONLY: ${{ inputs.certification_only }}
+          RETRY_RUN: ${{ inputs.retry_run }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -64,6 +65,19 @@ jobs:
               .path == ".github/workflows/package-release.yml" and
               .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == $revision
             ' <<< "$original" >/dev/null
+          fi
+          if [[ -n "$RETRY_RUN" ]]; then
+            test "$CERTIFICATION_ONLY" = true
+            [[ "$RETRY_RUN" =~ ^[1-9][0-9]*$ ]]
+            previous=$(retry_gh_read api "repos/$GITHUB_REPOSITORY/actions/runs/$RETRY_RUN")
+            jq -e --arg repo "$GITHUB_REPOSITORY" \
+              --arg prefix "Resume release / certification / $VERSION / $CERTIFICATION_RUN_ID / " '
+              .repository.full_name == $repo and .head_repository.full_name == $repo and
+              .path == ".github/workflows/resume-release.yml" and
+              .event == "workflow_dispatch" and .head_branch == "main" and
+              .status == "completed" and .conclusion == "failure" and
+              (.display_title | startswith($prefix))
+            ' <<< "$previous" >/dev/null
           fi
           private=$(retry_gh_read api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
           public=$(retry_gh_read api "repos/$DIST_REPOSITORY/releases/tags/$tag")
