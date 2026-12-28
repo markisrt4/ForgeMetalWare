@@ -19,7 +19,9 @@ from pathlib import Path
 from types import FrameType
 from typing import IO
 
-from forge_core.clipboard_progress import compact_pytest
+from forge_core.clipboard_progress import aggregate_line, compact_pytest
+from forge_core.clipboard_progress import summarize as summarize
+from forge_core.clipboard_progress import summarize_builds as summarize_builds
 from forge_core.diagnostic_store import DiagnosticStore, history_json
 from forge_core.diagnostics import compact_commands, fit_report
 
@@ -49,125 +51,8 @@ def clipboard_command() -> list[str] | None:
     return None
 
 
-def summarize_builds(lines: list[str]) -> list[str]:
-    """Collapse only completed successful local package-build stages."""
-    result: list[str] = []
-    pending: list[str] = []
-    for line in lines:
-        if line.startswith("+ ") and line.endswith(" -m build"):
-            result.extend(pending)
-            pending = [line]
-        elif pending:
-            pending.append(line)
-            if line.startswith("Stage completed:"):
-                if line.startswith("Stage completed: exit 0 ") and any(
-                    item.startswith("Successfully built ") for item in pending
-                ):
-                    result.append(pending[0])
-                    result.extend(
-                        item
-                        for item in pending[1:-1]
-                        if item.startswith("Successfully built ")
-                        or re.search(r"warning|error", item, re.IGNORECASE)
-                    )
-                    result.append(line)
-                else:
-                    result.extend(pending)
-                pending = []
-        else:
-            result.append(line)
-    result.extend(pending)
-    return result
-
-
-def summarize(data: bytes) -> bytes:
-    """Condense complete successful pytest runs; preserve all uncertain diagnostics."""
-    try:
-        value = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data
-    lines = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value).splitlines()
-    lines = [line for line in lines if not line.startswith("FORGE_TEST ")]
-    outcome = re.compile(
-        r"^(?:=+\s*)?\d+ (?:passed|failed|skipped|error[s]?|xfailed|xpassed|deselected)"
-        r".*\bin \d+(?:\.\d+)?s(?: \(\d+:\d+:\d+\))?(?:\s*=+)?$"
-    )
-    # Only remove known pytest boilerplate from complete runs. Unknown lines
-    # (including tracebacks, setup failures and other tools) remain intact.
-    progress = re.compile(r"^\S+\.py\s+[.sSxX]+\s+\[\s*\d+%\]$")
-    verbose_progress = re.compile(r"^\S+\.py::\S+\s+(?:PASSED|SKIPPED|XFAIL)\s+\[\s*\d+%\]$")
-    result: list[str] = []
-    pending: list[str] = []
-    for line in lines:
-        if re.fullmatch(r"=+ test session starts =+", line):
-            result.extend(pending)
-            pending = [line]
-        elif pending:
-            pending.append(line)
-            if outcome.fullmatch(line):
-                boundary = next(
-                    (
-                        index
-                        for index, item in enumerate(pending)
-                        if re.match(
-                            r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)",
-                            item,
-                        )
-                    ),
-                    len(pending),
-                )
-                result.extend(
-                    item
-                    for item in pending[:boundary]
-                    if not (
-                        progress.fullmatch(item)
-                        or verbose_progress.fullmatch(item)
-                        or re.fullmatch(r"=+ test session starts =+", item)
-                        or item.startswith(
-                            (
-                                "platform ",
-                                "rootdir: ",
-                                "configfile: ",
-                                "testpaths: ",
-                                "plugins: ",
-                                "collected ",
-                            )
-                        )
-                    )
-                )
-                result.extend(pending[boundary:])
-                pending = []
-        else:
-            result.append(line)
-    result.extend(pending)
-    result = summarize_builds(result)
-    if not any(outcome.fullmatch(line) for line in lines):
-        if result == lines and "FORGE_TEST " not in value:
-            return data
-        return ("\n".join(result) + "\n").encode("utf-8")
-    # Do not apply global progress filters to diagnostic bodies.
-    if any(
-        re.match(r"^=+ (?:FAILURES|ERRORS|WARNINGS|short test summary)", line) for line in lines
-    ):
-        return ("\n".join(result) + "\n").encode("utf-8")
-    # Preserve unknown output, but discard successful hosted job step chatter.
-    result = [
-        line
-        for line in result
-        if not re.fullmatch(r"[.sSxX]+\s+\[\s*\d+%\]", line)
-        and not re.fullmatch(r"\s+✓ (?:Run |Post Run |Set up job$|Complete job$).*", line)
-    ]
-    return ("\n".join(result) + "\n").encode("utf-8")
-
-
-def quality_report(
-    root: Path,
-    log: IO[bytes],
-    ranges: Sequence[tuple[int, int] | tuple[str, int, int]],
-    summary: str,
-    log_path: str | None,
-) -> bytes:
-    """Build a focused report without discarding the original diagnostic log."""
+def report_header(root: Path, summary: str, log_path: str | None) -> bytes:
+    """Bind compact diagnostics to the checkout and retained log."""
 
     def revision(*args: str) -> str:
         try:
@@ -183,13 +68,25 @@ def quality_report(
         except (OSError, subprocess.TimeoutExpired):
             return "unknown"
 
-    header = (
+    return (
         f"Repository: {root.name}\n"
         f"Branch: {revision('rev-parse', '--abbrev-ref', 'HEAD')}\n"
         f"Commit: {revision('rev-parse', 'HEAD')}\n"
         f"Diagnostic log: {log_path or 'not persisted (configuration)'}\n\n"
         f"{summary}\n\n"
     ).encode()
+
+
+def quality_report(
+    root: Path,
+    log: IO[bytes],
+    ranges: Sequence[tuple[int, int] | tuple[str, int, int]],
+    summary: str,
+    log_path: str | None,
+) -> bytes:
+    """Build a focused report without discarding the original diagnostic log."""
+
+    header = report_header(root, summary, log_path)
     mode = os.environ.get("FORGE_CLIPBOARD_MODE", "failures")
     if mode == "summary":
         return sanitize_report(header)
@@ -200,6 +97,11 @@ def quality_report(
         )
         if not ranges or len(complete) <= _output_limit(None):
             return complete
+    # A successful test stage may be outside the failed-stage excerpts.
+    log.seek(0)
+    aggregates: dict[bytes, None] = dict.fromkeys(
+        line.rstrip() for line in log if aggregate_line(line)
+    )
     sections = []
     for index, entry in enumerate(ranges, 1):
         if len(entry) == 3:
@@ -210,7 +112,9 @@ def quality_report(
         log.seek(start)
         section = summarize(log.read(end - start))
         sections.append(f"--- Forge stage: {name} ---\n".encode() + compact_pytest(section))
-    return compact_commands(sanitize_report(header + b"\n".join(sections)))
+    body = b"\n".join(sections)
+    extra = b"".join(line + b"\n" for line in aggregates if line not in body and line not in header)
+    return compact_commands(sanitize_report(header + extra + body))
 
 
 MAX_RELAY_BYTES = 1024 * 1024
@@ -271,7 +175,7 @@ def _output_limit(max_bytes: int | None, *, transport: bool = True) -> int:
 
 def bounded_report(data: bytes, max_bytes: int | None = None) -> bytes:
     """Fit automatic and interactive reports within transport limits."""
-    return fit_report(data, _output_limit(max_bytes))
+    return fit_report(compact_pytest(data), _output_limit(max_bytes))
 
 
 def relay(data: bytes, path: str, *, verify: bool = False) -> bool:
@@ -448,16 +352,14 @@ def redirected_file() -> str | None:
 
 def run_capture(command: list[str], args: argparse.Namespace) -> int:
     """Stream command output and retain a private log before clipboard delivery."""
-    with tempfile.NamedTemporaryFile(
-        prefix="forge-command-", suffix=".log", delete=False
-    ) as log:
+    with tempfile.NamedTemporaryFile(prefix="forge-command-", suffix=".log", delete=False) as log:
         path = Path(log.name)
         try:
             with subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
             ) as child:
                 assert child.stdout is not None
-                while chunk := child.stdout.read1(65536):
+                while chunk := os.read(child.stdout.fileno(), 65536):
                     log.write(chunk)
                     sys.stdout.buffer.write(chunk)
                     sys.stdout.buffer.flush()
@@ -478,13 +380,11 @@ def run_capture(command: list[str], args: argparse.Namespace) -> int:
             f"Command exit: {status}\nDiagnostic log: {path}\n\n".encode() + data
         )
         try:
-            DiagnosticStore(args.repo).append(report)
+            DiagnosticStore(args.repo).append(compact_pytest(report))
         except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
             print(f"Diagnostic retention unavailable: {exc}", file=sys.stderr)
         payload = (
-            data
-            if args.full
-            else bounded_report(compact_pytest(summarize(report)), args.max_bytes)
+            data if args.full else bounded_report(compact_pytest(summarize(report)), args.max_bytes)
         )
         if not copy(payload, verify=args.verify):
             print("Clipboard unavailable; original log retained.", file=sys.stderr)
@@ -531,10 +431,20 @@ def main() -> int:
         if (
             not args.run
             or args.filename is not None
-            or any((
-                args.listen, args.summary, args.doctor, args.probe, args.last,
-                args.status, args.clear, args.history, args.json, args.active,
-            ))
+            or any(
+                (
+                    args.listen,
+                    args.summary,
+                    args.doctor,
+                    args.probe,
+                    args.last,
+                    args.status,
+                    args.clear,
+                    args.history,
+                    args.json,
+                    args.active,
+                )
+            )
         ):
             parser.error("--run requires a command and cannot be combined with other modes")
         return run_capture(args.run, args)
@@ -625,7 +535,7 @@ def main() -> int:
             print("No retained diagnostics." if args.last else "No active diagnostics.")
             return 0
         if args.summary:
-            sys.stdout.buffer.write(fit_report(data, limit))
+            sys.stdout.buffer.write(fit_report(compact_pytest(data), limit))
             return 0
         return 0 if copy(bounded_report(data, limit), verify=args.verify) else 1
     source = str(args.filename) if args.filename is not None else redirected_file()

@@ -12,6 +12,7 @@ from contextlib import suppress
 from contextvars import ContextVar
 from typing import Any
 
+from forge_core.diagnostics import hidden_activity
 from forge_core.live_layout import STAGE_LABELS, dashboard, display_stage
 from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
@@ -58,7 +59,7 @@ class LiveReport(LiveProgress):
             if stages:
                 self.parent.plan(stages)
             return
-        if stages and os.getenv("FORGE_STAGE_STREAM") == "1":
+        if stages and (os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")):
             self.plan(stages)
         if plain or os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
             return
@@ -199,7 +200,8 @@ class LiveReport(LiveProgress):
             if self.partial:
                 if not self.pending_cr and self.partial != self.last_redraw:
                     self.provision.observe(self.partial)
-                self.activity.append(self.partial)
+                if not hidden_activity(self.partial):
+                    self.activity.append(self.partial)
             self.partial = self.last_redraw = ""
             self.pending_cr = False
             if event.outcome == "RUN":
@@ -271,9 +273,7 @@ class LiveReport(LiveProgress):
             if kind == "live":
                 self.performance_latest = data
             elif len(self.performance_records) < 1024:
-                self.performance_records.append(
-                    {"stage": self.performance_stage, "report": data}
-                )
+                self.performance_records.append({"stage": self.performance_stage, "report": data})
         if self.parent is not None:
             self.parent.performance(message)
         elif self.live is None:

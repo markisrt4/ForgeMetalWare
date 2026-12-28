@@ -9,7 +9,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 
 from rich.console import Console, Group, RenderableType
@@ -19,7 +20,10 @@ from rich.table import Table
 from rich.text import Text
 
 from forge_core import theme
+from forge_core.diagnostics import hidden_activity
 from forge_core.redaction import sanitize
+
+_active: ContextVar[Live | None] = ContextVar("forge_dashboard", default=None)
 
 
 def enabled() -> bool:
@@ -42,13 +46,19 @@ def tail(path: Path, rows: int) -> list[str]:
         stream.seek(max(0, path.stat().st_size - 65536))
         data = stream.read(65536).decode(errors="replace")
     lines = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", data).splitlines()
-    lines = [line for line in lines if not line.startswith(("FORGE_PLAN ", "FORGE_STAGE "))]
+    lines = [line for line in lines if line.strip() and not hidden_activity(line)]
     return [sanitize("".join(c for c in line if c.isprintable())) for line in lines[-rows:]]
 
 
 @contextmanager
 def dashboard(title: str, status: Callable[[], RenderableType] | None = None) -> Iterator[Live]:
     """Redirect inherited descriptors, including grandchildren, until terminal restoration."""
+    owner = _active.get()
+    if owner is not None:
+        yield owner
+        return
+    if os.getenv("FORGE_TERMINAL_OWNER"):
+        raise RuntimeError("A parent Forge session already owns this terminal")
     started = time.monotonic()
     with (
         tempfile.NamedTemporaryFile(prefix="forge-", suffix=".log", delete=False) as log,
@@ -126,31 +136,47 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
             raise SystemExit(128 + signum)
 
         previous = signal.getsignal(signal.SIGTERM)
-        handle = threading.current_thread() is threading.main_thread() and previous == signal.SIG_DFL
-        os.environ["FORGE_TERMINAL_OWNER"] = str(os.getpid())
+        handle = (
+            threading.current_thread() is threading.main_thread() and previous == signal.SIG_DFL
+        )
+        stdout_inherit = os.get_inheritable(1)
+        stderr_inherit = os.get_inheritable(2)
+        previous_owner = os.environ.get("FORGE_TERMINAL_OWNER")
         try:
+            os.environ["FORGE_TERMINAL_OWNER"] = str(os.getpid())
             if handle:
                 signal.signal(signal.SIGTERM, terminate)
             os.dup2(log.fileno(), 1)
             os.dup2(log.fileno(), 2)
-            with Live(
+            live = Live(
                 get_renderable=frame,
                 console=console,
                 screen=True,
                 redirect_stdout=False,
                 redirect_stderr=False,
                 refresh_per_second=4,
-            ) as live:
+            )
+            token = _active.set(live)
+            try:
+                # Rich's context manager cannot exit if its own start is interrupted.
+                live.start(refresh=True)
                 yield live
+            finally:
+                _active.reset(token)
+                with suppress(Exception):
+                    live.stop()
         finally:
             try:
                 sys.stdout.flush()
                 sys.stderr.flush()
             finally:
-                os.dup2(output.fileno(), 1)
-                os.dup2(error.fileno(), 2)
+                os.dup2(output.fileno(), 1, inheritable=stdout_inherit)
+                os.dup2(error.fileno(), 2, inheritable=stderr_inherit)
                 if handle:
                     signal.signal(signal.SIGTERM, signal.SIG_DFL)
-                os.environ.pop("FORGE_TERMINAL_OWNER", None)
+                if previous_owner is None:
+                    os.environ.pop("FORGE_TERMINAL_OWNER", None)
+                else:
+                    os.environ["FORGE_TERMINAL_OWNER"] = previous_owner
             console.print(Text("\n".join(tail(path, 8))))
             console.print(Text(f"{title} | {time.monotonic() - started:.1f}s | Log {path}"))

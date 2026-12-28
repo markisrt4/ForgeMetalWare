@@ -78,6 +78,16 @@ def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def performance_line(commands: list[dict[str, Any]]) -> str:
+    """Summarize sampled commands for the text report without repeating snapshots."""
+    metrics = performance_summary(commands)
+    if not metrics["samples"]:
+        return ""
+    fields = [f"{metrics['samples']} samples", f"{metrics['measured_commands']} commands"]
+    fields.extend(f"{key}={value}" for key, value in metrics["sampled_extrema"].items())
+    return "\nForge performance: " + ", ".join(fields)
+
+
 def record(
     root: Path,
     adapter: str,

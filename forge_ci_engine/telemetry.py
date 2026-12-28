@@ -106,8 +106,12 @@ class Measurements:
             "distribution": session.config.getoption("dist", default="no"),
             "phase_s": {k: round(v, 4) for k, v in self.phases.items()},
             "worker_s": {k: round(v, 4) for k, v in self.worker_time.items()},
-            "last_worker_ready_s": round(self.last_ready - self.start, 4) if self.last_ready else None,
-            "shutdown_s": round(elapsed - (self.last_report - self.start), 4) if self.last_report else None,
+            "last_worker_ready_s": round(self.last_ready - self.start, 4)
+            if self.last_ready
+            else None,
+            "shutdown_s": round(elapsed - (self.last_report - self.start), 4)
+            if self.last_report
+            else None,
             "worker_failures": self.failures,
             "available_mib": self.available,
             "selected": session.testscollected,

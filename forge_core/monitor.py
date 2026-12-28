@@ -5,7 +5,8 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
-from threading import Event, Thread
+from threading import Event, RLock, Thread
+from types import ModuleType
 from typing import Any
 
 from forge_core.resources import MIB, limit, performance_api, reserve_mib, thermal_limit
@@ -19,7 +20,44 @@ def warning(temperature: float | None, available: int | None) -> str:
     return ""
 
 
+class SamplingSession:
+    """Share availability and one diagnostic across concurrent stage launches."""
+
+    def __init__(self) -> None:
+        self.lock = RLock()
+        self.backend: ModuleType | None = None
+        self.unavailable = False
+
+    def disable(self, exc: Exception) -> str:
+        """Report a missing backend or lazy import only once per session."""
+        with self.lock:
+            if self.unavailable:
+                return ""
+            self.unavailable = True
+            reason = str(exc) if isinstance(exc, ImportError) else type(exc).__name__
+            return (
+                f"Forge telemetry unavailable ({reason}). "
+                "Check optional forge-platform in the active interpreter."
+            )
+
+    def resolve(self) -> tuple[ModuleType | None, str]:
+        with self.lock:
+            if self.unavailable:
+                return None, ""
+            if self.backend is None:
+                try:
+                    self.backend = performance_api()
+                except Exception as exc:
+                    return None, self.disable(exc)
+            return self.backend, ""
+
+
+_session = SamplingSession()
+
+
 class StageMonitor:
+    """Sample one owned process and bound shutdown independently of its exit status."""
+
     def __init__(self, pid: int, *, emit: Callable[[str], None] | None = None) -> None:
         self.pid = pid
         self.emit = emit
@@ -28,13 +66,15 @@ class StageMonitor:
         self.thread = Thread(target=self.collect, daemon=True)
 
     def start(self) -> None:
-        if os.getenv("FORGE_TELEMETRY") != "0":
+        """Start optional sampling without blocking the command on platform discovery."""
+        if os.getenv("FORGE_TELEMETRY") != "0" and not _session.unavailable:
             try:
                 self.thread.start()
             except RuntimeError:
                 return
 
     def finish(self) -> str:
+        """Request cancellation and return the observed summary within one second."""
         self.cancel.set()
         if self.thread.ident is not None:
             self.thread.join(timeout=1.0)
@@ -44,7 +84,9 @@ class StageMonitor:
 
     def collect(self) -> None:
         try:
-            api = performance_api()
+            api, self.summary = _session.resolve()
+            if api is None:
+                return
             backend = api.LinuxPerformanceBackend()
             previous = None
 
@@ -78,6 +120,8 @@ class StageMonitor:
             config = api.SamplingConfig(limit("FORGE_SAMPLE_SECONDS", 5), None, 0)
             report = api.sample_periodically(capture, config, cancel=self.cancel)
             self.summary = "Forge peaks " + json.dumps(asdict(report), sort_keys=True)
+        except ImportError as exc:
+            self.summary = _session.disable(exc)
         except Exception as exc:
             # Optional telemetry must never change a stage result.
             self.summary = f"Forge telemetry unavailable ({type(exc).__name__})"

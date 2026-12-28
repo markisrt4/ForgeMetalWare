@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from forge_core import theme
-from forge_core.diagnostics import passed_test
+from forge_core.diagnostics import hidden_activity, passed_test
 from forge_core.provision_activity import ProvisionActivity
 from forge_core.redaction import sanitize
 
@@ -70,7 +70,8 @@ class LiveProgress:
                     self.observe_test_completion(self.partial)
                     self.observe_native(self.partial)
                     self.observe_error(self.partial)
-                    self.activity.append(sanitize(self.partial))
+                    if not hidden_activity(self.partial):
+                        self.activity.append(sanitize(self.partial))
                 self.partial = ""
             elif not self.pending_cr:
                 if self.provision is None:
@@ -220,6 +221,11 @@ class LiveProgress:
     def recent_lines(self) -> list[str]:
         """Include the unfinished line without treating chunks as new lines."""
         lines = list(self.activity)
-        if self.partial and not self.test_record(self.partial) and "\x1e" not in self.partial:
+        if (
+            self.partial
+            and not hidden_activity(self.partial)
+            and not self.test_record(self.partial)
+            and "\x1e" not in self.partial
+        ):
             lines.append(sanitize(self.partial)[-160:])
         return lines[-12:]

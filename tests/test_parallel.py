@@ -199,7 +199,7 @@ def test_explicit_workers_ignore_history_but_honor_limits(tmp_path, monkeypatch)
 
 
 def test_live_thresholds_and_disabled_monitor(monkeypatch):
-    from forge_ci_engine.monitor import StageMonitor, warning
+    from forge_core.monitor import StageMonitor, warning
 
     monkeypatch.setenv("FORGE_THERMAL_LIMIT_C", "75")
     monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "100")

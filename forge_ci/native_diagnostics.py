@@ -22,7 +22,7 @@ from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
 from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
-from forge_core.executions import record, revision
+from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.process_control import run_owned
 
@@ -99,6 +99,8 @@ def run_followed(
                                 renderer.plan(plan)
                             elif transition := stage_record(line):
                                 renderer.stage(StageEvent(*transition))
+                            elif line.startswith((b"Forge live {", b"Forge peaks {")):
+                                renderer.performance(line.decode(errors="replace"))
                             else:
                                 renderer.output(line + b"\n")
                     else:
@@ -218,10 +220,20 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
         status = record(
-            root, "native", results, status, log, labeled, repr(sys.argv[1:]), before, profile,
+            root,
+            "native",
+            results,
+            status,
+            log,
+            labeled,
+            repr(sys.argv[1:]),
+            before,
+            profile,
             performance=renderer.performance_records,
         )
-        summary = validation_summary(results, status)
+        summary = validation_summary(results, status) + performance_line(
+            renderer.performance_records
+        )
         if not (was_live and status):
             print(summary, flush=True)
         log.write((summary + "\n").encode())

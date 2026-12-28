@@ -51,7 +51,7 @@ from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
-from forge_core.executions import record, revision
+from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
 
@@ -1439,7 +1439,7 @@ def _main(
                         except ProcessLookupError:
                             pass
 
-                    from forge_ci_engine.monitor import StageMonitor
+                    from forge_core.monitor import StageMonitor
 
                     monitor = StageMonitor(
                         process.pid,
@@ -1597,12 +1597,21 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
         status = record(
-            root, "python", results, status, log, labeled, repr(arguments), before, args.profile,
+            root,
+            "python",
+            results,
+            status,
+            log,
+            labeled,
+            repr(arguments),
+            before,
+            args.profile,
             performance=renderer.performance_records,
         )
         summary_text = validation_summary(
             results, status, fix_only=correction_only, candidate=_candidate
         )
+        summary_text += performance_line(renderer.performance_records)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):
             print(summary_text, flush=True)
@@ -1610,9 +1619,7 @@ def _main(
         log.flush()
         if detailed or args.action in {"validate", "fix", "test"}:
             focus = diagnostic_ranges(results, labeled) if detailed else []
-            diagnostic_report = quality_report(
-                root, log, focus, summary_text, log_path
-            )
+            diagnostic_report = quality_report(root, log, focus, summary_text, log_path)
             if was_live and detailed:
                 preview = bounded_report(diagnostic_report)
                 print(preview.decode("utf-8", errors="replace"), flush=True)

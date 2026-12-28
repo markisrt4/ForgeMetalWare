@@ -139,6 +139,10 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
             priorities[index] = 4
         elif line.startswith('{"metrics":'):
             priorities[index] = 3
+        elif line.startswith(("Forge pytest ", "Forge peaks ", "Forge performance: ")) or re.search(
+            r"\d+ (?:passed|failed|skipped|errors?)\b.* in [\d.]+s", line
+        ):
+            priorities[index] = 0
         elif _METADATA.match(line) or _DETAIL.search(line) or _STAGE.match(raw):
             priorities[index] = 0
         elif _FAILURE.search(line) or _LOCATION.match(line) or _RUFF.match(line):
@@ -179,6 +183,32 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
     return body + marker(omitted, omitted_bytes)
 
 
+_SCHEDULE = re.compile(
+    r"(?:\[gw\d+\]\s+)?(?:\[\s*\d+%\]\s+)?"
+    r"(?:[^\s:]+\.py::[^\s\[]+(?:\[.*\])?"
+    r"|scheduling tests via \w+Scheduling"
+    r"|(?:created|initialized|ready):\s+\d+/\d+ workers"
+    r"|(?:gw\d+ [CI]+\s*)+)"
+)
+
+
+def routine_progress(line: str) -> bool:
+    """Identify standalone scheduling rows and internal streams, never worker errors."""
+    clean = _ANSI.sub("", line).strip()
+    if clean.startswith(("FORGE_TEST ", "Forge live {")):
+        return True
+    if _TEST.match(clean) or re.search(r"\s(?:FAILED|ERROR|XPASS|RERUN)\b", clean):
+        return False
+    return bool(_SCHEDULE.fullmatch(clean) or passed_test(clean))
+
+
+def hidden_activity(line: str) -> bool:
+    """Keep wire records out of both Rich renderers."""
+    return routine_progress(line) or line.lstrip().startswith(
+        ("FORGE_STAGE ", "FORGE_PLAN ", "Forge peaks {", "Forge pytest {")
+    )
+
+
 def passed_test(line: str) -> bool:
     """Recognize serial and worker outcomes before inspecting parameter text."""
     if _TEST.match(line) or line.startswith(("E ", "AssertionError:", "Traceback ")):
@@ -204,7 +234,7 @@ def failed_diagnostics(raw: str) -> list[str]:
         if (
             not line
             or line.startswith(("[command]", "##[group]", "##[endgroup]", "+ "))
-            or passed_test(line)
+            or routine_progress(line)
             or re.search(r'\becho\s+["\x27].*::error::', line)
             or routine_build(line)
         ):

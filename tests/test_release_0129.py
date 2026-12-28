@@ -130,6 +130,7 @@ def test_terminal_restores_descriptors_on_interrupt(
 
     from forge_core.terminal import dashboard
 
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     monkeypatch.setattr(os, "get_terminal_size", lambda *_: os.terminal_size((110, 28)))
     before = [os.fstat(fd).st_ino for fd in (1, 2)]
@@ -148,7 +149,7 @@ def test_cleanup_excludes_tagged_and_container_references() -> None:
     import subprocess
 
     script = (Path(__file__).parents[1] / "infrastructure/vps_maintenance.sh").read_text()
-    policy = script[script.index("candidates() {"):script.index('echo "Unreferenced')]
+    policy = script[script.index("candidates() {") : script.index('echo "Unreferenced')]
     fake = """
 podman_as_service() {
     case "$1" in
@@ -161,3 +162,37 @@ podman_as_service() {
 candidates
 """
     assert subprocess.check_output(["bash", "-ec", policy + fake], text=True) == f"{3:064d}\n"
+
+
+def test_dashboard_interrupt_during_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Stop partially initialized Rich output and restore both descriptor identities."""
+    from forge_core.terminal import dashboard
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    live = Mock()
+    live.start.side_effect = KeyboardInterrupt
+    monkeypatch.setattr("forge_core.terminal.Live", Mock(return_value=live))
+    before = [(os.fstat(fd).st_ino, os.get_inheritable(fd)) for fd in (1, 2)]
+    with pytest.raises(KeyboardInterrupt), dashboard("Provision"):
+        pytest.fail("Interrupted start entered the session")
+    live.stop.assert_called_once_with()
+    assert before == [(os.fstat(fd).st_ino, os.get_inheritable(fd)) for fd in (1, 2)]
+    assert "FORGE_TERMINAL_OWNER" not in os.environ
+
+
+def test_dashboard_nested_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from forge_core.live_report import LiveReport
+    from forge_core.terminal import dashboard
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    factory = Mock()
+    monkeypatch.setattr("forge_core.terminal.Live", factory)
+    with dashboard("Qualification") as parent:
+        with dashboard("Child") as nested:
+            assert nested is parent
+            assert LiveReport(provisioning=True).live is None
+        factory.return_value.stop.assert_not_called()
+    factory.assert_called_once()
+    factory.return_value.stop.assert_called_once_with()

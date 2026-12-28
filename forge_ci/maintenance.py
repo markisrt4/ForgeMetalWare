@@ -163,7 +163,7 @@ def stream_command(root: Path, env: dict[str, str], report: LiveReport, command:
     from forge_ci.native_diagnostics import run_followed
 
     env = {**env, "FORGE_STAGE_STREAM": "1", "FORGE_CLIPBOARD_MODE": "off"}
-    with tempfile.NamedTemporaryFile() as log:
+    with tempfile.NamedTemporaryFile(prefix="forge-stage-", suffix=".log", delete=False) as log:
         result = run_followed(
             log,
             report,
@@ -175,11 +175,15 @@ def stream_command(root: Path, env: dict[str, str], report: LiveReport, command:
         )
         from forge_ci.clipboard import copy, sanitize_report
         from forge_ci.clipboard_session import submit
+        from forge_core.clipboard import report_header
         from forge_core.clipboard_progress import qualification_report
         from forge_core.diagnostics import compact_commands, fit_report
 
         log.seek(0)
-        diagnostic = compact_commands(qualification_report(sanitize_report(log.read())))
+        header = report_header(root, f"Command exit: {result.returncode}", log.name)
+        diagnostic = compact_commands(sanitize_report(header + qualification_report(log.read())))
+        if result.returncode:
+            report.maintenance(f"Diagnostic log: {log.name}")
         submit(diagnostic, copy)
         if result.returncode and report.live is not None:
             print(fit_report(diagnostic, 4096).decode(errors="replace"), file=sys.stderr)
@@ -226,35 +230,32 @@ def maintain(
         original = entries(root)
         gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
         initial = existing_snapshot(root, gitlinks=gitlinks) if local else None
-        publication = (
-            Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
-        )
+        publication = Publication(root, include_existing=True, gitlinks=gitlinks) if push else None
         with tempfile.TemporaryDirectory(prefix="forge-fix-") as directory:
             candidate = Path(directory) / "candidate"
             git(
-                root, "clone", "--quiet", "--no-local", "--no-recurse-submodules",
-                "--", str(root), str(candidate),
+                root,
+                "clone",
+                "--quiet",
+                "--no-local",
+                "--no-recurse-submodules",
+                "--",
+                str(root),
+                str(candidate),
             )
             if git(candidate, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Revision changed")
             committed = entries(candidate)
             opaque = tuple(
-                name for name, entry in committed.items()
-                if entry.kind != "regular file"
+                name for name, entry in committed.items() if entry.kind != "regular file"
             )
             if any(
                 original.get(name) != committed.get(name)
                 for name in set(original) | set(committed)
-                if name in opaque
-                or (
-                    name in original
-                    and original[name].kind != "regular file"
-                )
+                if name in opaque or (name in original and original[name].kind != "regular file")
             ):
                 raise ValueError("Existing changes to opaque index entries")
-            if opaque and git(
-                root, "--literal-pathspecs", "diff", "HEAD", "--", *opaque
-            ):
+            if opaque and git(root, "--literal-pathspecs", "diff", "HEAD", "--", *opaque):
                 raise ValueError("Existing changes to opaque working tree entries")
             if initial and initial[1]:
                 subprocess.run(
@@ -333,7 +334,9 @@ def maintain(
                 announce(f"{outcome} | preview only")
                 return 0
             changed_during_plan = (
-                existing_snapshot(root, gitlinks=gitlinks) != initial if local else bool(status(root))
+                existing_snapshot(root, gitlinks=gitlinks) != initial
+                if local
+                else bool(status(root))
             )
             if changed_during_plan or git(root, "rev-parse", "HEAD").strip() != sha:
                 raise ValueError("Checkout changed during correction")

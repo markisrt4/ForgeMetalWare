@@ -4,7 +4,9 @@ import os
 import re
 import sys
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from threading import Lock
 from types import ModuleType
 
 MIB = 1024**2
@@ -80,7 +82,11 @@ def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
 
 def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     """Read Linux telemetry without requiring privileged access."""
-    if proc == Path("/proc") and sysfs == Path("/sys") and "FORGE_FIXED_THERMAL_READING" not in os.environ:
+    if (
+        proc == Path("/proc")
+        and sysfs == Path("/sys")
+        and "FORGE_FIXED_THERMAL_READING" not in os.environ
+    ):
         try:
             return platform_capacity()
         except (ImportError, AttributeError, OSError, ValueError, TypeError, RuntimeError):
@@ -203,11 +209,27 @@ def thermal_limit() -> int:
     return limit("FORGE_THERMAL_LIMIT_C", 85) * 1000
 
 
-def performance_api() -> ModuleType:
-    """Optional dependency, including compatibility with older platform installs."""
+_probe_lock = Lock()
+
+
+@cache
+def _probe_performance() -> ModuleType | str:
+    """Cache capability discovery, including absence, for this interpreter."""
     from importlib import import_module
 
-    return import_module("forge_platform.performance")
+    try:
+        return import_module("forge_platform.performance")
+    except ImportError as exc:
+        return f"{type(exc).__name__}: {exc.name or 'forge_platform.performance'}"
+
+
+def performance_api() -> ModuleType:
+    """Share the optional backend between resource discovery and stage samplers."""
+    with _probe_lock:
+        result = _probe_performance()
+    if isinstance(result, str):
+        raise ImportError(result)
+    return result
 
 
 def platform_capacity() -> Capacity:

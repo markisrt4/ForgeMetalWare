@@ -75,7 +75,7 @@ def run_owned(
     ) as process:
         monitor = None
         if telemetry is not None:
-            from forge_ci_engine.monitor import StageMonitor
+            from forge_core.monitor import StageMonitor
 
             monitor = StageMonitor(process.pid, emit=telemetry)
             monitor.start()
