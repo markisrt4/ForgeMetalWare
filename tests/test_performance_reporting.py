@@ -6,6 +6,7 @@ import pytest
 
 from forge_ci_engine.monitor import StageMonitor
 from forge_core.executions import performance_by_stage, performance_summary
+from forge_core.live_report import LiveReport, StageEvent
 from forge_core.resources import performance_api
 
 
@@ -69,3 +70,24 @@ def test_disabled_sampler(monkeypatch: pytest.MonkeyPatch) -> None:
     monitor.start()
     assert monitor.thread.ident is None
     assert monitor.finish() == ""
+
+
+def test_stale_live_sink() -> None:
+    renderer = LiveReport(plain=True)
+    renderer.stage(StageEvent("build", "RUN"))
+    sink = renderer.performance_sink()
+    sink('Forge live {"tree_cpu_percent": 12}')
+    assert renderer.performance_latest == {"tree_cpu_percent": 12}
+    renderer.stage(StageEvent("build", "PASS"))
+    renderer.stage(StageEvent("test", "RUN"))
+    sink('Forge live {"tree_cpu_percent": 99}')
+    assert renderer.performance_latest == {}
+
+
+def test_partial_sampling_coverage() -> None:
+    result = performance_summary(
+        [{"report": {"schema_version": 1, "count": 13, "partial_tree_intervals": 12}}]
+    )
+    assert result["sample_intervals"] == 12
+    assert result["partial_tree_intervals"] == 12
+    assert result["utilization"] == {}
