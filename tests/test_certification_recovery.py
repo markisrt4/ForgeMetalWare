@@ -21,6 +21,7 @@ def setup_recovery() -> tuple[Mock, Namespace]:
     provider.revision.side_effect = lambda ref: MAIN if ref == "main" else PUBLISHED
     provider.run.return_value = {
         "id": 42,
+        "created_at": "2026-12-27T00:00:00Z",
         "repository": {"full_name": REPO},
         "head_repository": {"full_name": REPO},
         "path": ".github/workflows/package-release.yml",
@@ -29,6 +30,7 @@ def setup_recovery() -> tuple[Mock, Namespace]:
         "head_sha": PUBLISHED,
         "status": "completed",
     }
+    provider.history.return_value = []
     provider.jobs.return_value = [{"name": "publish", "conclusion": "success"}]
     args = options(
         [
@@ -126,3 +128,32 @@ def test_retry_requires_failed_matching_recovery(
         with pytest.raises(ValueError, match="failed recovery"):
             resume_certification(provider, args, {"distribution": REPO})
         submit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion", "message"),
+    [
+        ("in_progress", None, "already active"),
+        ("completed", "success", "already succeeded"),
+        ("completed", "failure", "latest failed recovery"),
+    ],
+)
+def test_history_prevents_duplicate_recovery(
+    monkeypatch: pytest.MonkeyPatch, status: str, conclusion: str | None, message: str
+) -> None:
+    provider, args = setup_recovery()
+    provider.history.return_value = [
+        {
+            **provider.run.return_value,
+            "id": 43,
+            "path": ".github/workflows/resume-release.yml",
+            "display_title": "Resume release / certification / 0.12.5 / 42 / initial / request",
+            "status": status,
+            "conclusion": conclusion,
+        }
+    ]
+    submit = Mock()
+    monkeypatch.setattr("forge_release.certification_recovery.submit_workflow", submit)
+    with pytest.raises(ValueError, match=message):
+        resume_certification(provider, args, {"distribution": REPO})
+    submit.assert_not_called()
