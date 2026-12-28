@@ -92,6 +92,7 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--revision", default="")
     parser.add_argument("--workflow", default="", help="Workflow filename")
     parser.add_argument("--run", type=int, action="append", default=[])
+    parser.add_argument("--retry-run", type=int, help="Failed certification recovery run")
     parser.add_argument("--gate", type=int)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
@@ -119,6 +120,8 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(arguments)
+    if args.retry_run is not None and args.action != "resume-certification":
+        parser.error("--retry-run requires resume-certification")
     if (
         args.force or args.export_evidence or args.import_evidence or args.evidence_key
     ) and args.action != "validate":
