@@ -99,3 +99,30 @@ def test_causal_failure_excerpt() -> None:
     excerpt = failure_excerpt(logs)
     assert excerpt[0].startswith("ModuleNotFoundError:")
     assert any("libNavigationForge" in line for line in excerpt)
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "success", None])
+def test_retry_requires_failed_matching_recovery(
+    monkeypatch: pytest.MonkeyPatch, conclusion: str | None
+) -> None:
+    provider, args = setup_recovery()
+    original = provider.run.return_value
+    previous = {
+        **original,
+        "id": 43,
+        "path": ".github/workflows/resume-release.yml",
+        "head_sha": MAIN,
+        "display_title": "Resume release / 0.12.5 / 42 / initial / request",
+        "conclusion": conclusion,
+    }
+    provider.run.side_effect = lambda number: original if number == 42 else previous
+    args.retry_run = 43
+    submit = Mock(return_value={"state": "pending", "run_id": None})
+    monkeypatch.setattr("forge_release.certification_recovery.submit_workflow", submit)
+    if conclusion == "failure":
+        assert resume_certification(provider, args, {"distribution": REPO})["state"] == "pending"
+        assert "retry_run=43" in submit.call_args.args[1].input
+    else:
+        with pytest.raises(ValueError, match="failed recovery"):
+            resume_certification(provider, args, {"distribution": REPO})
+        submit.assert_not_called()
