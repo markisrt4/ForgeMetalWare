@@ -210,7 +210,9 @@ class GitHub:
 
     def history(self, workflow: str, created: str) -> list[Record]:
         """Read bounded workflow history since the original release."""
-        query = urlencode({"branch": "main", "event": "workflow_dispatch", "created": ">=" + created})
+        query = urlencode(
+            {"branch": "main", "event": "workflow_dispatch", "created": ">=" + created}
+        )
         endpoint = f"{self.base}/actions/workflows/{quote(workflow, safe='')}/runs?{query}"
         rows = pages(endpoint, "workflow_runs")
         if len(rows) >= 1000:
