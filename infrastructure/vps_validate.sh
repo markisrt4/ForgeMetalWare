@@ -65,12 +65,21 @@ while read -r version tag; do
         echo "Missing matrix image: $tag" >&2
         exit 2
     }
+    digest=$(podman --cgroup-manager=cgroupfs image inspect --format '{{.Digest}}' "$image") || exit 2
+    printf 'Admission %s Python %s id=%s digest=%s revision=%s\n' "$repo" "$version" "$image" "$digest" "$revision"
     images+=("$image")
     versions+=("$version")
 done <<< "$matrix"
 parent=$(cut -d: -f3 /proc/self/cgroup)
-[[ "$parent" == /system.slice/forge-ci-worker.service/* ]] || exit 2
-test "$(cat /sys/fs/cgroup/system.slice/forge-ci-worker.service/memory.max)" = 1073741824 || exit 2
+[[ "$parent" == /system.slice/forge-ci-worker.service/* ]] || {
+    echo "Refusing validation outside worker cgroup: $parent" >&2
+    exit 2
+}
+memory=$(cat /sys/fs/cgroup/system.slice/forge-ci-worker.service/memory.max) || exit 2
+test "$memory" = 1073741824 || {
+    echo "Refusing worker memory.max=$memory; expected 1073741824" >&2
+    exit 2
+}
 for index in "${!images[@]}"; do
 image=${images[$index]}
 version=${versions[$index]}

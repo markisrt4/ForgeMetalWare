@@ -100,3 +100,50 @@ def test_changed_tag_rejected() -> None:
     with pytest.raises(ValueError, match="differs"):
         publication.observe_publication(provider, SHA, "0.12.9", 30, True)
     provider.dispatch.assert_not_called()
+
+
+def test_watch_timeout_is_explicitly_overridable() -> None:
+    assert console.options(["release"]).timeout == 86400
+    assert console.options(["release", "--timeout", "90"]).timeout == 90
+    assert console.options(["watch"]).timeout == 900
+
+
+def test_terminal_restores_descriptors_on_interrupt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import subprocess
+    import sys
+
+    from forge_core.terminal import dashboard
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(os, "get_terminal_size", lambda *_: os.terminal_size((110, 28)))
+    before = [os.fstat(fd).st_ino for fd in (1, 2)]
+    with pytest.raises(KeyboardInterrupt), dashboard("Interrupt"):
+        subprocess.run(
+            [sys.executable, "-c", "import os; os.write(1,b'out'); os.write(2,b'err')"],
+            check=True,
+        )
+        raise KeyboardInterrupt
+    assert [os.fstat(fd).st_ino for fd in (1, 2)] == before
+    assert next(tmp_path.glob("forge-*.log")).read_bytes() == b"outerr"
+    assert "FORGE_TERMINAL_OWNER" not in os.environ
+
+
+def test_cleanup_excludes_tagged_and_container_references() -> None:
+    import subprocess
+
+    script = (Path(__file__).parents[1] / "infrastructure/vps_maintenance.sh").read_text()
+    policy = script[script.index("candidates() {"):script.index('echo "Unreferenced')]
+    fake = """
+podman_as_service() {
+    case "$1" in
+        images) printf '%064d\\n' 1 2 3 ;;
+        image) if [[ ${!#} == *1 ]]; then echo 1; else echo 0; fi ;;
+        ps) if [[ ${!#} == *2 ]]; then echo container; fi ;;
+        *) return 2 ;;
+    esac
+}
+candidates
+"""
+    assert subprocess.check_output(["bash", "-ec", policy + fake], text=True) == f"{3:064d}\n"

@@ -1,12 +1,12 @@
 """One terminal owner with a persistent, byte-for-byte child transcript."""
 
-import os
 import json
+import os
 import re
 import signal
-import threading
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -87,7 +87,10 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
                             phases[sanitize(name)] = sanitize(state)
             done = theme.completed_count(phases.values())
             progress = theme.progress_label(done, len(phases)) if phases else "Starting"
-            stages = "\n".join(f"{state}  {name}" for name, state in phases.items())
+            ordered = sorted(phases.items(), key=lambda item: item[1] not in {"RUN", "FAIL"})
+            stages = "\n".join(
+                f"{state}  {name}" for name, state in ordered[:max(1, height // 2 - 3)]
+            )
 
             wide = width >= 104 and width >= height * 2
             rows = max(1, height - 6 if wide else height // 3)
@@ -110,6 +113,7 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
 
         sys.stdout.flush()
         sys.stderr.flush()
+
         def terminate(signum: int, _frame: object) -> None:
             raise SystemExit(128 + signum)
 

@@ -94,7 +94,8 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--run", type=int, action="append", default=[])
     parser.add_argument("--retry-run", type=int, help="Failed certification recovery run")
     parser.add_argument("--gate", type=int)
-    parser.add_argument("--timeout", type=int, default=900)
+    long_watch = action in {"dashboard", "release", "prepare-release", "resume-certification", "resume"}
+    parser.add_argument("--timeout", type=int, default=86400 if long_watch else 900)
     parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--consumer", action="append", default=[])
     parser.add_argument("--approve")

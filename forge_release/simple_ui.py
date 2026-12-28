@@ -191,7 +191,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                 request = argparse.Namespace(
                     **dict(
                         vars(args),
-                        action="watch",
+                        action="resume",
                         run=saved["runs"],
                         revision=saved["revision"],
                     )
