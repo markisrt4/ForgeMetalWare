@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
 
@@ -126,6 +127,28 @@ def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) 
             },
             check=True,
         )
+
+
+def checkout_version_repair(root: Path) -> list[str]:
+    """Refresh only stale Forge CI checkout metadata in a dedicated environment."""
+    manifest = root / "pyproject.toml"
+    if not manifest.is_file():
+        return []
+    project = tomllib.loads(manifest.read_text(encoding="utf-8")).get("project", {})
+    if project.get("name") != "forge-ci":
+        return []
+    expected = project.get("version")
+    if not isinstance(expected, str) or not expected:
+        raise ValueError("Forge CI checkout has no declared version")
+    try:
+        installed = metadata.version("forge-ci")
+    except metadata.PackageNotFoundError:
+        installed = None
+    if installed == expected:
+        return []
+    if sys.prefix == sys.base_prefix:
+        raise ValueError("Checkout repair requires a dedicated quality environment")
+    return [sys.executable, "-m", "pip", "install", "--no-deps", "-e", "."]
 
 
 def main() -> int:
@@ -282,6 +305,8 @@ def main() -> int:
                 for path in inherited_paths:
                     command.extend(["-c", path])
             run("pip", [*command, *requirements])
+            if repair := checkout_version_repair(Path.cwd()):
+                run("Checkout version repair", repair)
             if android:
                 run(
                     "Native Ruff verification",
@@ -299,7 +324,7 @@ def main() -> int:
     except KeyboardInterrupt:
         message = "Provisioning cancelled by user."
         return 130
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         message = f"Provisioning failed: {exc}"
         if renderer.provision and log_path:
             task = renderer.provision

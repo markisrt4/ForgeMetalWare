@@ -114,7 +114,11 @@ def verify_checkout_version(root: Path) -> int:
         if len(drift) > 10:
             print(f"  ... {len(drift) - 10} more files")
 
-    print("Forge CI installation does not match the checkout.")
+    print(
+        f"Error: Forge CI installation does not match the checkout. "
+        f"Expected {expected}, installed {installed}. "
+        f'Repair: "{sys.executable}" -m pip install --no-deps -e .'
+    )
     print(f"Python: {sys.executable}")
     print(f"Module: {Path(__file__).resolve()}")
     print("Repair the selected environment from the checkout:")

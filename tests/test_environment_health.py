@@ -54,3 +54,44 @@ def test_editable_namespace_source(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert environment_health.checkout_source_drift(tmp_path) == []
     (package / "__init__.py").write_text("VALUE = 1\n")
     assert environment_health.checkout_source_drift(tmp_path) == ["forge_ci/__init__.py"]
+
+
+def test_checkout_version_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repair only mismatched self-checkout metadata without dependency upgrades."""
+    from forge_ci import provision
+
+    manifest = tmp_path / "pyproject.toml"
+    manifest.write_text('[project]\nname = "forge-ci"\nversion = "0.12.6"\n')
+    monkeypatch.setattr(provision.sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(provision.metadata, "version", lambda name: "0.12.5")
+    assert provision.checkout_version_repair(tmp_path) == [
+        provision.sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--no-deps",
+        "-e",
+        ".",
+    ]
+    monkeypatch.setattr(provision.metadata, "version", lambda name: "0.12.6")
+    assert provision.checkout_version_repair(tmp_path) == []
+    manifest.write_text('[project]\nname = "consumer"\nversion = "1.0"\n')
+    assert provision.checkout_version_repair(tmp_path) == []
+
+
+def test_checkout_mismatch_live_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Keep version mismatch and repair instructions in the live failure excerpt."""
+    from forge_ci import environment_health
+    from forge_core.live_progress import LiveProgress
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "forge-ci"\nversion = "0.12.6"\n'
+    )
+    monkeypatch.setattr(environment_health.metadata, "version", lambda name: "0.12.5")
+    assert environment_health.verify_checkout_version(tmp_path) == 1
+    progress = LiveProgress(None, True)
+    progress.capture_activity(capsys.readouterr().out.encode())
+    assert "Expected 0.12.6, installed 0.12.5" in progress.error_excerpt
+    assert "pip install --no-deps -e ." in progress.error_excerpt
