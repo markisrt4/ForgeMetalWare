@@ -181,6 +181,8 @@ class LiveReport(LiveProgress):
         if event.outcome == "RUN":
             self.performance_stage = event.name
             self.performance_latest = {}
+        elif event.name == self.performance_stage and event.outcome != "WAIT":
+            self.performance_latest = {}
         if self.parent is not None:
             self.parent.stage(event)
             if self.provision is None:
