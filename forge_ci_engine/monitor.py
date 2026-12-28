@@ -37,7 +37,9 @@ class StageMonitor:
     def finish(self) -> str:
         self.cancel.set()
         if self.thread.ident is not None:
-            self.thread.join()
+            self.thread.join(timeout=1.0)
+            if self.thread.is_alive():
+                return "Forge telemetry unavailable (shutdown timeout)"
         return self.summary
 
     def collect(self) -> None:
