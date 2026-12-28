@@ -112,7 +112,7 @@ def test_retry_requires_failed_matching_recovery(
         "id": 43,
         "path": ".github/workflows/resume-release.yml",
         "head_sha": MAIN,
-        "display_title": "Resume release / 0.12.5 / 42 / initial / request",
+        "display_title": "Resume release / certification / 0.12.5 / 42 / initial / request",
         "conclusion": conclusion,
     }
     provider.run.side_effect = lambda number: original if number == 42 else previous
