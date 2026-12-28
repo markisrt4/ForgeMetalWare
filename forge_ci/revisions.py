@@ -129,6 +129,18 @@ def selected_extras(
     return tuple(sorted(set(values)))
 
 
+def setup_extras(root: Path, explicit: list[str] | None) -> tuple[str, ...]:
+    """Keep the legacy quality tool request separate from PEP 621 extras."""
+    extras = selected_extras(root, explicit)
+    if explicit and "quality" in extras:
+        with (root / "pyproject.toml").open("rb") as stream:
+            project = tomllib.load(stream).get("project", {})
+        if "quality" not in project.get("optional-dependencies", {}):
+            # Setup already provisions the pinned tools on every platform.
+            return tuple(name for name in extras if name != "quality")
+    return extras
+
+
 def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependency]:
     """Load project dependencies and the optional Forge runtime dependency group."""
     if not root.is_dir():

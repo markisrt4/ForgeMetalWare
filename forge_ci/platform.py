@@ -272,6 +272,9 @@ def launch(name: str, args: list[str]) -> int:
 
 def main(arguments: list[str] | None = None) -> int:
     """Manage installations without altering consumer application environments."""
+    if (sys.argv[1:] if arguments is None else arguments) == ["--version"]:
+        print(f"forge {tool_version()}")
+        return 0
     parser = argparse.ArgumentParser(prog="forge")
     parser.add_argument(
         "action", choices=("install", "update", "version", "doctor", "rollback", "init", "profiles")

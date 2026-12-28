@@ -9,6 +9,7 @@ import sys
 import tempfile
 import tomllib
 from importlib import metadata, util
+from importlib.machinery import PathFinder
 from pathlib import Path
 
 from forge_ci.environment import baseline_path, in_host_runtime, is_termux
@@ -53,6 +54,12 @@ def checkout_source_drift(root: Path) -> list[str]:
             name = ".".join([package, *parts])
             try:
                 spec = util.find_spec(name)
+                if spec and spec.name != name and parts:
+                    # Compatibility shims replace sys.modules entries. Locate the
+                    # file a fresh import would load from the active package.
+                    parent = util.find_spec(name.rpartition(".")[0])
+                    locations = parent.submodule_search_locations if parent else None
+                    spec = PathFinder.find_spec(name, locations) if locations else None
             except (ImportError, ValueError):
                 spec = None
             if path.name == "__init__.py" and spec and not spec.origin:
@@ -117,15 +124,23 @@ def verify_checkout_version(root: Path) -> int:
         if len(drift) > 10:
             print(f"  ... {len(drift) - 10} more files")
 
+    repair = (
+        f'Inspect installed files: "{sys.executable}" -m pip show -f forge-ci'
+        if installed == expected
+        else f'Repair: "{sys.executable}" -m pip install --no-deps -e .'
+    )
     print(
         f"Error: Forge CI installation does not match the checkout. "
         f"Expected {expected}, installed {installed}. "
-        f'Repair: "{sys.executable}" -m pip install --no-deps -e .'
+        f"{repair}"
     )
     print(f"Python: {sys.executable}")
     print(f"Module: {Path(__file__).resolve()}")
-    print("Repair the selected environment from the checkout:")
-    print(f'  "{sys.executable}" -m pip install --no-deps -e .')
+    if installed == expected:
+        print(f"Checkout: {root.resolve()}")
+        print("Compare the editable project location with this checkout.")
+        print("If stale files shadow the checkout, rebuild the dedicated quality environment.")
+    print("Restart the CLI after repair.")
     return 1
 
 

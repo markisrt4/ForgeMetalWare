@@ -64,6 +64,12 @@ forge-ci validate
 forge-ci build
 ```
 
+Setup always provisions the managed quality tools. An explicit `--extra quality`
+also selects the project's `quality` extra when declared. Otherwise it requests
+the tools with base dependencies. Other project extras must be declared.
+Omit explicit selections to use `[consumer] extras`. Run `forge --version`,
+`forge-ci --version` or `forge-release --version` to identify the active CLI.
+
 The v0.10.1 bootstrap makes `forge-ci` and `forge-clipboard` available in new
 terminals. See [user-local CLI installation](docs/centralized-ci.md#install-cli-commands-for-future-terminals).
 

@@ -785,11 +785,10 @@ def _main(
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
         from forge_ci.environment_health import current_install
-        from forge_ci.revisions import declarations
-        from forge_ci.revisions import selected_extras as resolve_extras
+        from forge_ci.revisions import declarations, setup_extras
 
         try:
-            args.extra = list(resolve_extras(root, [] if args.no_extras else args.extra or None))
+            args.extra = list(setup_extras(root, [] if args.no_extras else args.extra or None))
             dependencies = declarations(root, tuple(args.extra))
         except (OSError, ValueError) as error:
             parser.error(str(error))
