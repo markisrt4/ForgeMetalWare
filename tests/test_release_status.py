@@ -268,7 +268,11 @@ def test_consumer_history_observation() -> None:
     }
     provider.history.return_value = [
         row,
-        {**row, "id": 43, "display_title": row["display_title"].replace("release-42", "release-41")},
+        {
+            **row,
+            "id": 43,
+            "display_title": row["display_title"].replace("release-42", "release-41"),
+        },
     ]
     display.observe_consumers(provider, 42)
     assert set(display.consumers) == {"library"}
