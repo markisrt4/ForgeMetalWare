@@ -455,7 +455,7 @@ def run_capture(command: list[str], args: argparse.Namespace) -> int:
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
             ) as child:
                 assert child.stdout is not None
-                while chunk := child.stdout.read1(65536):
+                while chunk := os.read(child.stdout.fileno(), 65536):
                     log.write(chunk)
                     sys.stdout.buffer.write(chunk)
                     sys.stdout.buffer.flush()
