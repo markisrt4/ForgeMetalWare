@@ -327,10 +327,12 @@ def dashboard(self: LiveReport) -> Any:
     )
     pytest_progress = [
         rich_text(
-            self.pytest_status() if self.pytest_active else "Waiting for test progress",
+            self.pytest_status() if self.pytest_active else " ",
             style=theme.SECONDARY,
         ),
-        bar(total=100, completed=0, complete_style=progress_style),
+        bar(total=100, completed=0, complete_style=progress_style)
+        if self.pytest_active
+        else rich_text(" "),
     ]
     if self.pytest_active and self.pytest_percent is not None:
         pytest_progress = [
@@ -369,7 +371,7 @@ def dashboard(self: LiveReport) -> Any:
                 if self.native_progress
                 else []
             ),
-            *(pytest_progress if self.show_pytest and self.pytest_active else []),
+            *(pytest_progress if self.show_pytest else []),
             panel(activity, title="Recent activity", height=activity_height),
             rich_text(
                 "Cancelling... Ctrl+C to force termination"
