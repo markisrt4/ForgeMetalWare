@@ -177,6 +177,9 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
+        if event.outcome == "RUN":
+            self.performance_stage = event.name
+            self.performance_latest = {}
         if self.parent is not None:
             self.parent.stage(event)
             if self.provision is None:
@@ -209,8 +212,6 @@ class LiveReport(LiveProgress):
                 self.error_excerpt or "Inspect the full diagnostic log."
             )
         if event.outcome == "RUN":
-            self.performance_stage = event.name
-            self.performance_latest = {}
             if self.revalidating:
                 self.failure_details.pop(event.name, None)
             self.error_excerpt = ""
@@ -272,6 +273,8 @@ class LiveReport(LiveProgress):
             self.parent.performance(message)
         elif self.live is None:
             print(message, flush=True)
+        elif message.startswith("Forge telemetry unavailable"):
+            self.activity.append(message)
 
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
