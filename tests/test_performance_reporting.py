@@ -5,9 +5,9 @@ from types import ModuleType
 import pytest
 
 from forge_ci.performance_report import render
-from forge_core.monitor import StageMonitor
 from forge_core.executions import performance_by_stage, performance_summary
 from forge_core.live_report import LiveReport, StageEvent
+from forge_core.monitor import StageMonitor
 from forge_core.resources import _probe_performance, performance_api
 
 

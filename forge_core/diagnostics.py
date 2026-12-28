@@ -139,11 +139,13 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
             priorities[index] = 4
         elif line.startswith('{"metrics":'):
             priorities[index] = 3
-        elif line.startswith(("Forge pytest ", "Forge peaks ", "Forge performance: ")) or re.search(
-            r"\d+ (?:passed|failed|skipped|errors?)\b.* in [\d.]+s", line
+        elif (
+            line.startswith(("Forge pytest ", "Forge peaks ", "Forge performance: "))
+            or re.search(r"\d+ (?:passed|failed|skipped|errors?)\b.* in [\d.]+s", line)
+            or _METADATA.match(line)
+            or _DETAIL.search(line)
+            or _STAGE.match(raw)
         ):
-            priorities[index] = 0
-        elif _METADATA.match(line) or _DETAIL.search(line) or _STAGE.match(raw):
             priorities[index] = 0
         elif _FAILURE.search(line) or _LOCATION.match(line) or _RUFF.match(line):
             priorities[index] = 1
