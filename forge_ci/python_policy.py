@@ -11,11 +11,11 @@ from forge_ci.gui_display import GuiConfig
 from forge_ci.policy import (
     DEFAULT_FAULTHANDLER_TIMEOUT,
     DEFAULT_LOG_RETENTION,
-    DEFAULT_MODULE_LIMIT,
     DEFAULT_TEST_TIMEOUT,
     DOCUMENTATION_CHECKS,
     POLICY_VERSION,
     TOOL_VERSIONS,
+    module_policy,
     severity_options,
     validation_stages,
 )
@@ -49,6 +49,7 @@ def parse_python_policy(
     parser: argparse.ArgumentParser,
     *,
     action: str = "validate",
+    planned_manifest: bool = False,
     profile_name: str = "smart",
     severity: dict[str, str] | None = None,
 ) -> PythonPolicy:
@@ -89,6 +90,7 @@ def parse_python_policy(
         "module_roots",
         "max_module_lines",
         "module_review",
+        "module_size",
         "max_complexity",
         "module_exceptions",
         "stages",
@@ -136,18 +138,14 @@ def parse_python_policy(
             parser.error("module_roots must be a nonempty list")
     else:
         module_roots = [] if module_root is None else [module_root]
-    limit = quality.get("max_module_lines", DEFAULT_MODULE_LIMIT)
-    if type(limit) is not int or limit < 1:
-        parser.error("max_module_lines must be a positive integer")
-    if strict and limit != DEFAULT_MODULE_LIMIT:
-        parser.error("Policy requires the standard module limit")
-    review = quality.get("module_review", False)
+    try:
+        mode, limit = module_policy(quality)
+    except ValueError as error:
+        parser.error(str(error))
     complexity = quality.get("max_complexity")
-    if type(review) is not bool or (review and strict):
-        parser.error("Advisory module review requires non-strict policy")
     if complexity is not None and (type(complexity) is not int or complexity < 1):
         parser.error("max_complexity must be a positive integer")
-    if (review or complexity is not None) and not module_roots:
+    if (quality.get("module_review") or complexity is not None) and not module_roots:
         parser.error("Maintainability settings require source roots")
     source_roots: list[Path] = []
     for module_root in module_roots:
@@ -174,8 +172,8 @@ def parse_python_policy(
             command.extend(["--root", str(source_root)])
         if "module_roots" in quality:
             command.extend(["--repository-root", str(root)])
-        if review:
-            command.append("--advisory")
+        if mode == "advisory":
+            command.extend(["--advisory", "--report-warning"])
         size = [command]
         if complexity is not None:
             size.append(
@@ -191,7 +189,7 @@ def parse_python_policy(
                 ]
             )
     exception_file = quality.get("module_exceptions")
-    if exception_file is not None:
+    if exception_file is not None and mode != "disabled":
         if not isinstance(exception_file, str) or not size:
             parser.error("Module exceptions require a configured source root")
         exception_path = (root / exception_file).resolve()
@@ -377,9 +375,8 @@ def parse_python_policy(
         if any(module in command for module in DOCUMENTATION_CHECKS):
             command.extend(["--severity", *severity_options(severity)])
     if strict and action in {"validate", "fix"}:
-        if (
-            not (docs_root or doxygen_enabled or documentation.get("interface_contracts"))
-            or not size
+        if not (docs_root or doxygen_enabled or documentation.get("interface_contracts")) or (
+            not size and mode != "disabled"
         ):
             parser.error("Policy requires Doxygen validation and quality.module_root")
         if not documentation.get("markdown_links") or not documentation.get("mermaid_legends"):
@@ -389,11 +386,15 @@ def parse_python_policy(
     if action in {"validate", "fix"} and "stages" in quality:
         if "docs" in stages and not docs:
             parser.error("Explicit docs stage requires a documentation validator")
-        if "size" in stages and not size:
+        if "size" in stages and not size and mode != "disabled":
             parser.error("Explicit size stage requires quality.module_root")
     if action == "docs" and not docs:
         parser.error("Configure at least one documentation validator")
-    if not (root / "pyproject.toml").is_file():
+    if mode == "disabled":
+        size = size[1:]
+        if not size and "size" in stages:
+            stages = [stage for stage in stages if stage != "size"]
+    if not planned_manifest and not (root / "pyproject.toml").is_file():
         parser.error("Repository must contain pyproject.toml")
     return PythonPolicy(
         strict=strict,

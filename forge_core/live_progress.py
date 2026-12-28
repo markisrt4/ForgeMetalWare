@@ -44,6 +44,12 @@ class LiveProgress:
         self.error_excerpt = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
+    @staticmethod
+    def test_record(line: str) -> bool:
+        """Recognize pytest protocol lines even after terminal control sequences."""
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        return clean.lstrip(" \r\t\x1e").startswith("FORGE_TEST ")
+
     def capture_activity(self, chunk: bytes) -> None:
         """Assemble logical lines across arbitrary subprocess read boundaries."""
         for character in self.decoder.decode(chunk):
@@ -60,15 +66,16 @@ class LiveProgress:
             self.pending_cr = character == "\r"
             if character == "\n":
                 self.observe_pytest(self.partial)
-                self.observe_test_completion(self.partial)
-                self.observe_native(self.partial)
-                self.observe_error(self.partial)
-                if not self.partial.startswith("\x1eFORGE_TEST "):
+                if not self.test_record(self.partial):
+                    self.observe_test_completion(self.partial)
+                    self.observe_native(self.partial)
+                    self.observe_error(self.partial)
                     self.activity.append(sanitize(self.partial))
                 self.partial = ""
             elif not self.pending_cr:
                 if self.provision is None:
-                    self.partial = (self.partial + character)[-2048:]
+                    if len(self.partial) < 2048 or not self.partial.startswith("\x1e"):
+                        self.partial = (self.partial + character)[-2048:]
                 elif len(self.partial) < 512:
                     self.partial += character
 
@@ -113,9 +120,9 @@ class LiveProgress:
             self.pytest_active = True
             workers = re.search(r"(?:^|\s)-n\s+(\d+)(?:\s|$)", clean)
             self.pytest_workers = int(workers[1]) if workers else 1
-        if clean.startswith("\x1eFORGE_TEST "):
+        if self.test_record(clean):
             try:
-                completed, total, failed, nodeid = json.loads(clean[12:])
+                completed, total, failed, nodeid = json.loads(clean.partition("FORGE_TEST ")[2])
                 if (
                     type(completed) is int
                     and type(total) is int
@@ -213,6 +220,6 @@ class LiveProgress:
     def recent_lines(self) -> list[str]:
         """Include the unfinished line without treating chunks as new lines."""
         lines = list(self.activity)
-        if self.partial:
+        if self.partial and not self.test_record(self.partial) and "\x1e" not in self.partial:
             lines.append(sanitize(self.partial)[-160:])
         return lines[-12:]

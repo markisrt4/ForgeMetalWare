@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import IO, Any
 
-from forge_ci.aggregate import validation_summary
+from forge_ci.aggregate import diagnostic_ranges, validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import submit
 from forge_ci.policy import DEFAULT_LOG_RETENTION, DOCUMENTATION_WARNING
@@ -227,7 +227,8 @@ def validate_native(
         log.write((summary + "\n").encode())
         log.flush()
         if status:
-            report = quality_report(root, log, labeled, summary, log.name)
+            focus = diagnostic_ranges(results, labeled)
+            report = quality_report(root, log, focus, summary, log.name)
             if was_live:
                 print(bounded_report(report).decode("utf-8", errors="replace"), flush=True)
             try:

@@ -39,6 +39,7 @@ class LiveReport(LiveProgress):
         self.performance_stage = ""
         self.parent = active_report.get()
         self.live: Any = None
+        self.protocol_tail = b""
         self.input_fd: int | None = None
         self.input_settings: Any = None
         self.title = title
@@ -276,6 +277,31 @@ class LiveReport(LiveProgress):
         elif message.startswith("Forge telemetry unavailable"):
             self.activity.append(message)
 
+    def plain_output(self, chunk: bytes) -> bytes:
+        """Consume progress even when a plain parent follows a streamed child."""
+        if os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_DEBUG_PROGRESS") == "1":
+            return chunk
+        data = self.protocol_tail + chunk
+        self.protocol_tail = b""
+        marker = b"\x1eFORGE_TEST "
+        if b"\x1e" not in data and b"FORGE_TEST " not in data:
+            return data
+        visible = bytearray()
+        for line in data.splitlines(keepends=True):
+            prefix, sentinel, record = line.partition(b"\x1e")
+            if not sentinel and line.startswith(b"FORGE_TEST "):
+                prefix, sentinel, record = b"", b"\x1e", line
+            tail = sentinel + record
+            if sentinel and (tail.startswith(marker) or marker.startswith(tail)):
+                visible.extend(prefix)
+                if tail.endswith(b"\n"):
+                    self.capture_activity(tail)
+                else:
+                    self.protocol_tail = tail
+            else:
+                visible.extend(line)
+        return bytes(visible)
+
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
         if self.parent is not None:
@@ -284,8 +310,10 @@ class LiveReport(LiveProgress):
             self.parent.output(chunk)
             return
         if self.live is None:
-            sys.stdout.buffer.write(chunk)
-            sys.stdout.buffer.flush()
+            visible = self.plain_output(chunk)
+            if visible:
+                sys.stdout.buffer.write(visible)
+                sys.stdout.buffer.flush()
             return
         # Rich's four-Hz timer draws the latest state, even during quiet periods.
         # Stage transitions and cancellation still request immediate redraws.

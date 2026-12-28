@@ -17,6 +17,7 @@ __all__ = [
     "TOOL_VERSIONS",
     "documentation_status",
     "missing_stages",
+    "module_policy",
     "severity_options",
     "validate_severity",
     "validation_stages",
@@ -74,6 +75,24 @@ def severity_options(settings: dict[str, str]) -> list[str]:
     return [settings.get(key, "warning") for key in ("documentation", "annotations")]
 
 
+def module_policy(quality: dict[str, Any]) -> tuple[str, int]:
+    """Resolve the size check independently of complexity and documentation."""
+    limit = quality.get("max_module_lines", DEFAULT_MODULE_LIMIT)
+    if type(limit) is not int or limit < 1:
+        raise ValueError("max_module_lines must be a positive integer")
+    mode = quality.get("module_size", "advisory")
+    if "module_review" in quality:
+        if type(quality["module_review"]) is not bool or "module_size" in quality:
+            raise ValueError("Use either boolean module_review or module_size")
+        mode = "advisory" if quality["module_review"] else "required"
+    elif "module_size" not in quality and limit != DEFAULT_MODULE_LIMIT:
+        # Legacy custom caps were gates. Generated standard limits are advisory.
+        mode = "required"
+    if mode not in ("required", "advisory", "disabled"):
+        raise ValueError("quality.module_size must be advisory, required or disabled")
+    return str(mode), limit
+
+
 def validation_stages(quality: dict[str, Any], *, strict: bool, application: bool) -> list[str]:
     """Resolve and validate the same stages for execution and consumer review."""
     stages = quality.get(
@@ -89,6 +108,9 @@ def validation_stages(quality: dict[str, Any], *, strict: bool, application: boo
         or len(set(stages)) != len(stages)
     ):
         raise ValueError("Invalid quality stages")
-    if strict and missing_stages(stages, application=application):
+    required = list(stages)
+    if module_policy(quality)[0] == "disabled" and "size" not in required:
+        required.append("size")
+    if strict and missing_stages(required, application=application):
         raise ValueError("Policy requires all mandatory validation stages")
     return stages

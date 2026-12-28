@@ -333,3 +333,49 @@ def test_summary_omits_structured_progress() -> None:
     result = summarize(log)
     assert b"FORGE_TEST" not in result
     assert b"ImportError: missing dependency" in result
+
+
+def test_run_capture_preserves_exit_and_output(tmp_path, monkeypatch, capsysbinary):
+    """Capture both streams and preserve command failure despite clipboard failure."""
+    import sys
+
+    from forge_core.clipboard import main
+    from forge_core.diagnostic_store import DiagnosticStore
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "forge-clipboard",
+            "--repo",
+            str(tmp_path),
+            "--run",
+            sys.executable,
+            "-c",
+            "import sys; print(sys.argv[1]); print('error', file=sys.stderr); sys.exit(7)",
+            "literal ; argument",
+        ],
+    )
+    with patch("forge_core.clipboard.copy", return_value=False) as deliver:
+        assert main() == 7
+    captured = capsysbinary.readouterr()
+    assert b"literal ; argument" in captured.out
+    assert b"error" in captured.out
+    assert b"Clipboard unavailable" in captured.err
+    log = next(tmp_path.glob("forge-command-*.log"))
+    assert log.read_bytes() == captured.out
+    assert b"Command exit: 7" in DiagnosticStore(tmp_path).render(last=True)
+    deliver.assert_called_once()
+
+
+def test_run_capture_missing_command(tmp_path, monkeypatch):
+    """Retain a missing executable diagnostic and return exit 127."""
+    from forge_core.clipboard import main
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        "sys.argv",
+        ["forge-clipboard", "--repo", str(tmp_path), "--run", str(tmp_path / "missing")],
+    )
+    with patch("forge_core.clipboard.copy", return_value=False):
+        assert main() == 127

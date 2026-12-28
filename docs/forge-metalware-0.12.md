@@ -40,7 +40,7 @@ Use load, loadscope, loadfile or worksteal. Keep shared services, ports, devices
 
 Workers share a capacity calculation with CMake and CTest. The memory estimate reserves 512 MiB for the controller. Timing observations are separate from validation evidence. Automatic allocation can select fewer workers after at least two observations per compared allocation when median duration improves by over five percent. Samples expire after 14 days. Counts are bounded by current capacity. History is local and may reflect a different revision.
 
-Under [quality], formatting accepts required (compatibility default), advisory and disabled. Explicit format remains available. max_complexity enables the Ruff C901 gate for module roots. Non-strict consumers may use module_review = true for advisory size reporting. Strict policy and hosted source limits retain enforcement. Source selection does not claim full dependency coverage.
+Under [quality], formatting accepts required (compatibility default), advisory and disabled. Explicit format remains available. max_complexity enables the Ruff C901 gate for module roots. Module size defaults to advisory. Set module_size to required, advisory or disabled. Legacy module_review and custom caps remain supported. Source selection does not claim full dependency coverage.
 
 ## Termux and mobile operation
 

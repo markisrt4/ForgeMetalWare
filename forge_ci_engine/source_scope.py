@@ -88,6 +88,27 @@ def _exclusion_reason(
     """Reject foreign ownership and indirect or nonregular inputs."""
     if path.is_absolute() or ".." in path.parts:
         return "unsafe path"
+    for part in path.parts[:-1]:
+        if (
+            part
+            in {
+                ".git",
+                ".venv",
+                "venv",
+                ".tox",
+                ".nox",
+                "__pycache__",
+                ".mypy_cache",
+                ".pytest_cache",
+                ".ruff_cache",
+                "build",
+                "dist",
+                "node_modules",
+            }
+            or part.startswith(".venv-")
+            or part.endswith(".egg-info")
+        ):
+            return "generated or environment directory"
     ancestors = (path, *path.parents)
     if any(parent in gitlinks for parent in ancestors):
         return "Git submodule"
@@ -101,6 +122,8 @@ def _exclusion_reason(
         candidate = root / parent
         if candidate.is_symlink():
             return "symbolic link"
+        if candidate.is_dir() and os.path.lexists(candidate / "pyvenv.cfg"):
+            return "Python virtual environment"
         if candidate.is_dir() and os.path.lexists(candidate / ".git"):
             return "nested Git repository"
     candidate = root / path

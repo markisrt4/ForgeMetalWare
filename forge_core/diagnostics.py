@@ -127,7 +127,7 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
     priorities = [3] * len(lines)
     for index, raw in enumerate(lines):
         line = _ANSI.sub("", raw.decode(errors="replace")).rstrip()
-        if _OUTCOME.match(line):
+        if _OUTCOME.match(line) or line.startswith(("FAIL  ", "Failed stage:")):
             priorities[index] = -1
         elif (
             passed_test(line)
@@ -138,7 +138,7 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
         ):
             priorities[index] = 4
         elif line.startswith('{"metrics":'):
-            priorities[index] = 1
+            priorities[index] = 3
         elif _METADATA.match(line) or _DETAIL.search(line) or _STAGE.match(raw):
             priorities[index] = 0
         elif _FAILURE.search(line) or _LOCATION.match(line) or _RUFF.match(line):

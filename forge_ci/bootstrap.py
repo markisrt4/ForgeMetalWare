@@ -52,6 +52,8 @@ def bootstrap(root: Path, arguments: list[str] | None = None, *, update: bool = 
             check=True,
         )
         verify_interpreter(python, tests=True)
+        if not arguments or "setup-tools" in arguments:
+            run("forge_ci.environment_health", "--record", "--project")
         run("forge_ci.environment_health", "--require-baseline")
 
 

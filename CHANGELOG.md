@@ -7,6 +7,12 @@
 - Use optional forge-platform capacity, live pytest telemetry and sampled peaks.
 - Add configurable resource limits and [pytest timing diagnostics](docs/performance-0.12.8.md).
 
+## 0.12.7 (unreleased)
+
+- Generate missing project metadata and preview onboarding changes safely.
+- Bind project qualification and cache reuse to verified dependency selections.
+- Improve launcher and checkout diagnostics. See [release notes](docs/releases/0.12.7.md).
+
 ## 0.12.6 (unreleased)
 
 - Correct Git-backed hosted static validation and qualify static image dependencies.

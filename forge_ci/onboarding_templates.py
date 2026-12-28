@@ -54,7 +54,7 @@ def consumer_files(
         raise ValueError("Invalid release manifest digest")
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "${BASH_SOURCE[0]}")/.."\n'
     extras = ["dev", "quality"] if quality_extras is None else quality_extras
-    if any(name not in {"dev", "quality"} for name in extras):
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in extras):
         raise ValueError("Unsupported automatic quality extra")
     settings = defaults(
         language, "library", [module_root], [native_root or "."], cmake_directory, extras
