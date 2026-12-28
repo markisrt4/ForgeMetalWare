@@ -272,6 +272,7 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
             return 0
     else:
         print("Revalidating | forced", flush=True)
+    print(f"FRESH | release qualification {sha}", flush=True)
     scope = f"{repository}@{sha}"
     record("validation", scope, {"state": "failed"})
     initial = binding(root, repository, sha)

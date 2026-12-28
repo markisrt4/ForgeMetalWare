@@ -56,6 +56,16 @@ from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
 
 
+def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
+    """Run fresh gates without recursively requesting evidence."""
+    argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "release", "--force"]
+    if plain:
+        argv.append("--plain")
+    if workers is not None:
+        argv.extend(["--workers", workers])
+    return argv
+
+
 def hosted_display() -> bool:
     """Keep hosted and streamed qualification output noninteractive."""
     return os.getenv("FORGE_STAGE_STREAM") == "1" or any(
@@ -343,17 +353,7 @@ def _main(
 
         saved = sys.argv
         try:
-            sys.argv = [
-                "forge-ci",
-                "--repo",
-                str(root),
-                "validate",
-                "--profile",
-                "release",
-                "--force",
-            ]
-            if args.plain:
-                sys.argv.append("--plain")
+            sys.argv = qualification_argv(root, args.workers, args.plain)
             return qualify(
                 root,
                 args.evidence_repository,
@@ -986,7 +986,11 @@ def _main(
                 if complete:
                     command.insert(3, "--forge-release-validation")
             command[3:3] = options
-            print("Pytest:", reason, flush=True)
+            print(
+                f"Pytest: profile={args.profile} requested={args.workers or 'auto'} "
+                f"allocated={options[1] if options else 1} {reason}",
+                flush=True,
+            )
             selected_tests: list[str] = []
             if args.changed_tests:
                 from forge_ci_engine.selection import changed_tests
@@ -1268,6 +1272,8 @@ def _main(
             if cache_stage == "pytest":
                 executable_command = executable_command.copy()
                 stage_environment = environment.copy()
+                stage_environment["FORGE_PYTEST_REQUESTED"] = args.workers or "auto"
+                stage_environment["FORGE_PYTEST_PROFILE"] = args.profile or args.action
                 pytest_run = PytestRun(
                     StageCache(root, environment.copy()), events, cache_command, deadline
                 )
@@ -1350,6 +1356,11 @@ def _main(
                         except ProcessLookupError:
                             pass
 
+                    from forge_ci_engine.monitor import StageMonitor
+
+                    monitor = StageMonitor(process.pid) if cache_stage == "pytest" else None
+                    if monitor:
+                        monitor.start()
                     timer = threading.Timer(deadline, terminate_test, args=(process, expired))
                     if deadline:
                         timer.start()
@@ -1395,6 +1406,11 @@ def _main(
                         timer.cancel()
                         if deadline:
                             timer.join()
+                        if monitor:
+                            summary = monitor.finish()
+                            if summary:
+                                renderer.output((summary + "\n").encode())
+                                log.write((summary + "\n").encode())
                     elapsed = time.monotonic() - started
                     outcome = f"signal {-result}" if result < 0 else f"exit {result}"
                     message = f"Stage completed: {outcome} ({elapsed:.2f}s)"

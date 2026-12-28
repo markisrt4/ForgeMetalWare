@@ -158,3 +158,55 @@ def test_mobile_paired_trip_signature(tmp_path, monkeypatch):
     (thermal / "thermal_zone4/temp").write_text("35000")
     (thermal / "thermal_zone1/temp").write_text("104999")
     assert detect(tmp_path, tmp_path).hot
+
+
+@pytest.mark.parametrize("workers", ["1", "8", "auto", None])
+def test_fresh_qualification_preserves_selection(tmp_path, workers):
+    from forge_ci.cli import qualification_argv
+
+    argv = qualification_argv(tmp_path, workers, True)
+    assert "--force" in argv and "--plain" in argv
+    assert "--evidence-repository" not in argv
+    if workers is None:
+        assert "--workers" not in argv
+    else:
+        assert argv[-2:] == ["--workers", workers]
+
+
+def test_platform_fallback(monkeypatch):
+    from forge_core import resources
+
+    def missing():
+        raise ImportError
+
+    monkeypatch.delenv("FORGE_FIXED_THERMAL_READING", raising=False)
+    monkeypatch.setattr(resources, "performance_api", missing)
+    monkeypatch.setattr(resources, "read", lambda path: "")
+    assert detect().source == "standalone"
+
+
+def test_explicit_workers_ignore_history_but_honor_limits(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    monkeypatch.setattr(parallel, "history", lambda *args: 1)
+    host = Capacity(8, 8, 4, 8, 4096, 0, 20, False, False, False)
+    monkeypatch.setattr(parallel, "detect", lambda: host)
+    settings = {"parallel": True}
+    options, _, _ = parallel.schedule(tmp_path, settings, "8", False, True, "all", "root")
+    assert options[:2] == ["-n", "8"]
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "5000")
+    assert not parallel.allocation(settings, "8", False)[0]
+
+
+def test_live_thresholds_and_disabled_monitor(monkeypatch):
+    from forge_ci_engine.monitor import StageMonitor, warning
+
+    monkeypatch.setenv("FORGE_THERMAL_LIMIT_C", "75")
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "100")
+    assert warning(75, None) == "thermal limit"
+    assert warning(None, 99 * 1024**2) == "low memory"
+    assert not warning(None, None)
+    monkeypatch.setenv("FORGE_TELEMETRY", "0")
+    monitor = StageMonitor(42)
+    monitor.start()
+    assert monitor.finish() == "" and monitor.thread.ident is None

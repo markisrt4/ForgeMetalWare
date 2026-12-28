@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.8 (unreleased)
+
+- Preserve worker selection through fresh release qualification and identify cached receipts.
+- Use optional forge-platform capacity, live pytest telemetry and sampled peaks.
+- Add configurable resource limits and [pytest timing diagnostics](docs/performance-0.12.8.md).
+
 ## 0.12.6 (unreleased)
 
 - Correct Git-backed hosted static validation and qualify static image dependencies.
