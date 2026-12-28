@@ -54,6 +54,7 @@ NATIVE = {
 STAGES = frozenset(MANDATORY_STAGES)
 REPORTS = ("size", "architecture", "responsibility")
 SPECIAL = (
+    "docs-generate",
     "capabilities",
     "governance",
     "consumer",
@@ -91,6 +92,8 @@ def inventory(kind: str) -> dict[str, str]:
         status = "supported"
         if action == "governance" and not all(shutil.which(t) for t in ("gitleaks", "trivy")):
             status = "missing_prerequisites"
+        elif action == "docs-generate":
+            status = "partial" if kind in {"cpp", "mixed"} else "inapplicable"
         elif action == "cpp-naming" and kind != "cpp":
             status = "inapplicable"
         elif action in REPORTS:
