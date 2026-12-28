@@ -56,6 +56,9 @@ def run_logged(
     """Capture native tool output when a diagnostic session is active."""
     if runner is _standard_runner:
         runner = run_owned
+        renderer = _active_renderer.get()
+        if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
+            kwargs["telemetry"] = lambda message: renderer.output((message + "\n").encode())
     log = _active_log.get()
     if log is None:
         return runner(command, **kwargs)
