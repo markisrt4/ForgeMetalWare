@@ -47,7 +47,15 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                         "Certify enrolled consumers",
                     ]
                 )
+            identity = ""
+            if "policy_fingerprint" in request:
+                identity = (
+                    f"Profile {request['profile']} | Engine {request['distribution']} "
+                    f"{request['engine_version']}\n"
+                    f"Contract {request['contract_source']} | Policy {request['policy_fingerprint']}\n"
+                )
             challenge.plan = (
+                f"{identity}"
                 f"{args.repository} v{request.get('version')}\n"
                 f"Source {request.get('source')} @ {request.get('revision')}\n"
                 + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))

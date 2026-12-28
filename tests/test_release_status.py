@@ -174,6 +174,7 @@ def test_orchestration_does_not_integrate_failed_candidate(
     """A richer display never converts failed certification into a release approval."""
     from argparse import Namespace
 
+    from forge_release.discovery import BUILTIN
     from forge_release.orchestrate import qualify_and_integrate
 
     monkeypatch.setattr("forge_release.orchestrate.checkout", Mock(return_value=SHA))
@@ -207,7 +208,13 @@ def test_orchestration_does_not_integrate_failed_candidate(
         json=True,
         timeout=5,
     )
-    result = qualify_and_integrate(provider, args, {})
+    context = Mock(
+        contract_source=BUILTIN,
+        contract={"qualification": ["self-quality.yml", "native-certification.yml"]},
+        version="0.12.9",
+    )
+    result = qualify_and_integrate(provider, args, {}, context=context)
+    context.recheck.assert_called_once()
     assert result == {"state": "failed", "stage": "native-certification.yml"}
     verify.assert_called_once()
     provider.integrate.assert_not_called()

@@ -1,7 +1,6 @@
 """Release-first terminal interface with no repository or workflow administration."""
 
 import argparse
-import os
 import sys
 import tomllib
 from importlib.metadata import PackageNotFoundError
@@ -13,10 +12,11 @@ from rich.panel import Panel
 from rich.text import Text
 
 from forge_core import theme
-from forge_core.ecosystem import profile
 from forge_core.redaction import sanitize
 from forge_release.console import execute
-from forge_release.dashboard import git_context
+from forge_release.contracts import FILENAME
+from forge_release.dashboard import git_context, report_lines
+from forge_release.discovery import BUILTIN, resolve, select_profile
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
@@ -25,13 +25,9 @@ from forge_release.release_status import label, safe
 
 def start_release(args: argparse.Namespace, console: Console) -> None:
     """Present one approval and delegate all execution to the release engine."""
-    policy = profile(args.profile)
-    rules = policy.get("policy", {})
-    if policy.get("distribution") != args.repository or not rules.get("branch"):
-        raise ValueError(
-            "Release requires a matching distribution and target policy; "
-            "select a configured hosted profile with --profile NAME or FORGE_PROFILE"
-        )
+    context = resolve(Path.cwd(), args.profile, args.repository)
+    if context.contract_source != BUILTIN:
+        raise ValueError("Independent products support discovery only. Use forge-release contract.")
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
         execute(request)
@@ -40,10 +36,9 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
             raise
         if exc.plan:
             console.print(Text(sanitize(exc.plan)))
-        selected = args.profile or os.environ.get("FORGE_PROFILE") or "standalone"
-        console.print(Text(f"Profile: {selected}"))
-        console.print(Text(f"Distribution: {policy['distribution']}"))
-        console.print(Text(f"Target: {rules['branch']}"))
+        console.print(Text(f"Profile: {context.profile_name}"))
+        console.print(Text(f"Engine distribution: {context.policy['distribution']}"))
+        console.print(Text(f"Target: {context.contract['target']}"))
         console.print(Text(f"Release {args.repository} at {args.revision[:12]}?"))
         answer = console.input(Text("Confirm release [y/N]: ", style=theme.PROMPT))
         if answer.strip().lower() != "y":
@@ -129,8 +124,18 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         raise ValueError("Open a GitHub repository before launching Forge Release")
     console = Console()
     provider = GitHub(args.repository)
+    selected, policy = select_profile(args.repository, args.profile)
     while True:
-        version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+        metadata = Path("pyproject.toml")
+        local = Path(FILENAME)
+        independent = local.exists() or local.is_symlink()
+        if independent:
+            context = resolve(Path.cwd(), args.profile, args.repository)
+            version = context.version
+        elif metadata.is_file():
+            version = tomllib.loads(metadata.read_text())["project"]["version"]
+        else:
+            version = "Unknown"
         try:
             installed = installed_version("forge-ci")
         except PackageNotFoundError:
@@ -145,22 +150,25 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         except (OSError, ValueError, KeyError):
             releases = []
         content = Text(style=theme.BODY)
-        content.append(args.repository + "\n", style=f"bold {theme.BODY}")
+        content.append(f"Product: {args.repository}\n", style=f"bold {theme.BODY}")
+        content.append(f"Profile: {selected} | Engine: {policy.get('distribution', 'local')}\n")
+        if independent:
+            content.append(f"{context.contract_source} | {context.policy_fingerprint}\n")
         content.append("Branch: ", style=theme.SECONDARY)
         content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
         content.append("Published: ", style=theme.SECONDARY)
         content.append(
             published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING
         )
-        content.append(f"\nInstalled: {installed}\n", style=theme.SECONDARY)
-        content.append("Candidate metadata: ", style=theme.SECONDARY)
+        content.append(f"\nInstalled Forge DevCore: {installed}\n", style=theme.SECONDARY)
+        content.append("Candidate product version: ", style=theme.SECONDARY)
         content.append(str(version) + "\n\n", style=theme.PRIMARY)
         for number, menu_label in enumerate(
             (
-                f"Release {version}",
+                "Inspect release contract" if independent else f"Release {version}",
                 "Monitor existing release",
                 "Release history",
-                "Prepare candidate",
+                "Inspect qualification policy" if independent else "Prepare candidate",
                 "Exit",
             ),
             1,
@@ -180,7 +188,23 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             choice = console.input(Text("Select [1-5]: ", style=theme.PROMPT)).strip().lower()
             if choice in {"5", "q", ""}:
                 return 0
-            if choice == "1":
+            if independent and choice in {"1", "4"}:
+                data = context.describe()
+                if choice == "4":
+                    data = {
+                        k: data[k]
+                        for k in (
+                            "source",
+                            "source_branches",
+                            "source_eligible",
+                            "target",
+                            "qualification",
+                            "artifacts",
+                            "certification",
+                        )
+                    }
+                console.print(Text(sanitize("\n".join(report_lines(data)))))
+            elif choice == "1":
                 if not args.branch:
                     raise ValueError("Switch to a named source branch before releasing")
                 start_release(args, console)

@@ -2,6 +2,7 @@
 
 import argparse
 import subprocess
+from pathlib import Path
 
 from forge_core.ecosystem import Record, profile
 from forge_core.redaction import sanitize
@@ -23,6 +24,13 @@ def release_overview(args: argparse.Namespace) -> Record:
         "publication": "NOT VERIFIED",
         "consumer certification": "NOT VERIFIED",
     }
+    from forge_release.contracts import FILENAME
+    from forge_release.discovery import diagnostics, resolve
+
+    root = Path.cwd()
+    if (root / FILENAME).exists() or (root / FILENAME).is_symlink():
+        context = resolve(root, args.profile, args.repository)
+        return diagnostics(root, context)
     candidate = argparse.Namespace(**vars(args))
     candidate.action = "candidate"
     try:

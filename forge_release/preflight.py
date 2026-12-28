@@ -1,15 +1,25 @@
 """Read-only release readiness checks before expensive qualification."""
 
+from pathlib import Path
+
 from forge_core.ecosystem import Record
+from forge_release.discovery import ReleaseContext, resolve
 from forge_release.provider import GitHub, request
 
 
-def preflight(provider: GitHub, policy: Record, branch: str, revision: str) -> Record:
+def preflight(
+    provider: GitHub,
+    policy: Record,
+    branch: str,
+    revision: str,
+    *,
+    context: ReleaseContext | None = None,
+) -> Record:
     """Reject stale sources and non-fast-forward targets without mutating refs."""
-    rules = policy.get("policy", {})
-    target = rules.get("branch")
-    if policy.get("distribution") != provider.repository or not target:
-        raise ValueError("Release requires a matching distribution and target policy")
+    context = context or resolve(Path.cwd(), expected=provider.repository)
+    context.require_match(provider.repository, branch, revision, policy)
+    context.verify_files(Path.cwd())
+    target = context.contract["target"]
     identity = provider.identity()
     if not identity.get("permissions", {}).get("push"):
         raise ValueError("Release requires repository push permission")
@@ -25,10 +35,6 @@ def preflight(provider: GitHub, policy: Record, branch: str, revision: str) -> R
         )
     return {
         "state": "verified",
-        "repository": provider.repository,
-        "source": branch,
-        "revision": revision,
-        "target": target,
-        "target_revision": previous,
+        **context.binding(previous),
         "ahead": comparison.get("ahead_by"),
     }

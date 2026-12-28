@@ -5,6 +5,7 @@ Its source repository is [markisrt4/forge-devcore](https://github.com/markisrt4/
 The independent public distribution repository remains [markisrt4/forge-ci-dist](https://github.com/markisrt4/forge-ci-dist).
 
 See [Forge CI onboarding and dependency qualification](docs/releases/0.12.7.md).
+See [Repository release contracts](docs/release-contracts.md) for local discovery and release policy.
 
 Forge Core, Engine, CI, Audit, Release and Design retain their Python imports.
 The Python distribution remains `forge-ci`. The `forge` command manages shared platform installations; `forge-ci` validates projects, `forge-audit` audits security, and `forge-release` manages releases. See the [shared installation and release guide](docs/releases/0.12.2.md)

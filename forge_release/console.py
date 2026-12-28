@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 
 from forge_core.clipboard import copy
-from forge_core.ecosystem import Record, profile
+from forge_core.ecosystem import Record
 from forge_core.platform import snapshot
 from forge_core.redaction import sanitize
 from forge_release.ecosystem import overview, promote, qualify
@@ -45,6 +45,7 @@ ACTIONS = (
     "versions",
     "releases",
     "candidate",
+    "contract",
     "preflight",
     "prepare-release",
     "prepare-candidate",
@@ -63,6 +64,7 @@ ACTIONS = (
 def options(arguments: list[str]) -> argparse.Namespace:
     """Parse management operations without changing legacy release arguments."""
     descriptions = {
+        "contract": "Inspect the local release contract and profile without contacting GitHub.",
         "prepare-candidate": (
             "Plan local version preparation with --bump or --version; "
             "apply only with the returned --approve token."
@@ -371,13 +373,30 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
 
 
 def execute(args: argparse.Namespace) -> Record:
-    """Resolve explicit profile selection and keep standalone operations offline."""
+    """Discover product policy only for release planning and execution."""
+    from forge_release.contracts import FILENAME
+
+    local = Path.cwd() / FILENAME
+    has_contract = local.exists() or local.is_symlink()
+    if has_contract and args.action in {"prepare-candidate", "package"}:
+        raise ValueError(
+            "Independent candidate mutations are unavailable. Use forge-release contract."
+        )
     if args.action == "prepare-candidate":
         from forge_release.candidate_prepare import prepare_candidate
 
         return prepare_candidate(args, Path.cwd())
-    policy = profile(args.profile)
-    args.repository = args.repository or policy.get("distribution", "")
+    from forge_release.discovery import command_policy
+
+    context, policy = command_policy(args, Path.cwd(), has_contract)
+    if context is not None and args.action == "contract":
+        from forge_release.discovery import diagnostics
+
+        return diagnostics(Path.cwd(), context)
+    if context is not None and args.action == "candidate":
+        if checkout(Path.cwd()) != context.revision:
+            raise ValueError("Candidate checkout changed")
+        return dict(context.describe(), state="unknown", tooling=tooling())
     if args.revision and not re.fullmatch("[0-9a-f]{40}", args.revision):
         raise ValueError("Expected a full lowercase commit SHA")
     if args.action == "versions":
@@ -393,22 +412,20 @@ def execute(args: argparse.Namespace) -> Record:
     if not args.repository:
         raise ValueError("Specify --repository owner/name or select a hosted --profile")
     provider = GitHub(args.repository)
-    if args.action in {"preflight", "prepare-release", "release"}:
-        from forge_release.dashboard import git_context
+    if context is not None:
         from forge_release.preflight import preflight
 
-        git_context(args)
         if checkout(Path.cwd()) != args.revision:
             raise ValueError("Checkout differs from requested release revision")
         if args.action in {"prepare-release", "release"}:
             from forge_release.orchestrate import qualify_and_integrate
 
-            return qualify_and_integrate(provider, args, policy)
-        result = preflight(provider, policy, args.branch, args.revision)
+            return qualify_and_integrate(provider, args, policy, context=context)
+        result = preflight(provider, policy, args.branch, args.revision, context=context)
         from forge_release.qualification import qualification_plan
 
         result["qualification"] = qualification_plan(
-            provider, policy, args.repository, args.branch, args.revision
+            provider, policy, args.repository, args.branch, args.revision, context=context
         )
         return result
     if args.action == "validate":
@@ -495,7 +512,7 @@ def console(arguments: list[str]) -> int:
         subprocess.SubprocessError,
     ) as exc:
         message = sanitize(str(exc))
-        if args.repository:
+        if args.repository and args.action != "contract":
             record("failure", args.repository, {"action": args.action, "error": message})
         if args.json:
             print(json.dumps({"state": "failed", "error": message}))
