@@ -92,7 +92,6 @@ def test_formatter_diagnostics_preserve_source_indentation() -> None:
 def test_timestamp_removal_preserves_diagnostic_indentation() -> None:
     """Remove the hosted timestamp separator, not the diagnostic indentation."""
     result = failed_diagnostics(
-        "2026-12-28T01:07:56.2038525Z  --> example.py:10:1\n"
-        "2026-12-28T01:07:56.2038525Z     10 +\n"
+        "2026-12-28T01:07:56.2038525Z  --> example.py:10:1\n2026-12-28T01:07:56.2038525Z     10 +\n"
     )
     assert result == [" --> example.py:10:1", "    10 +"]
