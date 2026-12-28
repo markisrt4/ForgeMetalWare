@@ -50,7 +50,7 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     if args.retry_run is not None:
         previous = provider.run(args.retry_run)
         title = previous.get("display_title", "")
-        prefix = f"Resume release / {args.version} / {number} / "
+        prefix = f"Resume release / certification / {args.version} / {number} / "
         if (
             args.retry_run <= 0
             or previous.get("id") != args.retry_run
