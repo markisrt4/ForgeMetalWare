@@ -152,6 +152,10 @@ def test_sampler_preserves_stage_attribution(monkeypatch: pytest.MonkeyPatch) ->
         schema_version: int = 1
         count: int = 2
 
+    def missing_distribution(name: str) -> None:
+        raise monitor.PackageNotFoundError(name)
+
+    monkeypatch.setattr(monitor, "distribution", missing_distribution)
     api = Mock()
     api.sample_periodically.return_value = Report()
     monkeypatch.setattr(monitor, "_session", monitor.SamplingSession())
@@ -164,5 +168,12 @@ def test_sampler_preserves_stage_attribution(monkeypatch: pytest.MonkeyPatch) ->
     display.performance(sampler.finish())
     assert sampler.cancel.is_set()
     assert display.performance_records == [
-        {"stage": "pytest", "report": {"schema_version": 1, "count": 2}}
+        {
+            "stage": "pytest",
+            "report": {
+                "schema_version": 1,
+                "count": 2,
+                "provenance": {"backend": "forge-platform"},
+            },
+        }
     ]
