@@ -1,0 +1,70 @@
+"""Regression coverage for optional performance reporting."""
+
+from types import ModuleType
+
+import pytest
+
+from forge_ci_engine.monitor import StageMonitor
+from forge_core.executions import performance_by_stage, performance_summary
+from forge_core.resources import performance_api
+
+
+def test_weighted_stage_summary() -> None:
+    commands = [
+        {
+            "stage": "build",
+            "report": {
+                "schema_version": 1,
+                "count": 2,
+                "peaks": {"tree_summed_rss_bytes": 100, "minimum_available_bytes": 900},
+                "tree_cpu": {
+                    "average_percent": 200, "peak_percent": 300, "observed_seconds": 2
+                },
+            },
+        },
+        {
+            "stage": "build",
+            "report": {
+                "schema_version": 1,
+                "count": 3,
+                "peaks": {"tree_summed_rss_bytes": 200, "minimum_available_bytes": 800},
+                "tree_cpu": {
+                    "average_percent": 100, "peak_percent": 150, "observed_seconds": 8
+                },
+            },
+        },
+    ]
+    result = performance_summary(commands)
+    assert result["samples"] == 5
+    assert result["sampled_extrema"] == {
+        "tree_summed_rss_bytes": 200, "minimum_available_bytes": 800
+    }
+    assert result["utilization"]["tree_cpu"] == {
+        "average_percent": 120, "peak_percent": 300, "observed_seconds": 10
+    }
+    assert performance_by_stage(commands) == {"build": result}
+
+
+def test_missing_and_incompatible_observations() -> None:
+    result = performance_summary([
+        {"report": {"schema_version": 2, "count": 10}},
+        {"report": {"schema_version": 1, "count": 0}},
+        {"report": {"schema_version": 1, "count": 1, "peaks": {"temperature_celsius": None}}},
+    ])
+    assert result["samples"] == 1
+    assert result["sampled_extrema"] == {}
+    assert result["utilization"] == {}
+
+
+def test_incompatible_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("importlib.import_module", lambda name: ModuleType(name))
+    with pytest.raises(ImportError, match="Incompatible"):
+        performance_api()
+
+
+def test_disabled_sampler(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORGE_TELEMETRY", "0")
+    monitor = StageMonitor(1)
+    monitor.start()
+    assert monitor.thread.ident is None
+    assert monitor.finish() == ""
