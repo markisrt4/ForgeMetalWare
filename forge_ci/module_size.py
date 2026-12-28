@@ -11,10 +11,14 @@ def main() -> int:
     parser.add_argument("--root", type=Path, action="append", required=True)
     parser.add_argument("--repository-root", type=Path)
     parser.add_argument("--scope-root", type=Path)
-    parser.add_argument("--max-lines", type=int, default=500)
+    parser.add_argument("--max-lines", type=int)
     parser.add_argument("--advisory", action="store_true")
+    parser.add_argument("--report-warning", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--exceptions", type=Path)
     args = parser.parse_args()
+    if args.max_lines is None:
+        args.max_lines = 500
+        args.advisory = True
     roots = [path.resolve() for path in args.root]
     base = args.repository_root.resolve() if args.repository_root else roots[0]
     if (
@@ -54,7 +58,7 @@ def main() -> int:
             parser.error(str(exc))
     from forge_ci_engine.source_scope import validation_files
 
-    failed = False
+    exceeded = False
     for root in roots:
         try:
             files = validation_files(root, args.scope_root, suffixes=(".py",))
@@ -71,9 +75,10 @@ def main() -> int:
             if count > limit:
                 prefix = "WARN " if args.advisory else ""
                 print(f"{prefix}{path}: {count} lines (limit {limit})")
-                if not args.advisory:
-                    failed = True
-    return int(failed)
+                exceeded = True
+    if exceeded and args.advisory:
+        return 3 if args.report_warning else 0
+    return int(exceeded)
 
 
 if __name__ == "__main__":

@@ -110,6 +110,7 @@ def defaults(
             quality={
                 **roots,
                 "max_module_lines": DEFAULT_MODULE_LIMIT,
+                "module_size": "advisory",
                 "stages": [
                     stage
                     for stage in MANDATORY_STAGES
@@ -185,6 +186,8 @@ def complete_policy(original: str, suggested: dict[str, Any]) -> str:
         if not isinstance(current, dict):
             raise TypeError(f"Cannot extend existing non-table policy setting: {table}")
         missing = {key: value for key, value in values.items() if key not in current}
+        if table == "quality" and ("module_review" in current or "max_module_lines" in current):
+            missing.pop("module_size", None)
         # Existing singular or plural roots are equally valid.
         if table == "quality" and ("module_root" in current or "module_roots" in current):
             missing.pop("module_root", None)

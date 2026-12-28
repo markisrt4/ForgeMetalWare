@@ -73,13 +73,19 @@ Omit explicit selections to use `[consumer] extras`. Run `forge --version`,
 The v0.10.1 bootstrap makes `forge-ci` and `forge-clipboard` available in new
 terminals. See [user-local CLI installation](docs/centralized-ci.md#install-cli-commands-for-future-terminals).
 
-Use `forge-ci quality` for safe corrections followed by full validation.
-Use `forge-ci quality --check` or `forge-ci validate --no-fix` for read-only validation.
-With a tracked `forge-maintenance.toml` authorizing application, local
-`validate` and `fix` default to bounded corrections followed by full validation.
-Use `--dry-run` to preview changes without installing tools or editing files.
-`--autonomous` remains available for compatibility. Hosted certification and
-release qualification stay read-only.
+Use the native TUI in an interactive terminal. Run Forge directly without
+piping it through tee. Use the diagnostic log and `forge-clipboard --last` to
+review errors. Redirected output and `--plain` remain supported.
+
+- `forge-ci fix` applies and retains safe corrections without qualification.
+- `forge-ci quality` applies corrections and qualifies the result. A failing
+  qualification returns failure and leaves the corrections available for review.
+- `forge-ci quality --check` runs read-only validation.
+- With a tracked maintenance policy, `--transactional` (alias `--autonomous`)
+  requests isolated correction and qualification with rollback on failure.
+  Existing managed `validate` and explicit publication retain transaction
+  semantics. Use `--no-push` to suppress policy-authorized publication.
+  Ordinary local fix and quality never auto-publish.
 
 Interactive maintenance keeps setup, corrections, revalidation and authorized
 publication on one dashboard. Revalidation refreshes existing stage results.
@@ -162,6 +168,7 @@ For multiple production directories, configure:
 ```toml
 [quality]
 module_roots = ["src", "controllers"]
+module_size = "advisory"
 max_module_lines = 500
 module_exceptions = "forge-ci-exceptions.toml"
 ```
@@ -170,6 +177,14 @@ Roots must exist, be repository-relative and not overlap. With
 `module_roots`, exception keys are repository-relative. Existing
 `module_root` configurations retain source-root-relative exception keys.
 Do not configure both root options.
+
+Module size defaults to an advisory at 500 physical lines. Set
+`quality.module_size` to `"required"` for enforcement or `"disabled"` to skip
+the size check. Set `max_module_lines` to a positive warning threshold with
+`module_size = "advisory"`. Legacy custom caps remain mandatory when the mode
+is omitted. The older `module_review` boolean still selects advisory (true)
+or required (false). Use one selector. Complexity checks remain independent.
+Keep cohesive modules together and avoid artificial compression.
 
 
 ## Native C and C++ validation (0.10.0)
@@ -422,8 +437,8 @@ explicit operation with its existing branch protections.
 
 During authorized development, run `forge-ci fix --push` from a clean checkout
 to validate and publish safe corrections when policy permits publication.
-Managed transactions reject `--include-existing`. Omit `--push` to leave
-qualified edits for review. Hosted certification never applies corrections.
+Managed transactions reject `--include-existing`. Omit `--push` to retain
+local fixes without qualification. Hosted certification never applies corrections.
 
 ### Local quality lint severity
 
@@ -435,7 +450,7 @@ Warning-only full validation returns zero and reports PASSED WITH WARNINGS.
 
 Quality validation persists its full diagnostic log by default. Automatic clipboard
 reports include repository identity, the validation summary, the log location,
-and output from warning and failed stages only. Explicit `persist_logs = false`
+and failed-stage output. Warning details are included when no stage failed. Explicit `persist_logs = false`
 continues to disable persistence. Clipboard delivery does not affect gate status.
 
 ## forge-devcore source development

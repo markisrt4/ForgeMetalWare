@@ -3,8 +3,10 @@
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
+from forge_ci.policy import DEFAULT_MODULE_LIMIT, module_policy
 from forge_ci.registry import documentation_profile, static_profile
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.static_policy import verify_static_policy
@@ -37,16 +39,28 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
         commands.append(markdown(root, engine=engine))
     if legends:
         commands.append(mermaid(root, legend_class, engine=engine))
+    policy = root / "forge-ci.toml"
+    if policy.is_symlink():
+        raise ValueError("Unsafe hosted configuration")
+    mode, limit = (
+        module_policy(tomllib.loads(policy.read_text()).get("quality", {}))
+        if policy.is_file()
+        else ("required", DEFAULT_MODULE_LIMIT)
+    )
+    if mode == "disabled":
+        return commands
     size = validator(
         "forge_ci.module_size",
         "--max-lines",
-        "500",
+        str(limit),
         "--root",
         str(source),
         "--scope-root",
         str(root),
         engine=engine,
     )
+    if mode == "advisory":
+        size.append("--advisory")
     if exceptions == "true":
         exception_file = root / "forge-ci-exceptions.toml"
         if exception_file.is_symlink() or not exception_file.is_file():
