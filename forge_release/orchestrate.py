@@ -63,7 +63,11 @@ def qualify_and_integrate(provider: GitHub, args: argparse.Namespace, policy: Re
                 if display:
                     display.mark("Local qualification", "FAIL")
                     display.announce()
-                return {"state": "failed", "stage": "local qualification"}
+                return {
+                    "state": "failed",
+                    "stage": "local qualification",
+                    "error": f"Local qualification exited {status}; inspect Forge diagnostic logs",
+                }
         require_local(repo, sha)
         if display:
             display.mark(
