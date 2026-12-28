@@ -23,7 +23,9 @@ def mapped_inputs(spec: Record, schema: Record) -> None:
     dispatch_inputs(remaining, {})
 
 
-def workflow_plan(provider: GitHub, context: ReleaseContext) -> Record:
+def workflow_plan(
+    provider: GitHub, context: ReleaseContext, default_branch: str, default_revision: str
+) -> Record:
     """Pin active workflow IDs and definition blobs for every release role."""
     contract = context.contract
     publication, certification, recovery = (
@@ -38,7 +40,10 @@ def workflow_plan(provider: GitHub, context: ReleaseContext) -> Record:
         ]
     )
     inventory = provider.workflows()
+    if not re.fullmatch("[a-f0-9]{40}", default_revision):
+        raise ValueError("Cannot verify default branch workflow registration")
     receipts: Record = {}
+    publication_title = ""
     for name in names:
         path = ".github/workflows/" + name
         entry = active_workflow(inventory, name)
@@ -57,9 +62,18 @@ def workflow_plan(provider: GitHub, context: ReleaseContext) -> Record:
                 if not definition["dispatchable"]:
                     raise ValueError(f"{name} does not accept dispatch")
                 mapped_inputs(spec, definition["inputs"])
+                try:
+                    registered = provider.definition(path, default_revision)
+                except OSError as exc:
+                    raise ValueError(
+                        f"Register {name} on {default_branch} before integration"
+                    ) from exc
+                if not registered["dispatchable"]:
+                    raise ValueError(f"Enable workflow_dispatch for {name} on {default_branch}")
         if name == certification["workflow"] and certification["job"] not in definition["jobs"]:
             raise ValueError(f"Missing certification job in {name}")
         if name == publication["workflow"]:
+            publication_title = definition.get("run_name", "")
             if "downstream" in contract and contract["downstream"]["job"] not in definition["jobs"]:
                 raise ValueError(f"Missing synchronization job in {name}")
             if context.contract_source == BUILTIN and "package" not in definition["jobs"]:
@@ -69,6 +83,12 @@ def workflow_plan(provider: GitHub, context: ReleaseContext) -> Record:
             "definition_sha": definition["definition_sha"],
             "dispatchable": definition["dispatchable"],
         }
+    if context.contract_source != BUILTIN:
+        workflow = publication["workflow"]
+        key = publication["inputs"]["request_id"]
+        receipts[workflow]["correlated"] = (
+            publication_title == "Forge publication / $" + "{{ inputs." + key + " }}"
+        )
     if context.contract_source == BUILTIN:
         # Reusable-only workflows may lack a standalone Actions inventory entry.
         package = provider.definition(".github/workflows/platform-package.yml", context.revision)
@@ -82,7 +102,7 @@ def workflow_plan(provider: GitHub, context: ReleaseContext) -> Record:
     return receipts
 
 
-def release_steps(context: ReleaseContext) -> list[Record]:
+def release_steps(context: ReleaseContext, publication_available: bool) -> list[Record]:
     """Describe capabilities independently of qualification progress or approval."""
     builtin = context.contract_source == BUILTIN
     steps = {
@@ -107,6 +127,8 @@ def release_steps(context: ReleaseContext) -> list[Record]:
             )
         }
     )
+    steps["publication"] = publication_available
+    steps["artifact verification"] = publication_available
     if "downstream" in context.contract:
         steps["downstream synchronization"] = builtin
     if context.contract["retirement"] == "after-certification":

@@ -66,6 +66,14 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 f"Source {request.get('source')} @ {request.get('revision')}\n"
                 + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
             )
+        if args.action == "publish-only":
+            workflow = request["publication"]["workflow"]
+            challenge.plan = (
+                f"Publish {args.repository} {request['tag']} from {request['target']} @ {request['revision']}\n"
+                f"{workflow} @ {request['workflows'][workflow]['definition_sha']}\n"
+                f"Verify {', '.join(a['file'] for a in request['artifacts'])}\n"
+                f"Policy {request['policy_fingerprint']} | Certification pending"
+            )
         raise challenge
     return token
 
@@ -133,6 +141,8 @@ def submit_workflow(
     ):
         raise ValueError("Supply the exact current --branch and --revision")
     schema = workflow_schema(provider, args.workflow, sha, approved=approved_workflow)
+    if str(schema.get("run_name", "")).startswith("Forge publication / "):
+        raise ValueError("Use publish-only for product publication")
     inputs = {}
     for pair in args.input:
         name, separator, value = pair.partition("=")

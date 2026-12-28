@@ -93,7 +93,19 @@ def preflight(
     builtin = context.contract_source == BUILTIN
     if (builtin and refs) or any(row["tag_name"] == tag for row in provider.releases()):
         raise ValueError(f"Publication conflict for {tag}")
-    workflows = workflow_plan(provider, context)
+    default_branch = identity["default_branch"]
+    default_revision = (
+        previous if default_branch == target else provider.branch_revision(default_branch)
+    )
+    workflows = workflow_plan(provider, context, default_branch, default_revision)
+    publication_available = builtin or (
+        workflows[plan["publication"]["workflow"]]["correlated"]
+        and not plan["downstream"]
+        and not any(
+            asset["file"].casefold() in {"sha256sums", "forge-provenance.json"}
+            for asset in plan["artifacts"]
+        )
+    )
     language = repository_language(root)
     if builtin:
         plan["actor"] = devcore_readiness(provider, context, identity)
@@ -112,7 +124,9 @@ def preflight(
         plan,
         state="verified" if builtin else "planning-only",
         execution_supported=builtin,
-        steps=release_steps(context),
+        steps=release_steps(context, publication_available),
+        publication_supported=publication_available,
+        default_branch=identity["default_branch"],
         repository_id=identity["id"],
         owner_id=identity["owner"]["id"],
         language=language,

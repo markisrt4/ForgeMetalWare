@@ -47,6 +47,8 @@ ACTIONS = (
     "candidate",
     "contract",
     "preflight",
+    "publish-only",
+    "observe-publication",
     "prepare-release",
     "prepare-candidate",
     "release",
@@ -64,6 +66,8 @@ ACTIONS = (
 def options(arguments: list[str]) -> argparse.Namespace:
     """Parse management operations without changing legacy release arguments."""
     descriptions = {
+        "publish-only": "Approve publication of an already integrated, fully qualified independent product.",
+        "observe-publication": "Verify an existing receipt using --repository and --version without dispatch.",
         "contract": "Inspect the local release contract and profile without contacting GitHub.",
         "prepare-candidate": (
             "Plan local version preparation with --bump or --version; "
@@ -368,6 +372,7 @@ def hosted(provider: GitHub, args: argparse.Namespace, policy: Record) -> Record
         run = provider.run(number)
         if action == "rerun" and (
             run["conclusion"] != "failure"
+            or str(run.get("display_title", "")).startswith("Forge publication / ")
             or run["path"].endswith(("package-release.yml", "resume-release.yml"))
         ):
             raise ValueError("Only failed non-publication runs can be retried")
@@ -384,8 +389,26 @@ def execute(args: argparse.Namespace) -> Record:
     """Discover product policy only for release planning and execution."""
     from forge_release.contracts import FILENAME
 
+    if args.action == "publish-only":
+        from forge_release.product_publication import publish_product
+
+        return publish_product(args)
+    if args.action == "observe-publication":
+        from forge_release.product_publication import observe_product
+
+        if not args.repository or not args.version:
+            raise ValueError("Supply --repository and --version for the original publication")
+        return observe_product(GitHub(args.repository), args.version, args.timeout, args.json)
     local = Path.cwd() / FILENAME
     has_contract = local.exists() or local.is_symlink()
+    if has_contract and args.action == "dispatch":
+        from forge_release.discovery import resolve
+
+        product = resolve(Path.cwd(), args.profile)
+        if (
+            not args.repository or args.repository == product.repository
+        ) and args.workflow == product.contract["publication"]["workflow"]:
+            raise ValueError("Use publish-only for the declared publication workflow")
     if has_contract and args.action == "package":
         raise ValueError(
             "Independent packaging operations are unavailable. Use forge-release contract."

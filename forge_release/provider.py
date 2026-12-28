@@ -208,6 +208,7 @@ class GitHub:
             raise ValueError("Invalid workflow_dispatch inputs")
         return {
             "jobs": list(jobs),
+            "run_name": document.get("run-name", ""),
             "dispatchable": "workflow_dispatch" in triggers,
             "inputs": inputs,
             "triggers": list(triggers),

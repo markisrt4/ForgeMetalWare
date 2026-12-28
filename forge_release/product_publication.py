@@ -1,0 +1,278 @@
+"""Publication-only adapter for already integrated, independently owned products."""
+
+import argparse
+import subprocess
+import zipfile
+import zlib
+from contextlib import closing
+from pathlib import Path
+
+from forge_core.ecosystem import Record
+from forge_core.persistence import ExecutionKey, ExecutionTenant
+from forge_core.recovery import RecoveryState, reconcile
+from forge_core.sqlite_store import SQLiteExecutionStore
+from forge_core.submission import submit
+from forge_release.cli import version_tuple
+from forge_release.discovery import BUILTIN, ReleaseContext, resolve
+from forge_release.evidence import database, fingerprint, latest, record, require_local
+from forge_release.operations import approval, gate, monitor, workflow_schema
+from forge_release.preflight import preflight
+from forge_release.provider import GitHub, request
+from forge_release.qualification import qualification_plan
+from forge_release.release_assets import positive, verify_assets
+
+
+def publication_scope(repository: str, version: str) -> str:
+    """Address evidence without depending on a local checkout."""
+    version_tuple(version)
+    return f"{repository}@{version}"
+
+
+def publication_key(plan: Record) -> ExecutionKey:
+    """One lifetime reservation per tenant and version, regardless of candidate policy."""
+    return ExecutionKey(
+        "hosted-release", plan["owner_id"], plan["repository_id"], plan["version"], "publish"
+    )
+
+
+def outcome(receipt: Record, phase: str, **details: object) -> Record:
+    """Append lifecycle observations, never deriving certification success from publication."""
+    plan = receipt["plan"]
+    state = {
+        "publication-verified": "verified",
+        "publication-failed": "failed",
+        "verification-failed": "failed",
+    }.get(phase, "pending")
+    result = dict(receipt, publication=phase, state=state, certification="pending", **details)
+    if state != "verified":
+        result["recovery"] = (
+            "Inspect the original run and use observe-publication. Do not republish."
+        )
+    record("product-publication", publication_scope(plan["repository"], plan["version"]), result)
+    return result
+
+
+def verify_run(plan: Record, row: Record, number: int, correlation: str) -> None:
+    """Bind the exact workflow, tenant, branch, commit, first attempt and request."""
+    workflow = plan["publication"]["workflow"]
+    if (
+        positive(row["id"]) != number
+        or row["event"] != "workflow_dispatch"
+        or row["head_sha"] != plan["revision"]
+        or row["head_branch"] != plan["target"]
+        or row["path"] != ".github/workflows/" + workflow
+        or positive(row["workflow_id"]) != plan["workflows"][workflow]["id"]
+        or positive(row["run_attempt"]) != 1
+        or row["display_title"] != "Forge publication / " + correlation
+    ):
+        raise ValueError("Publication run identity mismatch")
+    for key in ("repository", "head_repository"):
+        repo = row[key]
+        if (
+            repo["full_name"] != plan["repository"]
+            or positive(repo["id"]) != plan["repository_id"]
+            or positive(repo["owner"]["id"]) != plan["owner_id"]
+        ):
+            raise ValueError("Publication run tenant mismatch")
+
+
+def observe_product(provider: GitHub, version: str, timeout: int, plain: bool) -> Record:
+    """Reconcile only an existing approval and reservation. Never dispatch here."""
+    scope = publication_scope(provider.repository, version)
+    receipt = latest("product-approval", scope)
+    if not receipt:
+        raise ValueError("No local publication approval. Inspect the original execution store.")
+    receipt.pop("observed", None)
+    plan = receipt["plan"]
+    identity = provider.identity()
+    if (
+        plan["repository"] != provider.repository
+        or plan["version"] != version
+        or plan["repository_id"] != identity["id"]
+        or plan["owner_id"] != identity["owner"]["id"]
+        or receipt["approval"] != f"publish-only:{provider.repository}:{fingerprint(plan)}"
+    ):
+        raise ValueError("Publication approval identity mismatch")
+    correlation = receipt["request"]
+    key = publication_key(plan)
+    workflow = plan["publication"]["workflow"]
+
+    def find(token: str) -> list[int]:
+        matches = []
+        for row in provider.runs(plan["target"], plan["revision"], workflow):
+            if row.get("display_title") == "Forge publication / " + token:
+                verify_run(plan, row, positive(row["id"]), token)
+                matches.append(row["id"])
+        return matches
+
+    with closing(database()) as db:
+        store = SQLiteExecutionStore(db)
+        attempts = store.related(key)
+        if len(attempts) != 1 or attempts[0][:2] != (key, correlation):
+            raise ValueError("Conflicting or missing publication reservation")
+        result = reconcile(
+            store,
+            ExecutionTenant(key.capability, key.installation_id, key.repository_id),
+            correlation,
+            find,
+        )
+    if result.state != RecoveryState.CONFIRMED or result.run_id is None:
+        return outcome(receipt, "publication-unresolved", resolution=result.state.value)
+    number = result.run_id
+    receipt["run_id"] = number
+
+    def observation() -> Record:
+        try:
+            observed = provider.run(number)
+            verify_run(plan, observed, number, correlation)
+            return observed
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            outcome(receipt, "publication-unresolved", error=str(exc))
+            raise
+
+    row = observation()
+    if row["status"] != "completed":
+        outcome(receipt, "publication-running")
+        monitor(provider, provider.repository, [number], plan["revision"], timeout, plain)
+        row = observation()
+    if row["status"] != "completed":
+        return outcome(receipt, "publication-running")
+    if row["conclusion"] != "success":
+        return outcome(receipt, "publication-failed", conclusion=row["conclusion"])
+    outcome(receipt, "release-unverified")
+    try:
+        definition = provider.definition(row["path"], plan["revision"])
+        if definition["definition_sha"] != plan["workflows"][workflow]["definition_sha"]:
+            raise ValueError("Publication workflow differs from approval")
+        verified = verify_assets(provider, plan, number, correlation)
+        previous = latest("product-verified", scope)
+        previous.pop("observed", None)
+        if previous and previous != verified:
+            raise ValueError("Previously verified release or asset identity changed")
+        final = provider.run(number)
+        verify_run(plan, final, number, correlation)
+        if final["status"] != "completed" or final["conclusion"] != "success":
+            raise ValueError("Publication run changed during verification")
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        zipfile.BadZipFile,
+        zlib.error,
+        RecursionError,
+        subprocess.SubprocessError,
+    ) as exc:
+        return outcome(receipt, "verification-failed", error=str(exc))
+    if not previous:
+        record("product-verified", scope, verified)
+    return outcome(receipt, "publication-verified", **verified)
+
+
+def publication_plan(provider: GitHub, context: ReleaseContext) -> Record:
+    """Require the exact already-integrated candidate and every authenticated gate."""
+    if context.contract_source == BUILTIN:
+        raise ValueError("Use release for the DevCore distribution")
+    plan = preflight(provider, context.policy, context.source, context.revision, context=context)
+    if plan["target_revision"] != context.revision:
+        raise ValueError("Publication requires an already integrated candidate")
+    if plan["downstream"]:
+        raise ValueError("Independent synchronization is unavailable")
+    workflow = plan["publication"]["workflow"]
+    if not plan["workflows"][workflow]["correlated"]:
+        raise ValueError(
+            "Publication requires a Forge publication run-name with the mapped request ID"
+        )
+    if not plan["publication_supported"]:
+        raise ValueError("Reserve SHA256SUMS and forge-provenance.json for publication metadata")
+    evidence = qualification_plan(
+        provider,
+        context.policy,
+        context.repository,
+        context.source,
+        context.revision,
+        context=context,
+    )
+    if evidence["local"] != "verified" or any(
+        stage["state"] != "verified" for stage in evidence["hosted"]
+    ):
+        raise ValueError("Complete all local and hosted qualification before publication")
+    return dict(
+        plan, operation="publish-only", qualification_runs=[s["run_id"] for s in evidence["hosted"]]
+    )
+
+
+def publish_product(args: argparse.Namespace) -> Record:
+    """Dispatch only the approved repository workflow, never integrate or certify."""
+    if args.action != "publish-only" or not 1 <= args.timeout <= 86400:
+        raise ValueError("Use publish-only with a timeout in 1–86400 seconds")
+    context = resolve(Path.cwd(), args.profile, args.repository)
+    if (
+        args.version
+        and args.version != context.version
+        or args.branch
+        and args.branch != context.source
+        or args.revision
+        and args.revision != context.revision
+    ):
+        raise ValueError("Requested candidate differs from checkout")
+    if context.contract_source == BUILTIN:
+        raise ValueError("Use release for the DevCore distribution")
+    args.repository = context.repository
+    provider = GitHub(context.repository)
+    scope = publication_scope(context.repository, context.version)
+    existing = latest("product-approval", scope)
+    if existing:
+        prior = existing["plan"]
+        if any(prior[k] != v for k, v in context.describe().items()):
+            raise ValueError("Changed publication candidate. Inspect with observe-publication.")
+        return observe_product(provider, context.version, args.timeout, args.json)
+    plan = publication_plan(provider, context)
+    token = approval(args, plan)
+    if publication_plan(provider, context) != plan:
+        raise ValueError("Publication inputs changed after approval")
+    key = publication_key(plan)
+    spec = plan["publication"]
+    workflow = spec["workflow"]
+
+    def send(correlation: str) -> int:
+        receipt = {"plan": plan, "approval": token, "request": correlation}
+        record("product-approval", scope, receipt)
+        outcome(receipt, "publication-reserved")
+        require_local(context.repository, context.revision)
+        for gate_name, number in zip(
+            plan["qualification"], plan["qualification_runs"], strict=True
+        ):
+            gate(provider, number, context.repository, context.revision, context.source, gate_name)
+        workflow_schema(provider, workflow, context.revision, approved=plan["workflows"][workflow])
+        if request(f"{provider.base}/git/matching-refs/tags/{plan['tag']}") or any(
+            r["tag_name"] == plan["tag"] for r in provider.releases()
+        ):
+            raise ValueError("Publication conflict before dispatch")
+        context.recheck(Path.cwd(), include_quality=True)
+        if (
+            provider.branch_revision(context.source) != context.revision
+            or provider.branch_revision(plan["target"]) != context.revision
+        ):
+            raise ValueError("Publication branch moved")
+        logical: Record = {
+            "revision": context.revision,
+            "version": context.version,
+            "request_id": correlation,
+            "publish": True,
+            "hosted_candidate": True,
+        }
+        inputs = {name: logical[role] for role, name in spec["inputs"].items()}
+        submitted = positive(provider.dispatch(workflow, plan["target"], inputs))
+        outcome(receipt, "publication-submitted", run_id=submitted)
+        return submitted
+
+    with closing(database()) as db:
+        store = SQLiteExecutionStore(db)
+        if store.related(key):
+            raise ValueError("Existing version reservation. Inspect with observe-publication.")
+        result = submit(store, key, send, lambda _: [])
+    receipt = latest("product-approval", scope)
+    if not receipt or receipt["approval"] != token or receipt["request"] != result.correlation:
+        raise ValueError("Unresolved prior reservation. Inspect publication history.")
+    return observe_product(provider, context.version, args.timeout, args.json)

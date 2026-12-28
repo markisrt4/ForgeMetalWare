@@ -92,8 +92,9 @@ a `registry` file and a `job`. Retirement accepts `keep` or
 Use `forge-release preflight --profile acme` on a clean, pushed checkout
 to inspect hosted eligibility and qualification evidence. Discovery validates
 the declaration. It does not verify that declared publication or recovery
-workflows implement their contracts. Independent product publication,
-certification recovery and branch deletion are unavailable.
+workflows implement their contracts. See [independent publication](independent-publication.md) for the separate
+publication-only operation. Independent certification recovery and branch
+deletion remain unavailable.
 
 The contract digest covers normalized policy values. Comments, TOML key order,
 artifact order and verification order do not affect it. Qualification order
@@ -131,9 +132,10 @@ The existing hosted checks remain mandatory.
 The `steps` list describes capabilities. Independent products report
 `planning-only` with `execution_supported=false`. Candidate preparation,
 validation and inspection remain available. The engine refuses independent
-`release`, `prepare-release` and direct target integration. R04-C and R04-D
-defer independent publication, artifact verification, certification and
-recovery, downstream execution and branch retirement.
+`release`, `prepare-release` and direct target integration. The separate
+`publication_supported` flag describes the product interface. Publication
+requires an already integrated candidate and verified gates. Certification,
+recovery dispatch, downstream execution and retirement remain unavailable.
 
 DevCore retains its existing execution adapter. Review the exact proposal for
 `release`, `prepare-release` or `integrate` before approving interactively or
