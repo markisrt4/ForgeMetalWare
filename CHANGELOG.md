@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.12.5 (unreleased)
+## 0.12.6 (unreleased)
+
+- Correct Git-backed hosted static validation and qualify static image dependencies.
+- Preserve diagnostic indentation and prioritize actionable failure excerpts.
+- Add managed certification-only recovery with explicit retry lineage and consumer progress monitoring.
+- Improve responsive terminal layout and activity colors.
+- Preserve published 0.12.5 artifacts; certify the corrected package independently.
+- See [release notes](docs/releases/0.12.6.md).
+
+## 0.12.5
 
 - Add opt-in autonomous correction, bounded revalidation and rollback.
 - Qualify native environments without requiring Python test packages.

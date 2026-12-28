@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.5"
+version = "0.12.6"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
