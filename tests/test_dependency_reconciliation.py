@@ -224,5 +224,60 @@ def test_local_archive_repair_requires_authorization(tmp_path: Path) -> None:
         patch.object(revisions.subprocess, "run") as run,
     ):
         assert revisions.main(["sync", dep.name], root=tmp_path) == 1
-        assert revisions.main(["sync", "--replace-local", "--dry-run", dep.name], root=tmp_path) == 0
+        assert (
+            revisions.main(["sync", "--replace-local", "--dry-run", dep.name], root=tmp_path) == 0
+        )
     run.assert_not_called()
+
+
+def test_same_version_archive_repair_is_targeted_and_idempotent() -> None:
+    """Repair a stale archive digest without reinstalling matching dependencies."""
+    digest = "a" * 64
+    target = f"example @ https://example.invalid/example-1.0-py3-none-any.whl#sha256={digest}"
+    dep = revisions.parse_requirement(target, optional=False, extras=())
+    assert dep is not None
+    before = revisions.Status(
+        dep.name,
+        digest,
+        result="revision-mismatch",
+        version="1.0",
+        revision="b" * 64,
+        provenance="archive",
+    )
+    after = revisions.Status(
+        dep.name, digest, result="matching", version="1.0", revision=digest, provenance="archive"
+    )
+    with (
+        patch.object(
+            revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)
+        ) as run,
+        patch.object(revisions, "inspect", side_effect=[before, after, after, after]),
+    ):
+        assert revisions.reconcile_requirements([(dep, before)], dry_run=False)
+        assert revisions.reconcile_requirements([(dep, after)], dry_run=False)
+    commands = [call.args[0] for call in run.call_args_list]
+    assert len(commands) == 3
+    assert "--force-reinstall" not in commands[0]
+    assert "--force-reinstall" in commands[1]
+    assert "--no-deps" in commands[1]
+    assert commands[1][-1] == target
+    assert "--force-reinstall" not in commands[2]
+
+
+def test_archive_repair_rejects_unchanged_digest() -> None:
+    """A successful pip exit cannot substitute for exact archive verification."""
+    digest = "a" * 64
+    dep = revisions.parse_requirement(
+        f"example @ https://example.invalid/example-1.0-py3-none-any.whl#sha256={digest}",
+        optional=False,
+        extras=(),
+    )
+    assert dep is not None
+    stale = revisions.Status(
+        dep.name, digest, result="revision-mismatch", revision="b" * 64, provenance="archive"
+    )
+    with (
+        patch.object(revisions.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+        patch.object(revisions, "inspect", return_value=stale),
+    ):
+        assert not revisions.reconcile_requirements([(dep, stale)], dry_run=False)
