@@ -1588,24 +1588,24 @@ def _main(
         log.flush()
         if detailed:
             focus = diagnostic_ranges(results, labeled)
-            summary = quality_report(root, log, focus, summary_text, log_path)
+            diagnostic_report = quality_report(root, log, focus, summary_text, log_path)
             if was_live:
-                print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
+                print(bounded_report(diagnostic_report).decode("utf-8", errors="replace"), flush=True)
             try:
                 store = DiagnosticStore(root)
-                store.append(summary)
+                store.append(diagnostic_report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                submit(summary, copy)
+                submit(diagnostic_report, copy)
         elif args.action in {"validate", "fix", "test"}:
-            summary = quality_report(root, log, [], summary_text, log_path)
+            diagnostic_report = quality_report(root, log, [], summary_text, log_path)
             try:
-                DiagnosticStore(root).append(summary)
+                DiagnosticStore(root).append(diagnostic_report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                submit(summary, copy)
+                submit(diagnostic_report, copy)
         if log_path is not None:
             if not (was_live and detailed):
                 print(f"Diagnostic log: {log_path}", flush=True)
