@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from threading import Lock
 from typing import Any
 
 from forge_core.live_layout import STAGE_LABELS, dashboard, display_stage
@@ -39,6 +40,7 @@ class LiveReport(LiveProgress):
         self.performance_records: list[dict[str, Any]] = []
         self.performance_stage = ""
         self.performance_generation = 0
+        self.performance_lock = Lock()
         self.parent = active_report.get()
         self.live: Any = None
         self.protocol_tail = b""
@@ -180,13 +182,14 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
-        if event.outcome == "RUN":
-            self.performance_generation += 1
-            self.performance_stage = event.name
-            self.performance_latest = {}
-        elif event.name == self.performance_stage and event.outcome != "WAIT":
-            self.performance_generation += 1
-            self.performance_latest = {}
+        with self.performance_lock:
+            if event.outcome == "RUN":
+                self.performance_generation += 1
+                self.performance_stage = event.name
+                self.performance_latest = {}
+            elif event.name == self.performance_stage and event.outcome != "WAIT":
+                self.performance_generation += 1
+                self.performance_latest = {}
         if self.parent is not None:
             self.parent.stage(event)
             if self.provision is None:
@@ -261,22 +264,23 @@ class LiveReport(LiveProgress):
 
     def performance_sink(self) -> Callable[[str], None]:
         """Bind live observations to the current stage without terminal I/O."""
-        generation = self.performance_generation
+        with self.performance_lock:
+            generation = self.performance_generation
         parent_sink = self.parent.performance_sink() if self.parent is not None else None
 
         def receive(message: str) -> None:
-            if generation != self.performance_generation:
-                return
             if not message.startswith("Forge live "):
                 return
             try:
                 data = json.loads(message.removeprefix("Forge live "))
             except ValueError:
                 return
-            if isinstance(data, dict) and generation == self.performance_generation:
+            with self.performance_lock:
+                if not isinstance(data, dict) or generation != self.performance_generation:
+                    return
                 self.performance_latest = data
-                if parent_sink is not None:
-                    parent_sink(message)
+            if parent_sink is not None:
+                parent_sink(message)
 
         return receive
 
