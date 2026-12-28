@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -37,6 +38,44 @@ def revision(root: Path) -> tuple[str | None, bool]:
         return git("rev-parse", "--verify", "HEAD"), bool(git("status", "--porcelain"))
     except (OSError, subprocess.CalledProcessError):
         return None, True
+
+
+def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate sampled extrema, not simultaneous memory or CPU totals."""
+    peaks: dict[str, int | float] = {}
+    count = 0
+    partial = 0
+    measured = 0
+    for command in commands:
+        report = command.get("report")
+        if not isinstance(report, dict) or report.get("schema_version") != 1:
+            continue
+        samples = report.get("count")
+        if type(samples) is not int or samples <= 0:
+            continue
+        measured += 1
+        count += samples
+        intervals = report.get("partial_tree_intervals")
+        if type(intervals) is int and intervals >= 0:
+            partial += intervals
+        extrema = report.get("peaks")
+        if not isinstance(extrema, dict):
+            continue
+        for key, value in extrema.items():
+            if type(value) not in (int, float) or not math.isfinite(value):
+                continue
+            if key not in peaks:
+                peaks[key] = value
+            elif key == "minimum_available_bytes":
+                peaks[key] = min(peaks[key], value)
+            else:
+                peaks[key] = max(peaks[key], value)
+    return {
+        "measured_commands": measured,
+        "samples": count,
+        "partial_tree_intervals": partial,
+        "sampled_extrema": peaks,
+    }
 
 
 def record(
@@ -99,7 +138,11 @@ def record(
                     "clean_revision": exact,
                     "scope": identity,
                     "status": status,
-                    "performance": {"schema": 1, "commands": performance or []},
+                    "performance": {
+                        "schema": 1,
+                        "commands": performance or [],
+                        "summary": performance_summary(performance or []),
+                    },
                     "stages": [
                         {"name": n, "outcome": o, "seconds": t, "code": c} for n, o, t, c in stages
                     ],
