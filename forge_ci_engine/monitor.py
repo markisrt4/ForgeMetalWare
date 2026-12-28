@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError, distribution
 from threading import Event, Thread
 from typing import Any
 
-from forge_ci.revision_sources import archive_digest
+from forge_core.archive_provenance import archive_digest
 from forge_core.resources import MIB, limit, performance_api, reserve_mib, thermal_limit
 
 

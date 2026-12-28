@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from forge_core.archive_provenance import archive_digest as archive_digest
+
 
 def git_source(url: str, *, declaration: bool = False) -> str:
     """Compare SSH and HTTPS Git transport without exposing user information."""
@@ -65,24 +67,3 @@ def wheel_source(url: str) -> tuple[str, str]:
     ):
         raise ValueError("Expected HTTPS wheel URL with SHA-256 pin")
     return urlunsplit(parsed._replace(fragment="")), parsed.fragment[7:].lower()
-
-
-def archive_digest(info: object) -> str:
-    """Read consistent SHA-256 evidence from PEP 610 archive metadata."""
-    if not isinstance(info, dict):
-        return ""
-    hashes = info.get("hashes", {})
-    if not isinstance(hashes, dict):
-        return ""
-    digest = hashes.get("sha256")
-    legacy = info.get("hash")
-    if legacy is not None:
-        if not isinstance(legacy, str):
-            return ""
-        if legacy.startswith("sha256="):
-            if digest is not None and digest != legacy[7:]:
-                return ""
-            digest = legacy[7:]
-    if isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest):
-        return digest.lower()
-    return ""
