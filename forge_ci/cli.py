@@ -1590,7 +1590,9 @@ def _main(
             focus = diagnostic_ranges(results, labeled)
             diagnostic_report = quality_report(root, log, focus, summary_text, log_path)
             if was_live:
-                print(bounded_report(diagnostic_report).decode("utf-8", errors="replace"), flush=True)
+                print(
+                    bounded_report(diagnostic_report).decode("utf-8", errors="replace"), flush=True
+                )
             try:
                 store = DiagnosticStore(root)
                 store.append(diagnostic_report)
