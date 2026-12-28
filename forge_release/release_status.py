@@ -22,6 +22,7 @@ LABELS = {
     "self-quality.yml": "Hosted self-quality",
     "native-certification.yml": "Native certification",
     "package-release.yml": "Package, publish and certify",
+    "resume-release.yml": "Release certification recovery",
 }
 
 
@@ -57,6 +58,7 @@ class ReleaseStatus:
         self.failures: dict[int, list[str]] = {}
         self.active_phase = ""
         self.hidden_runs = 0
+        self.consumers: dict[str, Record] = {}
         self.live: Live | None = None
         self.started = time.monotonic()
         self.updated: float | None = None
@@ -126,6 +128,24 @@ class ReleaseStatus:
                     self.failures[number] = ["Failure logs unavailable; inspect the workflow run."]
         self.updated = time.monotonic()
 
+    def observe_consumers(self, provider: Provider, original_run: int) -> None:
+        """Show recently observed consumer runs without treating them as gate evidence."""
+        prefix = f"release-{original_run}-"
+        try:
+            rows = provider.runs("main", "", "ruff-quality.yml")
+            for run in sorted(rows, key=lambda row: int(row["id"])):
+                parts = str(run.get("display_title", "")).split(" / ")
+                if len(parts) != 5 or parts[0] != "Forge CI":
+                    continue
+                _, repo, branch, sha, request = parts
+                if request != f"{prefix}{repo}-{sha}" or not branch:
+                    continue
+                previous = self.consumers.get(repo)
+                if previous is None or int(run["id"]) >= int(previous["id"]):
+                    self.consumers[repo] = run
+        except (OSError, ValueError, TypeError, KeyError):
+            return
+
     def render(self) -> Panel:
         """Show job/step progress rather than a guessed time-based percentage."""
         now = time.monotonic()
@@ -188,6 +208,12 @@ class ReleaseStatus:
                 body.append("\n  " + line, style=theme.ERROR)
             if run.get("html_url"):
                 body.append("\n  " + safe(run["html_url"]), style=theme.NAVIGATION)
+        if self.consumers:
+            body.append("\n\nObserved consumer runs", style=theme.PRIMARY)
+            for repo, run in sorted(self.consumers.items()):
+                state = outcome(run)
+                body.append(f"\n{state:4} ", style=STYLES[state])
+                body.append(f"{safe(repo)}  #{run['id']}")
         if self.runs and any(run.get("status") != "completed" for run in self.runs.values()):
             body.append("\nCtrl+C stops watching (workflow continues)", style=theme.SECONDARY)
         if self.hidden_runs:
@@ -228,6 +254,7 @@ class ReleaseStatus:
     def reset_observations(self) -> None:
         """Clear earlier workflow details when starting a different phase."""
         self.runs.clear()
+        self.consumers.clear()
         self.jobs.clear()
         self.warnings.clear()
         self.failures.clear()
