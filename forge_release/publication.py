@@ -75,13 +75,14 @@ def publish_hosted(
     plain: bool,
     *,
     display: ReleaseStatus | None = None,
+    approved_workflow: Record | None = None,
 ) -> Record:
     """Reserve an exact candidate and reconcile uncertain publication dispatches."""
     repo = provider.repository
     require_local(repo, revision)
     if provider.revision("main") != revision:
         raise ValueError("Main differs from the approved release revision")
-    schema = workflow_schema(provider, "package-release.yml", revision)
+    schema = workflow_schema(provider, "package-release.yml", revision, approved=approved_workflow)
     if "hosted_candidate" not in schema["inputs"]:
         raise ValueError("Hosted release packaging is not supported")
     remote = provider.identity()

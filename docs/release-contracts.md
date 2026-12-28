@@ -101,3 +101,45 @@ is significant. The policy fingerprint also binds the selected ecosystem and
 product policy. Exact approval includes both digests, product identity,
 version, source and hosted target revisions. Changing a committed file also
 changes the source revision, even when the normalized digest stays the same.
+
+## Hosted planning in 0.12.9
+
+Run `forge-release preflight --json` at the clean repository root after
+pushing the candidate. The source commit must contain the contract, canonical
+metadata, any downstream registry and a valid `forge-ci.toml`. The language
+selects the existing Python, native or combined release gates. Every product
+gate required by the profile must appear in the contract. A missing gate
+blocks planning until the contract includes it.
+
+Preflight reads GitHub identity, push permission, branch heads, fast-forward
+eligibility, tags, releases and active workflow definitions. It checks the
+publication and recovery dispatch schemas, required inputs, certification job
+and any synchronization job. Configure optional synchronization with a Forge
+schema 1 registry containing enrolled release targets, pin layouts and any
+dependency ordering. DevCore also checks its actor variable, consumer pin
+layouts and revisions, packaging workflow and prior publication reservations.
+The authenticated account needs read access to these resources.
+
+The report separates mandatory workflows from current qualification evidence.
+It reports authenticated local results and successful, running or missing
+hosted gates for the exact revision. Missing gates need a compatible dispatch
+interface. Planning creates no submission reservation and changes no refs.
+Workflow structure cannot establish that artifacts will be published correctly,
+that credentials will work inside the runner or that certification will pass.
+The existing hosted checks remain mandatory.
+
+The `steps` list describes capabilities. Independent products report
+`planning-only` with `execution_supported=false`. Candidate preparation,
+validation and inspection remain available. The engine refuses independent
+`release`, `prepare-release` and direct target integration. R04-C and R04-D
+defer independent publication, artifact verification, certification and
+recovery, downstream execution and branch retirement.
+
+DevCore retains its existing execution adapter. Review the exact proposal for
+`release`, `prepare-release` or `integrate` before approving interactively or
+supplying the matching `--approve` token. Approval binds the operation, profile,
+policy, product, tag, revisions, workflow IDs and definition blobs, artifact
+checks, certification, recovery and downstream requirements. A change requires
+a fresh review. After integration the only expected ref transition is the
+approved target advancing to the candidate SHA. Existing authenticated gates,
+correlation IDs, durable submissions and publication recovery remain in use.

@@ -25,7 +25,7 @@ from forge_release.evidence import (
     validate,
 )
 from forge_release.operations import approval, gate, monitor, submit_workflow
-from forge_release.provider import GitHub, Provider
+from forge_release.provider import GitHub
 
 ACTIONS = (
     "dashboard",
@@ -91,6 +91,7 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("action", choices=ACTIONS)
     parser.add_argument("--repository", "--repo", default="")
     parser.add_argument("--branch", default="")
+    parser.add_argument("--candidate-branch", help="Eligible destination for prepare-candidate")
     parser.add_argument("--revision", default="")
     parser.add_argument("--workflow", default="", help="Workflow filename")
     parser.add_argument("--run", type=int, action="append", default=[])
@@ -178,7 +179,7 @@ def candidate(args: argparse.Namespace) -> Record:
     return result
 
 
-def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Record:
+def hosted(provider: GitHub, args: argparse.Namespace, policy: Record) -> Record:
     """Run the same provider and authorization checks from either interface."""
     action, repo = args.action, args.repository
     if action == "workflows":
@@ -319,12 +320,19 @@ def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Reco
             raise ValueError("Source branch moved")
         result: Record = {"local": local, "gates": gates, "revision": sha}
         if action == "integrate":
-            rules = policy.get("policy", {})
-            target = rules["branch"]
-            before = provider.revision(target)
-            approval(args, dict(result, target=target, previous=before))
-            if provider.revision(args.branch) != sha or provider.revision(target) != before:
-                raise ValueError("Source or target branch moved after approval")
+            from forge_release.discovery import BUILTIN, resolve
+            from forge_release.preflight import preflight, revalidate
+
+            context = resolve(Path.cwd(), args.profile, repo)
+            if context.contract_source != BUILTIN:
+                raise ValueError("Independent integration is unavailable")
+            plan = preflight(provider, policy, args.branch, sha, context=context)
+            target, before = plan["target"], plan["target_revision"]
+            approval(args, dict(plan, operation=action, evidence=result))
+            require_local(repo, sha)
+            for workflow, number in gates.items():
+                gate(provider, number, repo, sha, args.branch, workflow)
+            revalidate(provider, context, plan)
             if before != sha:
                 provider.integrate(target, sha)
             if provider.revision(target) != sha:
@@ -378,9 +386,9 @@ def execute(args: argparse.Namespace) -> Record:
 
     local = Path.cwd() / FILENAME
     has_contract = local.exists() or local.is_symlink()
-    if has_contract and args.action in {"prepare-candidate", "package"}:
+    if has_contract and args.action == "package":
         raise ValueError(
-            "Independent candidate mutations are unavailable. Use forge-release contract."
+            "Independent packaging operations are unavailable. Use forge-release contract."
         )
     if args.action == "prepare-candidate":
         from forge_release.candidate_prepare import prepare_candidate
@@ -424,6 +432,7 @@ def execute(args: argparse.Namespace) -> Record:
         result = preflight(provider, policy, args.branch, args.revision, context=context)
         from forge_release.qualification import qualification_plan
 
+        result["required_workflows"] = result["qualification"]
         result["qualification"] = qualification_plan(
             provider, policy, args.repository, args.branch, args.revision, context=context
         )
@@ -512,7 +521,7 @@ def console(arguments: list[str]) -> int:
         subprocess.SubprocessError,
     ) as exc:
         message = sanitize(str(exc))
-        if args.repository and args.action != "contract":
+        if args.repository and args.action not in {"contract", "preflight"}:
             record("failure", args.repository, {"action": args.action, "error": message})
         if args.json:
             print(json.dumps({"state": "failed", "error": message}))

@@ -27,7 +27,9 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
     """Present one approval and delegate all execution to the release engine."""
     context = resolve(Path.cwd(), args.profile, args.repository)
     if context.contract_source != BUILTIN:
-        raise ValueError("Independent products support discovery only. Use forge-release contract.")
+        raise ValueError(
+            "Independent products support preparation and planning only. Use forge-release contract."
+        )
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
         execute(request)
@@ -56,10 +58,14 @@ def start_candidate(args: argparse.Namespace, console: Console) -> None:
     if choice not in {"patch", "minor", "major", "custom"}:
         raise ValueError("Unknown version selection")
     explicit = console.input("Version: ").strip() if choice == "custom" else None
+    destination = getattr(args, "candidate_branch", None)
+    if Path(FILENAME).is_file() and not destination:
+        destination = console.input("Candidate branch [automatic]: ").strip() or None
     request = argparse.Namespace(
         **dict(
             vars(args),
             action="prepare-candidate",
+            candidate_branch=destination,
             approve=None,
             branch="",
             revision="",
@@ -168,7 +174,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                 "Inspect release contract" if independent else f"Release {version}",
                 "Monitor existing release",
                 "Release history",
-                "Inspect qualification policy" if independent else "Prepare candidate",
+                "Prepare candidate",
                 "Exit",
             ),
             1,
@@ -188,21 +194,8 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             choice = console.input(Text("Select [1-5]: ", style=theme.PROMPT)).strip().lower()
             if choice in {"5", "q", ""}:
                 return 0
-            if independent and choice in {"1", "4"}:
+            if independent and choice == "1":
                 data = context.describe()
-                if choice == "4":
-                    data = {
-                        k: data[k]
-                        for k in (
-                            "source",
-                            "source_branches",
-                            "source_eligible",
-                            "target",
-                            "qualification",
-                            "artifacts",
-                            "certification",
-                        )
-                    }
                 console.print(Text(sanitize("\n".join(report_lines(data)))))
             elif choice == "1":
                 if not args.branch:

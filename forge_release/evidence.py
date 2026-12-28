@@ -45,9 +45,22 @@ def record(kind: str, scope: str, data: Record) -> None:
         db.execute("INSERT INTO observations VALUES(?,?,?)", (kind, scope, json.dumps(body)))
 
 
+def existing_database() -> sqlite3.Connection | None:
+    """Inspect durable receipts without creating a store during planning."""
+    path = location() / "release.sqlite3"
+    if path.is_symlink():
+        raise ValueError("Unsafe release state")
+    if not path.exists():
+        return None
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=10)
+
+
 def latest(kind: str, scope: str) -> Record:
     """Retrieve the most recent observation for one exact scope."""
-    with closing(database()) as db:
+    connection = existing_database()
+    if connection is None:
+        return {}
+    with closing(connection) as db:
         row = db.execute(
             "SELECT body FROM observations WHERE kind=? AND scope=? ORDER BY rowid DESC LIMIT 1",
             (kind, scope),
@@ -73,7 +86,9 @@ def checkout(root: Path) -> str:
     """Require a clean tracked, staged and untracked release checkout."""
 
     def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+        return subprocess.check_output(
+            ["git", "--no-optional-locks", *args], cwd=root, text=True
+        ).strip()
 
     if git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Release evidence requires a clean checkout")
@@ -173,14 +188,19 @@ def successful_stage(adapter: str, row: list[object]) -> bool:
     )
 
 
-def check_stages(data: Record) -> None:
-    stages = data.get("stages")
-    expected = {
+def adapters(language: str) -> set[str]:
+    """Return the mandatory local qualification adapters."""
+    return {
         "python": {"python"},
         "cpp": {"native"},
         "c": {"native"},
         "mixed": {"python", "native"},
-    }[data["language"]]
+    }[language]
+
+
+def check_stages(data: Record) -> None:
+    stages = data.get("stages")
+    expected = adapters(data["language"])
     if (
         not isinstance(stages, dict)
         or set(stages) != expected
@@ -260,7 +280,7 @@ def require_local(repository: str, sha: str, *, root: Path | None = None) -> Rec
     data.pop("observed", None)
     seal = data.pop("seal", None)
     if not isinstance(seal, str) or not hmac.compare_digest(
-        signature(data, secret()).encode(), seal.encode()
+        signature(data, secret(location() / "qualification.key")).encode(), seal.encode()
     ):
         raise ValueError("Missing or untrusted release validation")
     try:

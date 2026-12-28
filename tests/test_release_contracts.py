@@ -75,6 +75,7 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root.mkdir()
     git(root, "init", "-q", "-b", "release/2.4.0")
     git(root, "remote", "add", "origin", "git@github.com:acme/widget.git")
+    (root / "forge-ci.toml").write_text('schema_version = 1\nlanguage = "python"\n')
     (root / FILENAME).write_text(CONTRACT)
     (root / "pyproject.toml").write_text('[project]\nversion = "2.4.0"\n')
     git(root, "add", ".")
@@ -122,12 +123,84 @@ def test_local_contract_is_read_only(
     assert before == {p: p.read_bytes() for p in product.rglob("*") if p.is_file()}
 
 
+def hosted_product(product: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict]:
+    context = resolve(product)
+    provider = Mock(repository=context.repository, base="repos/" + context.repository)
+    provider.identity.return_value = {
+        "full_name": context.repository,
+        "permissions": {"push": True},
+        "owner": {"id": 1},
+        "id": 2,
+        "default_branch": "main",
+    }
+    provider.branch_revision.side_effect = lambda ref: (
+        context.revision if ref == context.source else TARGET
+    )
+    provider.revision.side_effect = provider.branch_revision
+    provider.releases.return_value = []
+    provider.runs.return_value = []
+    contract = context.contract
+    names = [
+        *contract["qualification"],
+        contract["publication"]["workflow"],
+        contract["certification"]["workflow"],
+        contract["recovery"]["workflow"],
+    ]
+    if context.contract_source == BUILTIN:
+        names.append("platform-package.yml")
+    definitions = {
+        name: {
+            "jobs": ["check"],
+            "definition_sha": "a" * 40,
+            "dispatchable": True,
+            "triggers": ["workflow_dispatch"],
+            "inputs": {},
+        }
+        for name in names
+    }
+    for role in ("publication", "recovery"):
+        spec = contract[role]
+        definitions[spec["workflow"]]["inputs"] = {
+            key: {
+                "type": "boolean"
+                if field in {"publish", "hosted_candidate", "certification_only"}
+                else "string"
+            }
+            for field, key in spec["inputs"].items()
+        }
+    definitions[contract["certification"]["workflow"]]["jobs"] = [contract["certification"]["job"]]
+    if context.contract_source == BUILTIN:
+        definitions["package-release.yml"]["jobs"] += ["package", "publish"]
+        definitions["resume-release.yml"]["jobs"] = ["rollout"]
+        definitions["platform-package.yml"].update(jobs=["candidate"], triggers=["workflow_call"])
+    provider.workflows.return_value = [
+        {"path": ".github/workflows/" + name, "state": "active", "id": i}
+        for i, name in enumerate(definitions, 1)
+    ]
+    provider.definition.side_effect = lambda path, sha: definitions[Path(path).name]
+
+    def read(endpoint: str) -> object:
+        if "/compare/" in endpoint:
+            if endpoint.endswith(f"/{context.revision}...{context.revision}"):
+                return {"status": "identical", "ahead_by": 0}
+            return {"status": "ahead", "ahead_by": 1}
+        if "matching-refs" in endpoint:
+            return []
+        if endpoint == "user":
+            return {"login": "operator"}
+        if endpoint.endswith("/FORGE_CI_ACTOR"):
+            return {"value": "operator"}
+        raise AssertionError(endpoint)
+
+    monkeypatch.setattr("forge_release.preflight.request", read)
+    monkeypatch.setattr("forge_release.preflight.verify_pins", Mock(return_value={"sdk": TARGET}))
+    monkeypatch.setattr(console, "GitHub", Mock(return_value=provider))
+    return provider, definitions
+
+
 def test_independent_preflight(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     context = resolve(product)
-    provider = Mock(repository=PRODUCT, base="repos/acme/widget")
-    provider.identity.return_value = {"permissions": {"push": True}}
-    provider.revision.side_effect = [context.revision, TARGET]
-    monkeypatch.setattr("forge_release.preflight.request", Mock(return_value={"status": "ahead"}))
+    provider, _ = hosted_product(product, monkeypatch)
     plan = preflight(provider, context.policy, context.source, context.revision, context=context)
     assert plan["target_revision"] == TARGET
     assert plan["qualification"] == ["quality.yml"]
@@ -349,3 +422,285 @@ def test_retirement_cannot_target_integration_branch(product: Path) -> None:
     data.update(retirement="after-certification", source_branches=["main"])
     with pytest.raises(ValueError, match="cannot be retired"):
         validate(product, data, PRODUCT)
+
+
+def commit_product(product: Path) -> None:
+    git(product, "add", ".")
+    git(
+        product,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "-qm",
+        "candidate",
+    )
+
+
+@pytest.mark.parametrize(
+    "language,expected",
+    [("python", ["python"]), ("cpp", ["native"]), ("mixed", ["native", "python"])],
+)
+def test_plan_language_and_target(
+    product: Path, monkeypatch: pytest.MonkeyPatch, language: str, expected: list[str]
+) -> None:
+    policy = product.parent / "config/forgemetalware/profiles/acme.toml"
+    policy.write_text(PROFILE.replace('"main"', '"stable"'))
+    contract = CONTRACT.replace('target = "main"', 'target = "stable"')
+    if language != "python":
+        contract = (
+            contract.replace('path = "pyproject.toml", key = "project.version"', 'path = "VERSION"')
+            .replace('id = "wheel"', 'id = "sdk"')
+            .replace("py3-none-any.whl", "linux.tar.gz")
+        )
+        (product / "pyproject.toml").unlink()
+        (product / "VERSION").write_text("2.4.0\n")
+    (product / FILENAME).write_text(contract)
+    (product / "forge-ci.toml").write_text(f'schema_version = 1\nlanguage = "{language}"\n')
+    commit_product(product)
+    provider, _ = hosted_product(product, monkeypatch)
+    plan = console.execute(console.options(["preflight"]))
+    assert plan["local_adapters"] == expected and plan["target"] == "stable"
+    assert plan["state"] == "planning-only" and not plan["execution_supported"]
+    assert plan["qualification"]["hosted"] == [{"workflow": "quality.yml", "state": "required"}]
+    assert plan["artifacts"][0]["id"] == ("wheel" if language == "python" else "sdk")
+    assert not (product.parent / "state").exists()
+    assert not git(product, "status", "--porcelain")
+    for action in ("prepare-release", "release"):
+        with pytest.raises(ValueError, match="Independent"):
+            console.execute(console.options([action]))
+    provider.dispatch.assert_not_called()
+    provider.integrate.assert_not_called()
+
+
+@pytest.mark.parametrize("plain", [True, False])
+def test_contract_preparation(product: Path, monkeypatch: pytest.MonkeyPatch, plain: bool) -> None:
+    if plain:
+        (product / FILENAME).write_text(
+            CONTRACT.replace('path = "pyproject.toml", key = "project.version"', 'path = "VERSION"')
+        )
+        (product / "VERSION").write_bytes(b"2.4.0\r\n")
+        (product / "pyproject.toml").unlink()
+    else:
+        (product / "pyproject.toml").write_text(
+            "[other]\nversion='2.4.0'\n[project]\nversion='2.4.0' # keep\n"
+        )
+    (product / "forge_ci").mkdir()
+    manifest = product / "forge_ci/consumer-manifest.json"
+    manifest.write_text("unrelated")
+    commit_product(product)
+    remote = Mock(return_value="bound")
+    monkeypatch.setattr("forge_release.candidate_prepare.remote_candidate", remote)
+    args = console.options(
+        ["prepare-candidate", "--bump", "patch", "--candidate-branch", "candidate"]
+    )
+    with pytest.raises(ApprovalRequired) as challenge:
+        console.execute(args)
+    args.approve = challenge.value.token
+    plan = console.execute(args)
+    assert plan["tag"] == "widget-v2.4.1" and remote.call_args.args[2] == ("widget-v2.4.1",)
+    assert git(product, "branch", "--show-current") == "candidate"
+    assert manifest.read_text() == "unrelated"
+    if plain:
+        assert (product / "VERSION").read_bytes() == b"2.4.1\r\n"
+    else:
+        assert (
+            product / "pyproject.toml"
+        ).read_text() == "[other]\nversion='2.4.0'\n[project]\nversion='2.4.1' # keep\n"
+
+
+def test_reuse_product_gates(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (product / FILENAME).write_text(
+        CONTRACT.replace('["quality.yml"]', '["quality.yml","native.yml","extra.yml"]')
+    )
+    commit_product(product)
+    provider, _ = hosted_product(product, monkeypatch)
+    context = resolve(product)
+    run = {
+        "id": 4,
+        "head_sha": context.revision,
+        "head_branch": context.source,
+        "repository": {"full_name": PRODUCT},
+        "head_repository": {"full_name": PRODUCT},
+        "event": "push",
+        "path": ".github/workflows/quality.yml",
+        "conclusion": "success",
+        "status": "completed",
+    }
+    provider.run.return_value = run
+    provider.runs.side_effect = [
+        [dict(run, head_sha=TARGET), run],
+        [dict(run, id=5, path=".github/workflows/native.yml", status="queued", conclusion=None)],
+        [],
+    ]
+    monkeypatch.setattr("forge_release.qualification.require_local", Mock(return_value={}))
+    plan = console.execute(console.options(["preflight"]))
+    assert plan["qualification"]["local"] == "verified"
+    assert [s["state"] for s in plan["qualification"]["hosted"]] == [
+        "verified",
+        "running",
+        "required",
+    ]
+    provider.run.assert_called_once_with(4)
+    provider.dispatch.assert_not_called()
+
+
+def devcore_checkout(product: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict]:
+    git(product, "remote", "set-url", "origin", "https://github.com/markisrt4/forge-devcore.git")
+    (product / FILENAME).unlink()
+    (product / "repositories.toml").write_text(
+        'schema_version = 1\n[repositories.sdk]\nrelease = {branch="main", pins="installer"}\n'
+    )
+    commit_product(product)
+    return hosted_product(product, monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["inactive", "mapping", "dispatch", "required", "certification", "recovery", "release", "tag"],
+)
+def test_readiness_blocks_integration(
+    product: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    provider, definitions = devcore_checkout(product, monkeypatch)
+    package = definitions["package-release.yml"]
+    if failure == "inactive":
+        for row in provider.workflows.return_value:
+            if row["path"].endswith("/package-release.yml"):
+                row["state"] = "disabled_manually"
+    elif failure == "mapping":
+        package["inputs"]["expected_sha"]["type"] = "boolean"
+    elif failure == "dispatch":
+        package["dispatchable"] = False
+    elif failure == "required":
+        package["inputs"]["other"] = {"required": "true"}
+    elif failure == "certification":
+        package["jobs"].remove("certify")
+    elif failure == "recovery":
+        definitions["resume-release.yml"]["inputs"].pop("request_id")
+    elif failure == "release":
+        provider.releases.return_value = [{"tag_name": "v2.4.0", "draft": True}]
+    else:
+        monkeypatch.setattr(
+            "forge_release.preflight.request",
+            Mock(side_effect=[{"status": "ahead"}, [{"ref": "refs/tags/v2.4.0"}]]),
+        )
+    with pytest.raises(ValueError) as error:
+        console.execute(console.options(["prepare-release"]))
+    assert not isinstance(error.value, ApprovalRequired)
+    provider.integrate.assert_not_called()
+    provider.dispatch.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["profile", "source", "target", "definition", "contract"])
+def test_approved_material_changes(
+    product: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    from forge_release.preflight import revalidate
+
+    provider, definitions = devcore_checkout(product, monkeypatch)
+    context = resolve(product)
+    plan = preflight(provider, context.policy, context.source, context.revision, context=context)
+    assert plan["execution_supported"] and plan["consumer_revisions"] == {"sdk": TARGET}
+    args = console.options(["release", "--repository", context.repository])
+    with pytest.raises(ApprovalRequired) as challenge:
+        approval(args, plan)
+    args.approve = challenge.value.token
+    if change == "profile":
+        monkeypatch.setenv("FORGE_PROFILE", "standalone")
+    elif change == "contract":
+        (product / FILENAME).write_text(CONTRACT)
+    elif change == "definition":
+        definitions["package-release.yml"]["definition_sha"] = "e" * 40
+    else:
+        provider.branch_revision.side_effect = (
+            ["e" * 40, TARGET] if change == "source" else [context.revision, "e" * 40]
+        )
+    with pytest.raises(ValueError):
+        revalidate(provider, context, plan)
+    provider.integrate.assert_not_called()
+    provider.dispatch.assert_not_called()
+
+
+def test_planned_dispatch_retains_reservation(
+    product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from forge_release.operations import submit_workflow
+
+    provider, definitions = devcore_checkout(product, monkeypatch)
+    context = resolve(product)
+    plan = preflight(provider, context.policy, context.source, context.revision, context=context)
+    workflow = "self-quality.yml"
+    receipt = plan["workflows"][workflow]
+    args = console.options(
+        [
+            "dispatch",
+            "--repository",
+            context.repository,
+            "--branch",
+            context.source,
+            "--revision",
+            context.revision,
+            "--workflow",
+            workflow,
+        ]
+    )
+    provider.dispatch.return_value = 53
+    with pytest.raises(ApprovalRequired) as challenge:
+        submit_workflow(provider, args, approved_workflow=receipt)
+    args.approve = challenge.value.token
+    for _ in range(2):
+        assert submit_workflow(provider, args, approved_workflow=receipt)["run_id"] == 53
+    definitions[workflow]["definition_sha"] = "e" * 40
+    with pytest.raises(ValueError, match="changed"):
+        submit_workflow(provider, args, approved_workflow=receipt)
+    provider.dispatch.assert_called_once()
+
+
+def test_candidate_requires_eligible_destination(
+    product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = Mock(side_effect=AssertionError("remote access"))
+    monkeypatch.setattr("forge_release.candidate_prepare.remote_candidate", remote)
+    for extra in ([], ["--candidate-branch", "main"], ["--candidate-branch", "invalid"]):
+        with pytest.raises(ValueError, match="eligible"):
+            console.execute(console.options(["prepare-candidate", "--bump", "minor", *extra]))
+    remote.assert_not_called()
+    assert not git(product, "status", "--porcelain")
+
+
+def test_devcore_exact_transition(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the approved transition can reach the existing publication adapter."""
+    provider, _ = devcore_checkout(product, monkeypatch)
+    context = resolve(product)
+    heads = {context.source: context.revision, "main": TARGET}
+    provider.branch_revision.side_effect = heads.__getitem__
+    provider.integrate.side_effect = heads.__setitem__
+    stages = [
+        {"workflow": name, "state": "verified", "run_id": number}
+        for number, name in enumerate(context.contract["qualification"], 1)
+    ]
+    monkeypatch.setattr(
+        "forge_release.orchestrate.qualification_plan",
+        Mock(return_value={"local": "verified", "hosted": stages}),
+    )
+    monkeypatch.setattr("forge_release.orchestrate.require_local", Mock())
+    monkeypatch.setattr("forge_release.orchestrate.gate", Mock())
+    publish = Mock(return_value={"state": "verified"})
+    monkeypatch.setattr("forge_release.publication.publish_hosted", publish)
+    args = console.options(["release", "--json"])
+    with pytest.raises(ApprovalRequired) as challenge:
+        console.execute(args)
+    provider.integrate.assert_not_called()
+    args.approve = challenge.value.token
+    result = console.execute(args)
+    assert result["qualification_runs"] == [1, 2]
+    provider.integrate.assert_called_once_with("main", context.revision)
+    provider.dispatch.assert_not_called()
+    publish.assert_called_once()
+    assert publish.call_args.kwargs["approved_workflow"]["definition_sha"] == "a" * 40

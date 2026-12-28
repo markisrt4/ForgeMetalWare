@@ -8,7 +8,7 @@ from forge_core.ecosystem import Record
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import checkout, require_local, validate
 from forge_release.operations import ApprovalRequired, approval, gate, monitor, submit_workflow
-from forge_release.preflight import preflight
+from forge_release.preflight import ExistingTag, preflight, revalidate
 from forge_release.provider import GitHub
 from forge_release.qualification import qualification_plan
 from forge_release.release_status import ReleaseStatus
@@ -27,24 +27,21 @@ def qualify_and_integrate(
         raise ValueError("Checkout differs from release revision")
     context = context or resolve(Path.cwd(), getattr(args, "profile", None), repo)
     if context.contract_source != BUILTIN:
-        raise ValueError("Independent products support discovery only")
-    plan = preflight(provider, policy, branch, sha, context=context)
-    target, previous = plan["target"], plan["target_revision"]
-    required = context.contract["qualification"]
-    version = context.version
+        raise ValueError("Independent products support preparation and planning only")
     publishing = args.action == "release"
-    if publishing:
-        from forge_release.provider import request as github_request
+    version = context.version
+    try:
+        plan = preflight(provider, policy, branch, sha, context=context)
+    except ExistingTag:
+        if not publishing:
+            raise
+        from forge_release.publication import observe_publication
 
-        if target != "main":
-            raise ValueError("Hosted publication requires main")
-        if github_request(f"{provider.base}/git/matching-refs/tags/v{version}"):
-            from forge_release.publication import observe_publication
-
-            return observe_publication(provider, sha, version, args.timeout, args.json)
-    approval(args, dict(plan, qualification=required, version=version, publish=publishing))
-    context.recheck(Path.cwd())
+        return observe_publication(provider, sha, version, args.timeout, args.json)
+    target, previous = plan["target"], plan["target_revision"]
     evidence = qualification_plan(provider, policy, repo, branch, sha, context=context)
+    approval(args, dict(plan, operation=args.action, version=version, publish=publishing))
+    context.recheck(Path.cwd())
     display = ReleaseStatus.create(args.json, repo, sha, version)
     if display:
         display.mark("Release readiness", "PASS")
@@ -95,17 +92,24 @@ def qualify_and_integrate(
                 display.mark(workflow, "RUN")
                 display.announce()
             if stage["state"] == "required":
-                context.recheck(Path.cwd())
+                refreshed = qualification_plan(provider, policy, repo, branch, sha, context=context)
+                stage = next(item for item in refreshed["hosted"] if item["workflow"] == workflow)
+            if stage["state"] == "required":
+                revalidate(provider, context, plan)
                 request = argparse.Namespace(
                     **dict(vars(args), action="dispatch", workflow=workflow, input=[], approve=None)
                 )
                 try:
-                    submission = submit_workflow(provider, request)
+                    submission = submit_workflow(
+                        provider, request, approved_workflow=plan["workflows"][workflow]
+                    )
                 except ApprovalRequired as exc:
                     if not exc.token:
                         raise
                     request.approve = exc.token
-                    submission = submit_workflow(provider, request)
+                    submission = submit_workflow(
+                        provider, request, approved_workflow=plan["workflows"][workflow]
+                    )
                 if submission["state"] != "confirmed":
                     return dict(submission, stage=workflow)
                 number = int(submission["run_id"])
@@ -124,9 +128,9 @@ def qualify_and_integrate(
         require_local(repo, sha)
         if checkout(Path.cwd()) != sha:
             raise ValueError("Checkout changed during qualification")
-        context.recheck(Path.cwd())
-        if provider.revision(branch) != sha or provider.revision(target) != previous:
-            raise ValueError("Source or target moved after release approval")
+        for workflow, number in zip(plan["qualification"], numbers, strict=True):
+            gate(provider, number, repo, sha, branch, workflow)
+        revalidate(provider, context, plan)
         if display:
             display.mark(f"{target} integration", "RUN")
             display.announce()
@@ -142,9 +146,15 @@ def qualify_and_integrate(
             if display:
                 display.mark("package-release.yml", "RUN")
                 display.announce()
-            context.recheck(Path.cwd())
+            revalidate(provider, context, plan, integrated=True)
             result = publish_hosted(
-                provider, sha, version, args.timeout, args.json, display=display
+                provider,
+                sha,
+                version,
+                args.timeout,
+                args.json,
+                display=display,
+                approved_workflow=plan["workflows"][plan["publication"]["workflow"]],
             )
             if display and result["state"] == "verified":
                 display.mark("package-release.yml", "PASS")

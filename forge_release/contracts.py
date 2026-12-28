@@ -125,7 +125,9 @@ def validate_artifacts(value: object, version: str) -> None:
         asset["verify"] = sorted(checks)
 
 
-def validate(root: Path, data: Record, repository: str, *, builtin: bool = False) -> str:
+def validate(
+    root: Path, data: Record, repository: str, *, builtin: bool = False, proposed: str | None = None
+) -> str:
     """Validate the closed v1 vocabulary and resolve the candidate version."""
     if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         raise ValueError("Unsupported schema_version; expected integer 1")
@@ -139,6 +141,9 @@ def validate(root: Path, data: Record, repository: str, *, builtin: bool = False
     if not valid_repository(repository) or data["repository"] != repository:
         raise ValueError(f"Contract repository must match Git origin {repository}")
     version = product_version(root, data["version"])
+    if proposed is not None:
+        version_tuple(proposed)
+        version = proposed
     tag = data["tag"]
     if not isinstance(tag, str) or tag.count("{version}") != 1:
         raise ValueError("tag must contain exactly one {version}")

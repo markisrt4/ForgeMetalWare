@@ -133,7 +133,7 @@ class ReleaseContext:
             ],
         }
 
-    def require_eligible(self) -> None:
+    def require_enrollment(self) -> None:
         """Require explicit enrollment before contacting a hosted provider."""
         if not enrolled(self.policy, self.repository) or not self.policy.get("distribution"):
             raise ValueError(
@@ -147,6 +147,10 @@ class ReleaseContext:
                 required = items(product["qualification"], "profile qualification")
                 if not set(required).issubset(self.contract["qualification"]):
                     raise ValueError("Contract omits mandatory product qualification workflows")
+
+    def require_eligible(self) -> None:
+        """Check enrollment and the source of an existing candidate."""
+        self.require_enrollment()
         if not self.eligible:
             raise ValueError(
                 f"Source branch {self.source} is not eligible under {self.contract_source}"
@@ -172,9 +176,11 @@ class ReleaseContext:
             raise ValueError("A full target revision is required for approval")
         return dict(self.describe(), target_revision=target_revision)
 
-    def verify_files(self, root: Path) -> None:
+    def verify_files(self, root: Path, *, include_quality: bool = False) -> None:
         """Reject ignored, untracked or locally substituted policy inputs."""
         paths = [self.contract["version"]["path"]]
+        if include_quality:
+            paths.append("forge-ci.toml")
         if self.contract_source != BUILTIN:
             paths.append(FILENAME)
         if "downstream" in self.contract:
@@ -189,10 +195,10 @@ class ReleaseContext:
             if blob.returncode or blob.stdout != local_file(root, path).read_bytes():
                 raise ValueError(f"{path} must match the committed candidate revision")
 
-    def recheck(self, root: Path) -> None:
+    def recheck(self, root: Path, *, include_quality: bool = False) -> None:
         """Detect changes even when the selected profile lives outside Git."""
         current = resolve(root, self.override, self.repository)
-        current.verify_files(root)
+        current.verify_files(root, include_quality=include_quality)
         if current != self:
             raise ValueError("Release policy or checkout changed; review a fresh plan")
 
@@ -275,7 +281,9 @@ def diagnostics(root: Path, context: ReleaseContext) -> Record:
         target_revision=cached or None,
         target_revision_source="local tracking ref" if cached else "unknown",
         enrolled=enrolled(context.policy, context.repository),
-        execution="DevCore" if context.contract_source == BUILTIN else "discovery only",
+        execution="DevCore"
+        if context.contract_source == BUILTIN
+        else "candidate preparation and planning only",
     )
 
 

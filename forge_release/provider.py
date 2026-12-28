@@ -171,6 +171,13 @@ class GitHub:
     def revision(self, branch: str) -> str:
         return str(request(f"{self.base}/commits/{quote(branch, safe='')}")["sha"])
 
+    def branch_revision(self, branch: str) -> str:
+        """Resolve only a branch head, even when an identically named tag exists."""
+        ref = request(f"{self.base}/git/ref/heads/{quote(branch, safe='/')}")
+        if ref["ref"] != "refs/heads/" + branch or ref["object"]["type"] != "commit":
+            raise ValueError("Unexpected branch reference")
+        return str(ref["object"]["sha"])
+
     def workflows(self) -> list[Record]:
         return pages(self.base + "/actions/workflows", "workflows")
 
@@ -188,10 +195,21 @@ class GitHub:
         triggers = document.get("on", {})
         if isinstance(triggers, str):
             triggers = [triggers]
+        jobs = document.get("jobs", {})
+        if not isinstance(jobs, dict) or not isinstance(triggers, (dict, list)):
+            raise ValueError("Invalid workflow jobs or triggers")
         trigger = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else {}
+        if trigger and not isinstance(trigger, dict):
+            raise ValueError("Invalid workflow_dispatch declaration")
+        inputs = (trigger or {}).get("inputs") or {}
+        if not isinstance(inputs, dict) or not all(
+            isinstance(rule, dict) for rule in inputs.values()
+        ):
+            raise ValueError("Invalid workflow_dispatch inputs")
         return {
+            "jobs": list(jobs),
             "dispatchable": "workflow_dispatch" in triggers,
-            "inputs": (trigger or {}).get("inputs") or {},
+            "inputs": inputs,
             "triggers": list(triggers),
             "definition_sha": data["sha"],
         }

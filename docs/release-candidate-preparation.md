@@ -1,8 +1,26 @@
-# Release candidate preparation (0.12.4)
+# Release candidate preparation
 
 Run `forge-release prepare-candidate --bump patch` from a clean source checkout.
 Use minor, major, or `--version X.Y.Z` instead as needed. Review the exact
 approval challenge and repeat the command with its approval token.
+
+## Contract products
+
+For a repository with [a release contract](release-contracts.md), start on the
+integration target or an eligible source. Push that source first. Forge checks
+its exact revision and records the remote target, prospective branch and
+contract tag before approval. A named TOML version key or a plain-text version
+file is updated locally. Product preparation leaves DevCore consumer metadata
+alone.
+
+Branch patterns expand with the proposed version. Forge reuses the current
+eligible destination or chooses a single unambiguous destination. With multiple
+choices, use a command such as
+`forge-release prepare-candidate --bump patch --candidate-branch candidate`.
+The destination must differ from the target. An existing local destination
+must be checked out first. Review the changes, then commit and push separately.
+
+## DevCore and local preparation
 
 The selected ecosystem profile may configure `policy.release_branch_prefix`
 (default release/) and `policy.branch` (default main). Preparation creates a

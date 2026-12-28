@@ -4,7 +4,7 @@ from forge_core.ecosystem import Record
 from forge_release.discovery import ReleaseContext
 from forge_release.evidence import require_local
 from forge_release.operations import gate, workflow_schema
-from forge_release.provider import Provider
+from forge_release.provider import Provider, dispatch_inputs
 
 
 def qualification_plan(
@@ -57,6 +57,9 @@ def qualification_plan(
             if stage["state"] == "required":
                 stage.update(state="running", run_id=row["id"])
         if stage["state"] == "required":
-            workflow_schema(provider, workflow, revision)
+            schema = workflow_schema(provider, workflow, revision)
+            rules = schema["inputs"]
+            supplied = {"request_id": "reserved", "expected_sha": revision}
+            dispatch_inputs(rules, {k: v for k, v in supplied.items() if k in rules})
         stages.append(stage)
     return {"local": local, "local_reason": reason, "hosted": stages}

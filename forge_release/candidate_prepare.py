@@ -8,6 +8,8 @@ import tomllib
 from pathlib import Path
 
 from forge_core.ecosystem import Record, profile
+from forge_release.contracts import FILENAME, local_file, validate
+from forge_release.discovery import BUILTIN, resolve
 from forge_release.operations import approval
 
 
@@ -37,69 +39,146 @@ def git(root: Path, *args: str) -> str:
         raise ValueError(f"Git candidate check failed: {args[0]}") from exc
 
 
-def remote_candidate(root: Path, branch: str, version: str, revision: str) -> str:
-    """Reject remote tags and divergent candidate branches without fetching objects."""
+def remote_candidate(
+    root: Path,
+    branch: str,
+    tags: tuple[str, ...],
+    revision: str,
+    source: str = "",
+    target: str = "",
+) -> str:
+    """Bind remote source, destination and integration base without fetching."""
     if "origin" not in git(root, "remote").splitlines():
+        if source:
+            raise ValueError("Missing contract origin")
         return "local-only"
+    heads = {name for name in (branch, source, target) if name}
     refs = git(
         root,
         "ls-remote",
         "--refs",
         "origin",
-        f"refs/heads/{branch}",
-        f"refs/tags/v{version}",
-        f"refs/tags/{version}",
+        *(f"refs/heads/{name}" for name in sorted(heads)),
+        *(f"refs/tags/{tag}" for tag in tags),
     )
+    seen = set()
     for line in refs.splitlines():
         sha, ref = line.split()
         if ref.startswith("refs/tags/"):
             raise ValueError("Candidate tag already exists remotely")
-        if sha != revision:
+        name = ref.removeprefix("refs/heads/")
+        seen.add(name)
+        if not re.fullmatch("[a-f0-9]{40}", sha) or (name in {branch, source} and sha != revision):
             raise ValueError("Remote candidate branch differs from source revision")
+    if source and not {source, target} <= seen:
+        raise ValueError("Missing remote source or target")
     return refs
+
+
+def update_version(original: str, key: str, current: str, version: str) -> str:
+    """Preserve comments and unrelated values, including identical version strings."""
+    if not key:
+        if original.strip() == current:
+            return original.replace(current, version, 1)
+    else:
+        expected = tomllib.loads(original)
+        parts = key.split(".")
+        node = expected
+        for part in parts[:-1]:
+            node = node[part]
+        node[parts[-1]] = version
+        for match in re.finditer(re.escape(current), original):
+            updated = original[: match.start()] + version + original[match.end() :]
+            try:
+                if tomllib.loads(updated) == expected:
+                    return updated
+            except tomllib.TOMLDecodeError:
+                continue
+    raise ValueError("Cannot uniquely update canonical version")
 
 
 def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
     """Approve local branch and metadata preparation without publishing."""
     if git(root, "status", "--porcelain"):
         raise ValueError("Candidate preparation requires a clean working tree")
-    manifest = root / "pyproject.toml"
-    original = manifest.read_text(encoding="utf-8")
-    current = tomllib.loads(original)["project"]["version"]
-    version = select_version(current, args.bump, args.version)
     branch = git(root, "branch", "--show-current")
-    rules = profile(args.profile).get("policy", {})
-    prefix = rules.get("release_branch_prefix", "release/")
-    base = rules.get("branch", "main")
-    if not isinstance(prefix, str) or not prefix or not prefix.endswith("/"):
-        raise ValueError("Invalid release branch prefix")
-    expected = f"{prefix}{version}"
+    local = root / FILENAME
+    context = None
+    tags: tuple[str, ...]
+    selected = getattr(args, "candidate_branch", None)
+    origin = (
+        git(root, "remote", "get-url", "origin")
+        if "origin" in git(root, "remote").splitlines()
+        else ""
+    )
+    if local.exists() or local.is_symlink() or "github.com" in origin.lower() or args.repository:
+        context = resolve(root, args.profile, args.repository)
+        context.require_enrollment()
+        context.verify_files(root)
+        args.repository = context.repository
+    if context and context.contract_source != BUILTIN:
+        contract = context.contract
+        metadata = contract["version"]
+        manifest = local_file(root, metadata["path"])
+        key = metadata.get("key", "")
+        current = context.version
+        version = select_version(current, args.bump, args.version)
+        validate(root, contract, context.repository, proposed=version)
+        base = contract["target"]
+        choices = {item.replace("{version}", version) for item in contract["source_branches"]} - {
+            base
+        }
+        expected = selected or (
+            branch if branch in choices else next(iter(choices)) if len(choices) == 1 else ""
+        )
+        if expected not in choices:
+            raise ValueError(f"Select an eligible --candidate-branch from {sorted(choices)}")
+        tags = (contract["tag"].replace("{version}", version),)
+    else:
+        manifest = local_file(root, "pyproject.toml")
+        key = "project.version"
+        current = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]["version"]
+        version = select_version(current, args.bump, args.version)
+        rules = (context.policy if context else profile(args.profile)).get("policy", {})
+        prefix = rules.get("release_branch_prefix", "release/")
+        base = rules.get("branch", "main")
+        if not isinstance(prefix, str) or not prefix or not prefix.endswith("/"):
+            raise ValueError("Invalid release branch prefix")
+        expected = f"{prefix}{version}"
+        if selected and selected != expected:
+            raise ValueError(f"Expected candidate branch {expected}")
+        tags = (f"v{version}", version)
+    original = manifest.read_bytes().decode("utf-8")
     git(root, "check-ref-format", "--branch", expected)
-    if branch not in {base, expected}:
+    if branch not in {base, expected} and not (
+        context and context.contract_source != BUILTIN and context.eligible
+    ):
         raise ValueError(f"Switch to {base} or {expected} before preparing")
+    if expected == base:
+        raise ValueError("Cannot prepare directly on the integration target")
     if branch != expected and git(root, "branch", "--list", expected):
         raise ValueError(f"Existing candidate branch {expected}; switch to it first")
-    if git(root, "tag", "--list", f"v{version}", version):
+    if git(root, "tag", "--list", *tags):
         raise ValueError("Candidate tag already exists locally")
     revision = git(root, "rev-parse", "HEAD")
     if args.revision and args.revision != revision:
         raise ValueError("Candidate revision differs from checkout")
     if args.branch and args.branch != branch:
         raise ValueError("Candidate branch differs from checkout")
-    remote = remote_candidate(root, expected, version, revision)
-    updated, count = re.subn(
-        rf'(?m)^version = "{re.escape(current)}"$',
-        f'version = "{version}"',
-        original,
-    )
-    if count != 1 or tomllib.loads(updated)["project"]["version"] != version:
-        raise ValueError("Cannot uniquely update canonical project version")
+
+    def remote_state() -> str:
+        return remote_candidate(
+            root, expected, tags, revision, branch if context else "", base if context else ""
+        )
+
+    remote = remote_state()
+    updated = update_version(original, key, current, version)
     artifacts = {manifest: (original, updated)}
     shared = root / "forge_ci/consumer-manifest.json"
-    if shared.exists():
-        if shared.is_symlink():
+    if (context is None or context.contract_source == BUILTIN) and shared.exists():
+        if shared.is_symlink() or shared.parent.is_symlink():
             raise ValueError("Unsafe shared manifest")
-        previous = shared.read_text(encoding="utf-8")
+        previous = shared.read_bytes().decode("utf-8")
         data = json.loads(previous)
         if data.get("release") != current:
             raise ValueError("Shared manifest release differs from project metadata")
@@ -114,14 +193,24 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
         "version": version,
         "metadata": [str(path.relative_to(root)) for path in artifacts],
     }
+    plan.update(tag=tags[0], target=base)
+    if context:
+        plan.update(
+            profile=context.profile_name,
+            repository=context.repository,
+            contract_digest=context.contract_digest,
+            policy_fingerprint=context.policy_fingerprint,
+        )
     approval(args, plan)
+    if context:
+        context.recheck(root)
     if (
         git(root, "status", "--porcelain")
         or git(root, "rev-parse", "HEAD") != revision
         or git(root, "branch", "--show-current") != branch
     ):
         raise ValueError("Checkout changed during candidate preparation")
-    if remote_candidate(root, expected, version, revision) != remote:
+    if remote_state() != remote or git(root, "tag", "--list", *tags):
         raise ValueError("Remote candidate changed after approval")
     if branch != expected:
         git(root, "switch", "-c", expected)
@@ -130,7 +219,7 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
             path.write_text(content, encoding="utf-8")
     except OSError:
         for path, (content, _) in artifacts.items():
-            if path.read_text(encoding="utf-8") != content:
+            if not path.exists() or path.read_bytes() != content.encode("utf-8"):
                 path.write_text(content, encoding="utf-8")
         if branch != expected:
             git(root, "switch", branch)

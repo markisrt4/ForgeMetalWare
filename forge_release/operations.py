@@ -54,6 +54,12 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                     f"{request['engine_version']}\n"
                     f"Contract {request['contract_source']} | Policy {request['policy_fingerprint']}\n"
                 )
+            if "workflows" in request:
+                publication = request["publication"]["workflow"]
+                identity += (
+                    f"Tag {request['tag']} | Contract digest {request['contract_digest']}\n"
+                    f"{publication} @ {request['workflows'][publication]['definition_sha']}\n"
+                )
             challenge.plan = (
                 f"{identity}"
                 f"{args.repository} v{request.get('version')}\n"
@@ -84,23 +90,39 @@ def gate(
     return run
 
 
-def workflow_schema(provider: Provider, workflow: str, sha: str) -> Record:
-    """Discover active dispatch capabilities at the requested revision."""
+def active_workflow(inventory: list[Record], workflow: str) -> Record:
+    """Require a unique active workflow by exact path."""
     matches = [
         w
-        for w in provider.workflows()
+        for w in inventory
         if w["path"] == ".github/workflows/" + workflow and w["state"] == "active"
     ]
     if len(matches) != 1:
-        raise ValueError("Expected one active workflow filename")
-    definition = provider.definition(matches[0]["path"], sha)
+        raise ValueError(f"Expected one active workflow filename for {workflow}")
+    return matches[0]
+
+
+def workflow_schema(
+    provider: Provider, workflow: str, sha: str, *, approved: Record | None = None
+) -> Record:
+    """Discover active dispatch capabilities at the requested revision."""
+    entry = active_workflow(provider.workflows(), workflow)
+    definition = provider.definition(entry["path"], sha)
+    if approved is not None and (
+        entry["id"] != approved["id"] or definition["definition_sha"] != approved["definition_sha"]
+    ):
+        raise ValueError("Workflow changed after approval")
     if not definition["dispatchable"]:
         raise ValueError("Workflow does not accept dispatch")
     return definition
 
 
 def submit_workflow(
-    provider: Provider, args: argparse.Namespace, *, authorized_job: Record | None = None
+    provider: Provider,
+    args: argparse.Namespace,
+    *,
+    authorized_job: Record | None = None,
+    approved_workflow: Record | None = None,
 ) -> Record:
     """Reserve before dispatch and reconcile uncertain outcomes without retrying writes."""
     repo, sha = args.repository, args.revision
@@ -110,7 +132,7 @@ def submit_workflow(
         or provider.revision(args.branch) != sha
     ):
         raise ValueError("Supply the exact current --branch and --revision")
-    schema = workflow_schema(provider, args.workflow, sha)
+    schema = workflow_schema(provider, args.workflow, sha, approved=approved_workflow)
     inputs = {}
     for pair in args.input:
         name, separator, value = pair.partition("=")
@@ -151,6 +173,8 @@ def submit_workflow(
     key = ExecutionKey("workflow", remote["owner"]["id"], remote["id"], sha, fingerprint(operation))
 
     def send(correlation: str) -> int:
+        if approved_workflow is not None and provider.revision(args.branch) != sha:
+            raise ValueError("Qualification source moved before dispatch")
         if "request_id" in values:
             values["request_id"] = correlation
         record("dispatch", repo, dict(operation, request=correlation, state="pending"))
