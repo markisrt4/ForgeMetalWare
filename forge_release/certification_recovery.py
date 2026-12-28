@@ -101,5 +101,6 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         args.json,
         display=display,
         original_run=number,
+        include_recovery=True,
     )
     return {**result, **observed, "certification": observed["state"]}

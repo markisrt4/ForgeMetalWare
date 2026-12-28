@@ -33,8 +33,15 @@ def test_nested_owner_disables_display(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_release_token_binds_target() -> None:
     args = argparse.Namespace(action="release", repository=REPO, approve=None)
-    plan = dict(source="candidate", revision=SHA, target="main", target_revision="b" * 40,
-                publish=True, version="0.12.9", qualification=["quality.yml"])
+    plan = dict(
+        source="candidate",
+        revision=SHA,
+        target="main",
+        target_revision="b" * 40,
+        publish=True,
+        version="0.12.9",
+        qualification=["quality.yml"],
+    )
     with pytest.raises(ApprovalRequired) as challenge:
         approval(args, plan)
     assert "Synchronize consumer pins" in challenge.value.plan
@@ -48,7 +55,7 @@ def test_release_token_binds_target() -> None:
 def test_one_command_confirmation(
     monkeypatch: pytest.MonkeyPatch, reply: str, expected: int
 ) -> None:
-    calls = []
+    calls: list[str | None] = []
 
     def execute(args: argparse.Namespace) -> dict[str, str]:
         calls.append(args.approve)
@@ -81,9 +88,16 @@ def test_tag_recovery_never_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = Mock(repository=REPO)
     provider.identity.return_value = {"id": 2, "owner": {"id": 1}}
     provider.revision.return_value = SHA
-    run = dict(id=42, repository={"id": 2}, head_repository={"id": 2},
-               path=".github/workflows/package-release.yml", event="workflow_dispatch",
-               head_sha=SHA, head_branch="main", display_title=f"Forge release / {token}")
+    run = dict(
+        id=42,
+        repository={"id": 2},
+        head_repository={"id": 2},
+        path=".github/workflows/package-release.yml",
+        event="workflow_dispatch",
+        head_sha=SHA,
+        head_branch="main",
+        display_title=f"Forge release / {token}",
+    )
     provider.runs.return_value = [run]
     provider.run.return_value = run
     monkeypatch.setattr(publication, "database", lambda: db)

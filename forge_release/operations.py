@@ -34,11 +34,19 @@ def approval(args: argparse.Namespace, request: Record) -> str:
             token,
         )
         if args.action in {"release", "prepare-release"}:
-            steps = ["Verify local qualification", *request.get("qualification", []),
-                     f"Fast-forward {request.get('target')} from {request.get('target_revision')}"]
+            steps = [
+                "Verify local qualification",
+                *request.get("qualification", []),
+                f"Fast-forward {request.get('target')} from {request.get('target_revision')}",
+            ]
             if request.get("publish"):
-                steps.extend(["Publish immutable package", "Synchronize consumer pins",
-                              "Certify enrolled consumers"])
+                steps.extend(
+                    [
+                        "Publish immutable package",
+                        "Synchronize consumer pins",
+                        "Certify enrolled consumers",
+                    ]
+                )
             challenge.plan = (
                 f"{args.repository} v{request.get('version')}\n"
                 f"Source {request.get('source')} @ {request.get('revision')}\n"
@@ -175,8 +183,9 @@ def monitor(
     *,
     display: ReleaseStatus | None = None,
     original_run: int | None = None,
+    include_recovery: bool = False,
 ) -> Record:
-    """Watch independently running jobs with bounded restartable polling."""
+    """Keep the legacy plain report separate from resumable session metadata."""
     if not runs or len(runs) > 100 or min(runs) < 1 or not 1 <= timeout <= 86400:
         raise ValueError("Supply 1–100 runs and timeout in 1–86400 seconds")
     watch: Record = {"repository": repo, "runs": runs, "revision": revision}
@@ -250,5 +259,7 @@ def monitor(
                     }
             record("monitor", repo, report)
             if complete or time.monotonic() - start >= timeout:
+                if plain and not include_recovery:
+                    return {key: report[key] for key in ("state", "elapsed", "runs")}
                 return report
             time.sleep(min(5, max(0, timeout - (time.monotonic() - start))))

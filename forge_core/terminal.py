@@ -25,12 +25,14 @@ from forge_core.redaction import sanitize
 def enabled() -> bool:
     """Keep automation and redirected streams untouched."""
     return (
-        sys.stdout.isatty() and sys.stderr.isatty()
+        sys.stdout.isatty()
+        and sys.stderr.isatty()
         and os.getenv("TERM") != "dumb"
         and not os.getenv("FORGE_TERMINAL_OWNER")
-        and not any(os.getenv(k, "").lower() in {"true", "1"} for k in (
-            "CI", "GITHUB_ACTIONS", "FORGE_STAGE_STREAM"
-        ))
+        and not any(
+            os.getenv(k, "").lower() in {"true", "1"}
+            for k in ("CI", "GITHUB_ACTIONS", "FORGE_STAGE_STREAM")
+        )
     )
 
 
@@ -88,19 +90,25 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
             done = theme.completed_count(phases.values())
             progress = theme.progress_label(done, len(phases)) if phases else "Starting"
             ordered = sorted(phases.items(), key=lambda item: item[1] not in {"RUN", "FAIL"})
-            stages = "\n".join(
-                f"{state}  {name}" for name, state in ordered[:max(1, height // 2 - 3)]
-            )
-
+            visible = ordered[: max(1, height // 2 - 3)]
+            stages = "\n".join(f"{state}  {name}" for name, state in visible)
             wide = width >= 104 and width >= height * 2
             rows = max(1, height - 6 if wide else height // 3)
             lines = tail(path, rows)
-            detail = Panel(Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
-                           title="Activity", border_style="cyan")
-            summary: RenderableType = status() if status else Panel(
-                Text(f"RUN  {title} | {progress}\n{stages}\nElapsed {time.monotonic() - started:.0f}s\n{path}"),
-                title="Forge CI", border_style="blue",
+            detail = Panel(
+                Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
+                title="Activity",
+                border_style="cyan",
             )
+            if status:
+                summary = status()
+            else:
+                elapsed = time.monotonic() - started
+                summary = Panel(
+                    Text(f"RUN  {title} | {progress}\n{stages}\nElapsed {elapsed:.0f}s\n{path}"),
+                    title="Forge CI",
+                    border_style="blue",
+                )
             if status and phases:
                 detail = Panel(Group(Text(f"Local stages {progress}"), detail))
             if wide:
@@ -125,8 +133,14 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
                 signal.signal(signal.SIGTERM, terminate)
             os.dup2(log.fileno(), 1)
             os.dup2(log.fileno(), 2)
-            with Live(get_renderable=frame, console=console, screen=True,
-                      redirect_stdout=False, redirect_stderr=False, refresh_per_second=4) as live:
+            with Live(
+                get_renderable=frame,
+                console=console,
+                screen=True,
+                redirect_stdout=False,
+                redirect_stderr=False,
+                refresh_per_second=4,
+            ) as live:
                 yield live
         finally:
             try:
