@@ -491,6 +491,7 @@ def reconcile_requirements(
     *,
     dry_run: bool,
     json_output: bool = False,
+    replace_local: bool = False,
 ) -> bool:
     """Resolve declared requirements together, preserving exact source pins."""
     targets: list[str] = []
@@ -534,9 +535,12 @@ def reconcile_requirements(
                 "source-mismatch",
                 "unverifiable",
             }
-            and repair_policy(dep, status) == "sync"
+            and (
+                repair_policy(dep, status) == "sync"
+                or (replace_local and repair_policy(dep, status) == "replace-local")
+            )
         ):
-            if not synchronize(dep, status, dry_run=False):
+            if not synchronize(dep, status, dry_run=False, replace_local=replace_local):
                 verified = False
                 continue
             status = inspect(dep)
@@ -757,7 +761,12 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 synchronize(dep, status, dry_run=True, replace_local=args.replace_local)
             resolved = True
         else:
-            resolved = reconcile_requirements(active, dry_run=args.dry_run, json_output=args.json)
+            resolved = reconcile_requirements(
+                active,
+                dry_run=args.dry_run,
+                json_output=args.json,
+                replace_local=args.replace_local,
+            )
         health: int | None = None
         if resolved and not args.dry_run:
             health = subprocess.run(
