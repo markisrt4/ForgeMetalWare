@@ -1363,7 +1363,10 @@ def _main(
 
                     from forge_ci_engine.monitor import StageMonitor
 
-                    monitor = StageMonitor(process.pid) if cache_stage == "pytest" else None
+                    monitor = StageMonitor(
+                        process.pid,
+                        emit=lambda message: renderer.output((message + "\n").encode()),
+                    )
                     if monitor:
                         monitor.start()
                     timer = threading.Timer(deadline, terminate_test, args=(process, expired))
