@@ -20,7 +20,8 @@ from urllib.parse import urlsplit
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from forge_ci.revision_sources import git_source, local_path
+from forge_ci.revision_sources import git_source, local_path, wheel_source
+from forge_core.archive_provenance import archive_digest
 from forge_core.qualification import normalize_extras
 
 COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.IGNORECASE)
@@ -40,6 +41,7 @@ class Dependency:
     revision: str = ""
     optional: bool = False
     project_requirement: bool = False
+    archive_sha256: str = ""
 
 
 @dataclass
@@ -86,18 +88,28 @@ def parse_requirement(value: str, *, optional: bool, extras: tuple[str, ...]) ->
         version = str(requirement.specifier)
         extra_suffix = f"[{','.join(sorted(requirement.extras))}]" if requirement.extras else ""
         value = f"{name}{extra_suffix} @ {url}" if url else f"{name}{extra_suffix}{version}"
-    source = revision = ""
+    source = revision = archive_sha256 = ""
     if url:
         if url.startswith("git+"):
             repository, _, revision = url[4:].rpartition("@")
             if not COMMIT.fullmatch(revision):
                 raise ValueError(f"{name} requires an exact Git commit")
             source = git_source(repository, declaration=True)
+        elif urlsplit(url).scheme == "https":
+            source, archive_sha256 = wheel_source(url)
         else:
             source = local_path(url).as_uri()
         if any(char.isspace() or ord(char) < 32 for char in url):
             raise ValueError(f"Invalid source for {name}")
-    return Dependency(normalize(name), value, version, source, revision.lower(), optional)
+    return Dependency(
+        normalize(name),
+        value,
+        version,
+        source,
+        revision.lower(),
+        optional,
+        archive_sha256=archive_sha256,
+    )
 
 
 def is_termux() -> bool:
@@ -175,7 +187,8 @@ def declarations(root: Path, extras: tuple[str, ...] = ()) -> dict[str, Dependen
                     previous.source,
                     previous.revision,
                     previous.version,
-                ) != (dep.source, dep.revision, dep.version):
+                    previous.archive_sha256,
+                ) != (dep.source, dep.revision, dep.version, dep.archive_sha256):
                     raise ValueError(f"Conflicting declarations for {dep.name}")
                 if previous is None or (not dep.optional and not previous.project_requirement):
                     result[dep.name] = replace(dep, project_requirement=project_requirement)
@@ -259,6 +272,18 @@ def compare_source(status: Status, dep: Dependency, direct: dict[str, object]) -
     if not isinstance(direct["archive_info"], dict):
         return "invalid-metadata"
     status.provenance = "archive"
+    if dep.archive_sha256:
+        if urlsplit(url).scheme == "file":
+            status.provenance = "local"
+        status.source = url
+        status.revision = archive_digest(direct["archive_info"])
+        if direct.get("subdirectory") is not None:
+            return "unverifiable"
+        if url != dep.source:
+            return "source-mismatch"
+        if not status.revision:
+            return "unverifiable"
+        return "matching" if status.revision == dep.archive_sha256 else "revision-mismatch"
     if urlsplit(url).scheme == "file":
         status.source = local_path(url).as_uri()
         status.provenance = "local"
@@ -289,7 +314,7 @@ def inspect(dep: Dependency) -> Status:
     """Inspect the distribution selected by the current Python interpreter."""
     status = Status(
         dep.name,
-        dep.revision or dep.source or dep.version or "installed",
+        dep.revision or dep.archive_sha256 or dep.source or dep.version or "installed",
         optional=dep.optional,
     )
     try:
@@ -502,7 +527,7 @@ def reconcile_requirements(
     for dep, previous in statuses:
         status = inspect(dep)
         if (
-            dep.revision
+            (dep.revision or dep.archive_sha256)
             and status.result
             in {
                 "revision-mismatch",
