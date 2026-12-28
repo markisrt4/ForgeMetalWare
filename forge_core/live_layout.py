@@ -241,7 +241,7 @@ def dashboard(self: LiveReport) -> Any:
         parts = []
         for key, label, scale, unit in (
             ("tree_cpu_percent", "Tree CPU", 1, "%"),
-            ("available_bytes", "RAM free", 1024**2, " MiB"),
+            ("available_bytes", "RAM avail", 1024**2, " MiB"),
             ("tree_rss_bytes", "Tree RSS", 1024**2, " MiB"),
             ("temperature_c", "Temp", 1, " C"),
         ):
@@ -369,7 +369,7 @@ def dashboard(self: LiveReport) -> Any:
                 if self.native_progress
                 else []
             ),
-            *(pytest_progress if self.show_pytest else []),
+            *(pytest_progress if self.show_pytest and self.pytest_active else []),
             panel(activity, title="Recent activity", height=activity_height),
             rich_text(
                 "Cancelling... Ctrl+C to force termination"
