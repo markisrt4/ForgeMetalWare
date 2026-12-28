@@ -207,7 +207,18 @@ def performance_api() -> ModuleType:
     """Optional dependency, including compatibility with older platform installs."""
     from importlib import import_module
 
-    return import_module("forge_platform.performance")
+    api = import_module("forge_platform.performance")
+    required = (
+        "LinuxPerformanceBackend",
+        "resource_bounds",
+        "difference",
+        "SamplingConfig",
+        "sample_periodically",
+    )
+    missing = [name for name in required if not callable(getattr(api, name, None))]
+    if missing or not hasattr(api, "ALL_CATEGORIES"):
+        raise ImportError("Incompatible forge-platform performance API")
+    return api
 
 
 def platform_capacity() -> Capacity:
