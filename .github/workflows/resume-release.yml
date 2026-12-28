@@ -1,7 +1,12 @@
 name: Resume release rollout
+run-name: Resume release / ${{ inputs.request_id || inputs.certification_run_id }}
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: Optional recovery dispatch correlation
+        required: false
+        type: string
       version:
         description: Existing published release version
         required: true
