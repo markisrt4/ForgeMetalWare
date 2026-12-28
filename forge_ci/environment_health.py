@@ -15,7 +15,7 @@ from pathlib import Path
 from forge_ci.environment import baseline_path, in_host_runtime, is_termux
 from forge_ci_engine.environment import fingerprint
 from forge_core.clipboard import clipboard_command
-from forge_core.qualification import provisioned_extras as provisioned_extras
+from forge_core.qualification import provisioned_extras as provisioned_extras  # noqa: PLC0414
 from forge_core.toolchain import tool_versions
 
 
