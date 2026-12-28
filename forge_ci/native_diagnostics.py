@@ -67,10 +67,14 @@ def run_logged(
         runner = run_owned
         renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
+            live_sink = renderer.performance_sink()
+
             def telemetry(message: str) -> None:
-                if not message.startswith("Forge live "):
+                if message.startswith("Forge live "):
+                    live_sink(message)
+                else:
                     summaries.append(message)
-                renderer.performance(message)
+                    renderer.performance(message)
 
             kwargs["telemetry"] = telemetry
             kwargs["start_monitor"] = start_stage_monitor
