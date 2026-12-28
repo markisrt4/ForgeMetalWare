@@ -34,6 +34,9 @@ class LiveReport(LiveProgress):
         provisioning: bool = False,
     ) -> None:
         super().__init__(stages, provisioning)
+        self.performance_latest: dict[str, Any] = {}
+        self.performance_records: list[dict[str, Any]] = []
+        self.performance_stage = ""
         self.parent = active_report.get()
         self.live: Any = None
         self.input_fd: int | None = None
@@ -206,6 +209,8 @@ class LiveReport(LiveProgress):
                 self.error_excerpt or "Inspect the full diagnostic log."
             )
         if event.outcome == "RUN":
+            self.performance_stage = event.name
+            self.performance_latest = {}
             if self.revalidating:
                 self.failure_details.pop(event.name, None)
             self.error_excerpt = ""
@@ -245,6 +250,28 @@ class LiveReport(LiveProgress):
         else:
             self.capture_activity((message + "\n").encode())
             self.refresh()
+
+    def performance(self, message: str) -> None:
+        """Receive telemetry separately from subprocess output decoding."""
+        if message.startswith(("Forge live ", "Forge peaks ")):
+            _, _, payload = message.partition(" ")
+            kind, _, payload = payload.partition(" ")
+            try:
+                data = json.loads(payload)
+            except ValueError:
+                return
+            if not isinstance(data, dict):
+                return
+            if kind == "live":
+                self.performance_latest = data
+            elif len(self.performance_records) < 1024:
+                self.performance_records.append(
+                    {"stage": self.performance_stage, "report": data}
+                )
+        if self.parent is not None:
+            self.parent.performance(message)
+        elif self.live is None:
+            print(message, flush=True)
 
     def output(self, chunk: bytes) -> None:
         """Display recent output or stream it in plain mode."""
