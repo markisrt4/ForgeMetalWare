@@ -131,6 +131,8 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
             priorities[index] = -1
         elif (
             passed_test(line)
+            or re.fullmatch(r"\s*\S+\.py::\S+.*", line)
+            and not re.search(r"\s(?:FAILED|ERROR)\b", line)
             or routine_build(line)
             or line.startswith(("+ ", "Stage completed:", "FORGE_TEST ", "\x1eFORGE_TEST "))
         ):

@@ -86,9 +86,7 @@ def test_checkout_mismatch_live_diagnostic(
     from forge_ci import environment_health
     from forge_core.live_progress import LiveProgress
 
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "forge-ci"\nversion = "0.12.6"\n'
-    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "forge-ci"\nversion = "0.12.6"\n')
     monkeypatch.setattr(environment_health.metadata, "version", lambda name: "0.12.5")
     assert environment_health.verify_checkout_version(tmp_path) == 1
     progress = LiveProgress(None, True)

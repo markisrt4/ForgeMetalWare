@@ -183,3 +183,17 @@ def test_shared_failure_selection() -> None:
     report.capture_activity(b"+ python -m pytest\n" + raw.encode())
     assert report.error_excerpt == "FAILED tests/a.py::test_real"
     assert failure_excerpt(raw) == failed_diagnostics(raw) == [report.error_excerpt]
+
+
+def test_scheduling_noise_cannot_displace_failure() -> None:
+    """Prioritize the actual failure over bare verbose pytest scheduling lines."""
+    from forge_core.diagnostics import fit_report
+
+    raw = (
+        b"tests/test_error_handler.py::test_failure_simulation \n" * 2000
+        + b"E   AssertionError: actual failure\n"
+        + b"FAILED tests/test_api.py::test_actual\n"
+    )
+    report = fit_report(raw, 512)
+    assert b"AssertionError: actual failure" in report
+    assert b"FAILED tests/test_api.py::test_actual" in report

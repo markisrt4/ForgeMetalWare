@@ -83,7 +83,7 @@ class LiveProgress:
         if not self.error_excerpt and re.search(
             r"(?:\b(?:ModuleNotFoundError|ImportError|RuntimeError|ValueError):"
             r"|^Would reformat:|: \d+ lines \(limit \d+\)|^E\s+(?:assert\b|AssertionError\b)"
-            r"|\b(?:fatal error|error):|^(?:FAILED|ERROR)\s|\] (?:FAILED|ERROR) |\.py::.* (?:FAILED|ERROR) \[)",
+            r"|\b(?i:fatal error|error):|^(?:FAILED|ERROR)\s|\] (?:FAILED|ERROR) |\.py::.* (?:FAILED|ERROR) \[)",
             clean,
         ):
             self.error_excerpt = clean[:512]
