@@ -4,6 +4,7 @@ from types import ModuleType
 
 import pytest
 
+from forge_ci.performance_report import render
 from forge_ci_engine.monitor import StageMonitor
 from forge_core.executions import performance_by_stage, performance_summary
 from forge_core.live_report import LiveReport, StageEvent
@@ -91,3 +92,26 @@ def test_partial_sampling_coverage() -> None:
     assert result["sample_intervals"] == 12
     assert result["partial_tree_intervals"] == 12
     assert result["utilization"] == {}
+
+
+def test_history_presentation() -> None:
+    output = render(
+        [
+            {"adapter": "python", "revision": "abc", "status": 0},
+            {
+                "adapter": "native",
+                "performance": {
+                    "stages": {
+                        "build": {
+                            "samples": 13,
+                            "sample_intervals": 12,
+                            "partial_tree_intervals": 12,
+                        }
+                    }
+                },
+            },
+        ]
+    )
+    assert "No retained performance observations" in output
+    assert "partial tree intervals 12/12" in output
+    assert "Sampled tree CPU: unavailable" in output
