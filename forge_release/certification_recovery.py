@@ -9,9 +9,7 @@ from forge_release.provider import Provider
 from forge_release.release_status import ReleaseStatus
 
 
-def resume_certification(
-    provider: Provider, args: argparse.Namespace, policy: Record
-) -> Record:
+def resume_certification(provider: Provider, args: argparse.Namespace, policy: Record) -> Record:
     """Bind recovery to the original published revision and current engine."""
     if args.repository != policy.get("distribution"):
         raise ValueError("Recovery requires the configured distribution repository")
