@@ -170,7 +170,7 @@ def observe_publication(
             if number is None:
                 raise ValueError("Publication unresolved. Inspect request " + correlation)
         publication_key(store, provider, key)
-    report = dict(revision=revision, version=version, run_id=number, request=correlation)
+    report = {"revision": revision, "version": version, "run_id": number, "request": correlation}
     return finish_publication(provider, report, timeout, plain, None)
 
 

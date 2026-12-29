@@ -127,7 +127,7 @@ def approved() -> argparse.Namespace:
 
 
 def test_only_publish_integrated_candidate(hosted) -> None:
-    provider, plan, row = hosted
+    provider, plan, _row = hosted
     args = approved()
     provider.dispatch.assert_not_called()
     result = product.publish_product(args)
@@ -151,7 +151,7 @@ def test_only_publish_integrated_candidate(hosted) -> None:
 
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_reconcile_uncertain(hosted, interrupt: bool) -> None:
-    provider, plan, row = hosted
+    provider, _plan, row = hosted
     args = approved()
     provider.dispatch.side_effect = KeyboardInterrupt if interrupt else OSError("timeout")
     if interrupt:
@@ -179,7 +179,7 @@ def test_reconcile_uncertain(hosted, interrupt: bool) -> None:
     ],
 )
 def test_reject_unrelated_run(hosted, key, value) -> None:
-    provider, plan, row = hosted
+    provider, _plan, row = hosted
     row[key] = value
     with pytest.raises(ValueError, match="identity"):
         product.publish_product(approved())
@@ -187,7 +187,7 @@ def test_reject_unrelated_run(hosted, key, value) -> None:
 
 
 def test_changed_approval_and_target(hosted) -> None:
-    provider, plan, row = hosted
+    provider, plan, _row = hosted
     args = approved()
     plan["workflows"][WORKFLOW]["definition_sha"] = "f" * 40
     with pytest.raises(ApprovalRequired):
@@ -237,7 +237,7 @@ def test_unregistered_default_workflow(hosted) -> None:
     ],
 )
 def test_anchored_assets(hosted, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
-    provider, plan, row = hosted
+    provider, plan, _row = hosted
     provider.releases.return_value = [
         {
             "tag_name": TAG,
@@ -349,7 +349,7 @@ def test_bounded_pipe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delta: in
 
 
 def test_immutable_observation(hosted) -> None:
-    provider, plan, row = hosted
+    provider, _plan, _row = hosted
     args = approved()
     product.publish_product(args)
     product.verify_assets.return_value = {"release_id": 22, "tag_revision": SHA}
@@ -360,7 +360,7 @@ def test_immutable_observation(hosted) -> None:
 
 
 def test_failure_is_not_retry_authority(hosted) -> None:
-    provider, plan, row = hosted
+    provider, _plan, row = hosted
     row["conclusion"] = "failure"
     args = approved()
     for _ in range(2):
@@ -369,7 +369,7 @@ def test_failure_is_not_retry_authority(hosted) -> None:
 
 
 def test_tag_appearing_before_dispatch(hosted, monkeypatch: pytest.MonkeyPatch) -> None:
-    provider, plan, row = hosted
+    provider, _plan, _row = hosted
     args = approved()
     monkeypatch.setattr(product, "request", Mock(return_value=[{"ref": "refs/tags/" + TAG}]))
     assert product.publish_product(args)["publication"] == "publication-unresolved"
@@ -386,7 +386,7 @@ def test_lightweight_tag(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_devcore_uses_combined_adapter(hosted) -> None:
-    provider, plan, row = hosted
+    provider, _plan, _row = hosted
     context = product.resolve.return_value
     context.contract_source = product.BUILTIN
     with pytest.raises(ValueError, match="DevCore"):
