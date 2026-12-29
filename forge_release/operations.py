@@ -76,6 +76,8 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 f"Source {request.get('source')} @ {request.get('revision')}\n"
                 + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
             )
+        if args.action == "configure-profile":
+            challenge.plan = f"Enroll {args.repository} in {request['profile']} using {request['distribution']}\nTarget {request['target']} | Gates {request['qualification']}\nWrite {request['path']}"
         if args.action == "publish-only":
             workflow = request["publication"]["workflow"]
             challenge.plan = (

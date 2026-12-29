@@ -53,7 +53,9 @@ def enrolled(policy: Record, repository: str) -> bool:
     return owner == policy.get("owner") and product in policy.get("repositories", {})
 
 
-def select_profile(repository: str, explicit: str | None = None) -> tuple[str, Record]:
+def select_profile(
+    repository: str, explicit: str | None = None, *, interactive: bool = False
+) -> tuple[str, Record]:
     """Honor CLI and environment overrides before considering automatic matches."""
     override = explicit or os.getenv("FORGE_PROFILE")
     if override:
@@ -68,6 +70,16 @@ def select_profile(repository: str, explicit: str | None = None) -> tuple[str, R
             ) from exc
         if enrolled(policy, repository):
             matches[key] = policy
+    if len(matches) > 1 and interactive:
+        names = list(matches)
+        for number, key in enumerate(names, 1):
+            print(f"{number}. {key}")
+        answer = input("Select release profile by name or number: ").strip()
+        if answer not in matches and answer.isdecimal() and 1 <= int(answer) <= len(names):
+            answer = names[int(answer) - 1]
+        if answer not in matches:
+            raise ValueError("Choose a listed profile or pass --profile NAME")
+        return answer, matches[answer]
     if len(matches) > 1:
         raise ValueError(
             f"Ambiguous profiles for {repository}: {', '.join(matches)}. Select --profile NAME."

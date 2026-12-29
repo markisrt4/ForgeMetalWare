@@ -46,6 +46,7 @@ ACTIONS = (
     "releases",
     "candidate",
     "contract",
+    "configure-profile",
     "preflight",
     "retire",
     "publish-only",
@@ -115,6 +116,7 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--approve")
     parser.add_argument("--dist", type=Path, default=Path("dist"))
     parser.add_argument("--profile")
+    parser.add_argument("--distribution", default="", help="Distribution for configure-profile")
     parser.add_argument("--bump", choices=("patch", "minor", "major"))
     parser.add_argument("--version")
     parser.add_argument("--hosted", action="store_true")
@@ -397,6 +399,10 @@ def execute(args: argparse.Namespace) -> Record:
     """Discover product policy only for release planning and execution."""
     from forge_release.contracts import FILENAME
 
+    if args.action == "configure-profile":
+        from forge_release.profile_setup import configure
+
+        return configure(args, Path.cwd())
     if args.action == "retire":
         from forge_release.discovery import resolve
         from forge_release.retirement import retire
@@ -503,6 +509,20 @@ def console(arguments: list[str]) -> int:
     """Emit sanitized reports and preserve operational failures across restarts."""
     args = options(arguments or ["dashboard"])
     try:
+        if args.action in {
+            "dashboard",
+            "advanced-dashboard",
+            "release",
+            "prepare-release",
+            "prepare-candidate",
+            "preflight",
+            "contract",
+            "retire",
+            "publish-only",
+        }:
+            from forge_release.profile_setup import choose
+
+            choose(args, Path.cwd())
         if args.action == "dashboard":
             from forge_release.simple_ui import simple_dashboard
 

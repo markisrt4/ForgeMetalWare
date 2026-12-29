@@ -1019,3 +1019,23 @@ def test_terminal_reopen_and_refresh(product: Path, monkeypatch: pytest.MonkeyPa
     releases[0]["id"] = 6
     assert not snapshot(resolve(product), provider, releases)["completed"]
     provider.dispatch.assert_not_called()
+
+
+def test_guided_profile(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    args = console.options(
+        ["configure-profile", "--profile", "other", "--distribution", "acme/devcore", "--json"]
+    )
+    with pytest.raises(ApprovalRequired) as challenge:
+        console.execute(args)
+    args.approve = challenge.value.token
+    assert console.execute(args)["state"] == "configured"
+    with pytest.raises(ValueError, match="unused"):
+        console.execute(args)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        resolve(product)
+    monkeypatch.setattr("builtins.input", lambda _: "2")
+    assert select_profile(PRODUCT, interactive=True)[0] == "other"
+    monkeypatch.setenv("FORGE_PROFILE", "acme")
+    assert select_profile(PRODUCT, interactive=True)[0] == "acme"
+    assert select_profile(PRODUCT, "other", interactive=True)[0] == "other"
+    assert not git(product, "status", "--porcelain")
