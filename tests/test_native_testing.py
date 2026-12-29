@@ -14,7 +14,8 @@ import pytest
 from forge_ci.cli_arguments import native_selection, quality_parser
 from forge_ci.native_build import build
 from forge_ci.native_ctest import discover, results, select
-from forge_ci.native_dependencies import dependencies, testing_policy as policy_for
+from forge_ci.native_dependencies import dependencies
+from forge_ci.native_dependencies import testing_policy as policy_for
 from forge_ci.native_incremental import selected_tests
 from forge_ci.native_matrix import run
 from forge_ci.native_quality import test_native as execute
@@ -39,7 +40,10 @@ def test_provision_once(termux: bool) -> None:
     policy = {"gtest": "system", "gmock": True}
     with (
         patch("forge_ci.native_dependencies.is_termux", return_value=termux),
-        patch("forge_ci.native_dependencies.platform_tool", side_effect=lambda name: name if name != "apt-cache" else None),
+        patch(
+            "forge_ci.native_dependencies.platform_tool",
+            side_effect=lambda name: name if name != "apt-cache" else None,
+        ),
         patch("forge_ci.native_dependencies.subprocess.run") as probe,
         patch("forge_ci.native_dependencies.run_logged") as install,
     ):
@@ -126,7 +130,7 @@ def test_junit_counts_and_corruption(tmp_path: Path) -> None:
     report = (
         '<testsuite tests="4" time="2" failures="1" skipped="1" disabled="1">'
         '<testcase name="pass" status="run" time="1"/>'
-        '<testcase name="mock" status="run" time="1"><failure/></testcase>'
+        '<testcase name="mock" status="fail" time="1"><failure message="Failed"/></testcase>'
         '<testcase name="skip" status="notrun" time="0"><skipped/></testcase>'
         '<testcase name="off" status="disabled" time="0"/></testsuite>'
     )
@@ -139,10 +143,53 @@ def test_junit_counts_and_corruption(tmp_path: Path) -> None:
         report.replace("mock", "pass"),
         report.replace('time="1"', 'time="nan"'),
         report.replace('failures="1"', 'failures="0"'),
+        report.replace('disabled="1"', 'disabled="0"'),
+        report.replace('skipped="1"', 'skipped="2"'),
+        report.replace('status="fail"', 'status="run"'),
+        report.replace('status="fail"', 'status="notrun"'),
+        report.replace('<failure message="Failed"/>', ""),
+        report.replace("<skipped/>", ""),
+        report.replace("<skipped/>", "<skipped/><failure/>"),
+        report.replace('status="notrun"', 'status="run"'),
+        report.replace(
+            'status="disabled" time="0"/>', 'status="disabled" time="0"><skipped/></testcase>'
+        ),
     ):
         xml.write_text(invalid)
         with pytest.raises(ValueError):
             results(xml, names, {"off"})
+
+
+@pytest.mark.parametrize("reason", ["Failed", "Timeout", "SEGFAULT"])
+def test_ctest_failure_with_zero_exit(tmp_path: Path, reason: str) -> None:
+    """A valid failing report still fails the gate if the process reports success."""
+    target = tmp_path / "build/forge-ci"
+    target.mkdir(parents=True)
+    (target / "CTestTestfile.cmake").touch()
+    tests = inventory(tmp_path, [entry("case"), entry("ok")])
+
+    def write_failure(
+        runner: Any, command: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        path = Path(command[command.index("--output-junit") + 1])
+        path.write_text(
+            '<testsuite tests="2" failures="1" disabled="0" skipped="0" time="0">'
+            '<testcase name="ok" status="run" time="0.1"/>'
+            '<testcase name="case" status="fail" time="0.1">'
+            f'<failure message="{reason}"/></testcase></testsuite>'
+        )
+        return subprocess.CompletedProcess(command, 0)
+
+    with (
+        patch("forge_ci.native_quality.platform_tool", return_value="ctest"),
+        patch("forge_ci.native_ctest.discover", return_value=tests),
+        patch("forge_ci.native_quality.run_logged", side_effect=write_failure),
+    ):
+        assert execute(tmp_path, {}, mandatory=True) != 0
+    summary = results(target / "forge-ci-tests.xml", {"case", "ok"}, set())
+    assert summary["failures"] == 1
+    assert summary["passed"] == 1
+    assert summary["cases"][1]["outcome"] == "failures"
 
 
 def test_fresh_output_and_resources(tmp_path: Path) -> None:

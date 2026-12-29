@@ -84,9 +84,9 @@ def run_logged(
 ) -> subprocess.CompletedProcess[Any]:
     """Capture native tool output when a diagnostic session is active."""
     summaries: list[str] = []
+    renderer = _active_renderer.get()
     if runner is _standard_runner:
         runner = run_owned
-        renderer = _active_renderer.get()
         if renderer is not None and (kwargs.get("env") or {}).get("FORGE_STAGE_STREAM") != "1":
             live_sink = renderer.performance_sink()
 
@@ -103,15 +103,14 @@ def run_logged(
     if log is None:
         return runner(command, **kwargs)
     heading = "+ " + shlex.join(command)
-    renderer = _active_renderer.get()
-    if renderer:
+    if renderer is not None:
         renderer.output((command_summary(heading) + "\n").encode())
     else:
         print(command_summary(heading), flush=True)
     log.write((heading + "\n").encode())
     log.flush()
     try:
-        return run_followed(log, _active_renderer.get(), runner, command, **kwargs)
+        return run_followed(log, renderer, runner, command, **kwargs)
     finally:
         for summary in summaries:
             log.write((summary + "\n").encode())
