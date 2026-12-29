@@ -90,7 +90,9 @@ def test_retirement_guards(candidate, risk, monkeypatch):
     elif risk == "remote":
         row["commit"]["sha"] = "b" * 40
     elif risk == "local":
-        retirement.git.side_effect = ["", "b" * 40]
+        retirement.git.side_effect = lambda root, cmd, *a, **kw: (
+            "b" * 40 if cmd == "show-ref" else ""
+        )
     elif risk == "default":
         provider.identity.return_value["default_branch"] = "candidate"
     elif risk == "incomplete":
