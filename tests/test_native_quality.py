@@ -75,3 +75,46 @@ def test_real_analysis(tmp_path: Path) -> None:
     subprocess.run(["git", "add", "src/main.c"], cwd=tmp_path, check=True)
     assert build(tmp_path, {}) == 0
     assert analyze(tmp_path, ["src"], {}) == 0
+
+
+def test_parallel_failures_are_ordered(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = tmp_path / "build/forge-ci"
+    target.mkdir(parents=True)
+    files = [tmp_path / name for name in ("b.c", "a.c", "c.c")]
+    (target / "compile_commands.json").write_text(
+        json.dumps([{"directory": str(tmp_path), "file": p.name} for p in files])
+    )
+    with (
+        patch("forge_ci.native_quality.sources", return_value=files),
+        patch("forge_ci.native_quality.platform_tool", return_value="clang-tidy"),
+        patch("forge_ci.native_quality.native_workers", return_value=2),
+        patch("forge_ci.native_quality.run_logged") as runner,
+    ):
+        runner.return_value = subprocess.CompletedProcess([], 1, b"error")
+        assert analyze(tmp_path, [], {}) == 1
+        assert runner.call_count == 3
+    log = capsys.readouterr().out
+    assert log.index("a.c") < log.index("b.c") < log.index("c.c")
+
+
+def test_cancelled_analysis_stops_queue_and_discards_successes(tmp_path: Path) -> None:
+    target = tmp_path / "build/forge-ci"
+    target.mkdir(parents=True)
+    files = [tmp_path / name for name in ("a.c", "b.c", "c.c")]
+    (target / "compile_commands.json").write_text(
+        json.dumps([{"directory": str(tmp_path), "file": p.name} for p in files])
+    )
+    with (
+        patch("forge_ci.native_quality.sources", return_value=files),
+        patch("forge_ci.native_quality.platform_tool", return_value="clang-tidy"),
+        patch("forge_ci.native_quality.native_workers", return_value=1),
+        patch("forge_ci.native_quality.tidy_key", side_effect=["a", "b", "c"]),
+        patch("forge_ci.native_quality.run_logged") as runner,
+    ):
+        runner.side_effect = [
+            subprocess.CompletedProcess([], 0, b""),
+            subprocess.CompletedProcess([], 130, b""),
+        ]
+        assert analyze(tmp_path, [], {}, smart=True) == 130
+        assert runner.call_count == 2
+        assert not (target / ".forge-tidy").exists()

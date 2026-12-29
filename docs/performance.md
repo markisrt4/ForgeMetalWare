@@ -6,3 +6,7 @@ undeclared configure inputs. Local ccache defaults its base directory to the
 checkout and checks compiler content. Mandatory matrices always configure fresh,
 disable compiler caching and execute every variant. EQUIVALENT identifies a
 local Termux alias with matching driver plans and variant settings.
+
+Analysis schedules bounded batches, emits diagnostics in source order, and
+collects ordinary failures across all batches. Interrupts cancel owned process
+groups and prevent publication of new analysis results.

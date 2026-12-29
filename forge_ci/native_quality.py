@@ -8,7 +8,9 @@ import re
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from forge_ci.environment import platform_tool
@@ -48,20 +50,63 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
     confirmed: dict[Path, bytes] = {}
     cache = target / ".forge-tidy"
     smart = smart and not cache.is_symlink()
+    pending: list[tuple[Path, str | None]] = []
     for path in files:
         key = tidy_key(database, path, executable, hashes) if smart else None
         if key and (cache / key).is_file() and not (cache / key).is_symlink():
             hits += 1
-            continue
-        result = run_logged(
-            subprocess.run,
-            [executable, "-p", str(target), "--warnings-as-errors=*", str(path)],
-            cwd=root,
-            check=False,
-        )
-        if result.returncode:
-            status = 1
-        elif key and key == tidy_key(database, path, executable, confirmed):
+        else:
+            pending.append((path, key))
+
+    cancelled = Event()
+
+    def check(path: Path) -> tuple[int, bytes]:
+        if cancelled.is_set():
+            return 130, b""
+        try:
+            result = run_logged(
+                subprocess.run,
+                [executable, "-p", str(target), "--warnings-as-errors=*", str(path)],
+                cwd=root,
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                cancelled=cancelled,
+            )
+        except OSError as exc:
+            return 1, f"{path}: {exc}".encode()
+        if result.returncode in (130, -2):
+            cancelled.set()
+        return result.returncode, result.stdout
+
+    successful = []
+    if pending:
+        workers = min(len(pending), native_workers(settings, "analysis"))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            try:
+                # Bound queued output as well as the number of active tools.
+                for start in range(0, len(pending), workers):
+                    batch = pending[start : start + workers]
+                    jobs = [pool.submit(check, path) for path, _ in batch]
+                    for (path, key), job in zip(batch, jobs, strict=True):
+                        code, output = job.result()
+                        if cancelled.is_set():
+                            return 130
+                        if output:
+                            progress(output.decode(errors="replace").rstrip())
+                        if code:
+                            progress(f"clang-tidy failed ({code}): {path}")
+                            status = 1
+                        elif key:
+                            successful.append((path, key))
+            except KeyboardInterrupt:
+                cancelled.set()
+                return 130
+            finally:
+                cancelled.set()
+
+    for path, key in successful:
+        if key == tidy_key(database, path, executable, confirmed) and not cache.is_symlink():
             cache.mkdir(exist_ok=True)
             try:
                 (cache / key).touch(exist_ok=False)

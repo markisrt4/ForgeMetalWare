@@ -7,6 +7,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable
+from threading import Event
 from typing import Any
 
 
@@ -59,6 +60,7 @@ def run_owned(
     *,
     timeout: float | None = None,
     check: bool = False,
+    cancelled: Event | None = None,
     on_cancel: Callable[[], None] | None = None,
     input: str | bytes | None = None,
     telemetry: Callable[[str], None] | None = None,
@@ -88,7 +90,20 @@ def run_owned(
                         finish_monitor = monitor.finish
                 except Exception:  # noqa: BLE001, S110
                     pass  # Optional monitoring must not prevent command execution.
-            stdout, stderr = process.communicate(input=input, timeout=timeout)
+            if cancelled is None:
+                stdout, stderr = process.communicate(input=input, timeout=timeout)
+            else:
+                deadline = None if timeout is None else time.monotonic() + timeout
+                while True:
+                    if cancelled.is_set():
+                        raise KeyboardInterrupt
+                    try:
+                        stdout, stderr = process.communicate(input=input, timeout=0.1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        input = None
+                        if deadline is not None and time.monotonic() >= deadline:
+                            raise
         except KeyboardInterrupt:
             try:
                 if on_cancel is not None:
