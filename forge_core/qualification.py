@@ -34,6 +34,8 @@ def provisioned_extras(root: Path) -> tuple[str, ...] | None:
     if len(lines) == 1:
         return None
     if len(lines) != 2:
-        raise ValueError("Invalid qualification receipt; rerun setup")
+        from forge_core.quality_environment import setup_action
+
+        raise ValueError(f"Invalid qualification receipt. Run forge-ci {setup_action(root)}")
     values = json.loads(lines[1])
     return normalize_extras(values)

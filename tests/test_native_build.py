@@ -17,6 +17,8 @@ from forge_ci.native_build import build
         {"directory": "."},
         {"jobs": 0},
         {"jobs": True},
+        {"memory_mib": False},
+        {"memory_mib": 0},
         {"compiler": "unknown"},
         {"configuration": "unknown"},
         {"warnings_as_errors": "yes"},

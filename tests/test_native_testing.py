@@ -21,6 +21,7 @@ from forge_ci.native_incremental import selected_tests
 from forge_ci.native_matrix import run
 from forge_ci.native_quality import test_native as execute
 from forge_core.live_progress import LiveProgress, StageEvent
+from forge_core.resources import Capacity
 
 
 @pytest.mark.parametrize("policy", [{}, {"gtest": "project", "gmock": True}])
@@ -213,15 +214,16 @@ def test_fresh_output_and_resources(tmp_path: Path) -> None:
     with (
         patch("forge_ci.native_quality.platform_tool", return_value="ctest"),
         patch("forge_ci.native_ctest.discover", return_value=tests),
-        patch("forge_ci.native_quality.detect") as capacity,
+        patch(
+            "forge_ci.native_diagnostics.detect",
+            return_value=Capacity(8, 8, 8, 2, 8192, 0, 0, False, False, False),
+        ),
         patch("forge_ci.native_quality.run_logged") as runner,
     ):
-        capacity.return_value.workers.return_value = 2
         runner.return_value.returncode = 0
         with pytest.raises(ValueError, match="Missing fresh"):
             execute(tmp_path, {"jobs": 4, "testing": {"memory_mib": 512, "timeout": 7}})
         assert not report.exists()
-        capacity.return_value.workers.assert_called_once_with(4, 512)
         command = runner.call_args.args[1]
         assert command[command.index("--parallel") + 1] == "2"
         assert command[command.index("--timeout") + 1] == "7"
@@ -354,3 +356,41 @@ def test_qualification_needs_fresh_execution() -> None:
         }
         with pytest.raises(ValueError, match="unsuccessful"):
             check_stages({"language": "c", "stages": stages, "stage_digest": fingerprint(stages)})
+
+
+def test_native_workload_budgets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci import native_diagnostics as diagnostics
+    from forge_ci.native_policy import parse_native_policy
+
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    host = Capacity(12, 10, 8, None, 2048, 0, 0, False, False, False, True, 42000)
+    monkeypatch.setattr(diagnostics, "detect", lambda: host)
+    records: list[dict[str, Any]] = []
+    token = diagnostics._allocations.set(records)
+    try:
+        assert diagnostics.native_workers({}, "build") == 3
+        assert diagnostics.native_workers({}, "ctest") == 6
+        config = {
+            "schema_version": 1,
+            "language": "cpp",
+            "native": {
+                "source_roots": ["."],
+                "build": {"jobs": 5, "memory_mib": 768},
+                "testing": {"memory_mib": 128},
+            },
+        }
+        settings = parse_native_policy(tmp_path, config, quality_parser(), workers="7").variants[0]
+        assert diagnostics.native_workers(settings, "build") == 2
+        assert diagnostics.native_workers(settings, "ctest") == 5
+        serial = parse_native_policy(tmp_path, config, quality_parser(), workers="1").variants[0]
+        assert diagnostics.native_workers(serial, "ctest") == 1
+    finally:
+        diagnostics._allocations.reset(token)
+    assert [row["memory_mib"] for row in records] == [512, 256, 768, 128, 128]
+    assert records[2]["limiting_factors"] == ("memory",)
+    assert records[3]["requested"] == 7
+    assert records[3]["configured"] == records[3]["allocated"] == 5
+    assert records[3]["capacity"]["available_mib"] == 2048
+    assert records[3]["reserve_mib"] == 512
+    assert records[4]["limiting_factors"] == ("requested",)
+    assert json.loads(json.dumps(records))[0]["workload"] == "build"

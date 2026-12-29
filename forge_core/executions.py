@@ -143,6 +143,7 @@ def record(
     *,
     performance: list[dict[str, Any]] | None = None,
     native_tests: list[dict[str, Any]] | None = None,
+    native_allocations: list[dict[str, Any]] | None = None,
 ) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
     after = revision(root)
@@ -186,6 +187,7 @@ def record(
                 {
                     "adapter": adapter,
                     **({"native_tests": native_tests} if native_tests else {}),
+                    **({"native_allocations": native_allocations} if native_allocations else {}),
                     "profile": profile,
                     "revision": initial,
                     "final_revision": after[0],

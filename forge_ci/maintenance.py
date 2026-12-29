@@ -30,6 +30,27 @@ from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent, active_report
 
 
+def _native_format_default(root: Path) -> bool:
+    """Limit implicit formatting to a clean checkout with an owned style and policy."""
+    from forge_ci.language import repository_language
+
+    if any(
+        os.getenv(key) for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+    ):
+        return False
+    if (root / POLICY).exists() or (root / POLICY).is_symlink() or not (root / ".git").exists():
+        return False
+    for name in (".clang-format", "forge-ci.toml"):
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            return False
+    return (
+        repository_language(root) in {"c", "cpp", "mixed"}
+        and not status(root)
+        and {".clang-format", "forge-ci.toml"} <= inventory(root)
+    )
+
+
 def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) -> bool:
     """Select maintenance only for complete local invocations with policy authority."""
     requested = args.autonomous or args.dry_run
@@ -42,9 +63,10 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
     path = root / POLICY
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError(f"Unsafe maintenance policy {POLICY} ({kind(root, POLICY)})")
-    if not path.exists():
-        if requested:
-            raise ValueError(f"Missing {POLICY}")
+    managed = path.exists()
+    if not managed and requested:
+        raise ValueError(f"Missing {POLICY}")
+    if not managed and (args.action != "validate" or args.push):
         return False
     if (
         args.sync
@@ -62,6 +84,8 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
         return False
     if args.include_existing or (args.push and args.dry_run):
         raise ValueError("Maintenance requires clean publication scope")
+    if not managed:
+        return _native_format_default(root)
     settings = tomllib.loads(path.read_text())
     if args.push and settings.get("publish") is not True:
         raise ValueError("Publication authority denied")
@@ -72,17 +96,22 @@ def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) 
     return True
 
 
-def policy(root: Path, *, local: bool = False) -> dict[str, Any]:
+def policy(root: Path, *, local: bool = False, native_only: bool = False) -> dict[str, Any]:
     """Require explicit authority for tool installs, file changes and publication."""
     if any(
         os.getenv(name) for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
     ):
         raise ValueError("Run maintenance outside Git hooks with a standard checkout")
-    if POLICY not in inventory(root) or (not local and status(root)):
-        raise ValueError("Maintenance requires a clean checkout and tracked forge-maintenance.toml")
-    if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
-        raise ValueError("Commit or restore policy edits before applying managed corrections")
-    config = tomllib.loads(regular(root, POLICY).read_text())
+    if native_only:
+        if not _native_format_default(root):
+            raise ValueError("Native formatting requires a clean checkout and tracked style")
+        config: dict[str, Any] = {"apply": True, "publish": False, "tools": False}
+    else:
+        if POLICY not in inventory(root) or (not local and status(root)):
+            raise ValueError("Maintenance requires a clean checkout and tracked forge-maintenance.toml")
+        if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
+            raise ValueError("Commit or restore policy edits before applying managed corrections")
+        config = tomllib.loads(regular(root, POLICY).read_text())
     if config.keys() - {
         "apply",
         "publish",
@@ -113,13 +142,19 @@ def policy(root: Path, *, local: bool = False) -> dict[str, Any]:
     return config
 
 
-def correct(root: Path) -> int:
+def correct(root: Path, *, native_only: bool = False) -> int:
     """Delegate language handling to the existing fix command."""
     from forge_ci.cli import main
 
     saved = sys.argv
     try:
         with chdir(root):
+            if native_only:
+                from forge_ci.native_publication import native_settings
+
+                config = tomllib.loads(regular(root, "forge-ci.toml").read_text())
+                sys.argv = ["forge-ci", "format", "--plain"]
+                return main(_config=native_settings(config), _candidate=True)
             sys.argv = ["forge-ci", "fix", "--plain"]
             return main(_environment_checked=True, _correction_scope=True, _candidate=True)
     finally:
@@ -203,9 +238,10 @@ def maintain(
     local_action: str | None = None,
 ) -> int:
     """Apply a checked candidate and roll back failed transactional qualification."""
-    if local_action not in (None, "fix", "quality") or (local_action and push):
+    if local_action not in (None, "fix", "quality", "validate") or (local_action and push):
         raise ValueError("Local correction mode cannot publish")
-    local = local_action is not None
+    native_only = local_action == "validate"
+    local = local_action in {"fix", "quality"}
     events: list[str] = []
     metrics = {"passes": 0, "renames": 0, "changed_paths": 0, "rollback": "none", "dry_run": dry}
     report = LiveReport(plain=plain, title=f"{root.name} | Repository maintenance")
@@ -219,7 +255,7 @@ def maintain(
     qualification = "skipped"
     metrics["publication"] = "not attempted"
     try:
-        config = policy(root, local=local)
+        config = policy(root, local=local, native_only=native_only)
         if local:
             push = False
         elif push is None:
@@ -285,10 +321,13 @@ def maintain(
                 label = f"Correction pass {index + 1}"
                 report.stage(StageEvent(label, "RUN"))
                 before = git(candidate, "write-tree")
-                reconcile(candidate, config)
-                for correction in reconcile_escapes(candidate):
-                    announce(correction)
-                code = correct(candidate)
+                if native_only:
+                    code = correct(candidate, native_only=True)
+                else:
+                    reconcile(candidate, config)
+                    for correction in reconcile_escapes(candidate):
+                        announce(correction)
+                    code = correct(candidate)
                 git(candidate, "add", "-u", "--", *staging_paths(opaque))
                 check_candidate(candidate, protected, allowed)
                 after = git(candidate, "write-tree")

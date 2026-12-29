@@ -641,6 +641,8 @@ def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -
         (["fix"], "fix"),
         (["quality"], "quality"),
         (["quality", "--check"], "read-only"),
+        (["validate", "--test-label", "unit"], "read-only"),
+        (["validate", "--changed-tests"], "read-only"),
         (["fix", "--transactional", "--no-push"], None),
         (["quality", "--autonomous", "--no-push"], None),
     ],
@@ -666,3 +668,49 @@ def test_local_cli_modes(
         transaction.assert_called_once()
         assert transaction.call_args.kwargs["local_action"] == local_action
         assert transaction.call_args.kwargs["push"] is False
+
+
+@pytest.mark.parametrize("language", ["c", "cpp", "mixed"])
+def test_native_validate_transaction(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    """Exercise candidate-only formatting, full revalidation and rollback through the CLI."""
+    from forge_ci import cli, native_adapter
+    from forge_ci.cli_arguments import quality_parser
+
+    (repo / "forge-maintenance.toml").unlink()
+    (repo / ".clang-format").write_text("BasedOnStyle: LLVM\n")
+    (repo / "forge-ci.toml").write_text(
+        f'schema_version=1\nlanguage="{language}"\n[native]\nsource_roots=["Src"]\n'
+    )
+    source = Path("Src/file.c" if language == "c" else "Src/file.cpp")
+    (repo / source).write_text("int  x;\n")
+    commit_maintenance_fixture(repo)
+    monkeypatch.setattr(cli, "qualify_environment", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(repo), "validate", "--plain"])
+    publication = Mock()
+    monkeypatch.setattr(maintenance, "Publication", publication)
+
+    def format_candidate(root: Path, roots: list[str], *, fix: bool) -> int:
+        assert root != repo and roots == ["Src"] and fix
+        (root / source).write_text("int x;\n")
+        return 0
+
+    monkeypatch.setattr(native_adapter, "format_sources", format_candidate)
+    for result in (1, 0):
+        qualification = Mock(return_value=result)
+        monkeypatch.setattr(maintenance, "revalidate", qualification)
+        assert cli.main() == result
+        assert qualification.call_args.args[1]["FORGE_MAINTENANCE_PROFILE"] == "full"
+        assert (repo / source).read_text() == ("int  x;\n" if result else "int x;\n")
+    publication.assert_not_called()
+    args = quality_parser().parse_args(["--repo", str(repo), "validate"])
+    assert not maintenance.correction_mode(args, hosted=False, forwarded=False)
+    commit_maintenance_fixture(repo)
+    for option in ("--no-fix", "--static-only", "--skip-tests"):
+        args = quality_parser().parse_args(["--repo", str(repo), "validate", option])
+        assert not maintenance.correction_mode(args, hosted=False, forwarded=False)
+    (repo / "forge-maintenance.toml").write_text("apply=false\n")
+    commit_maintenance_fixture(repo)
+    args = quality_parser().parse_args(["--repo", str(repo), "validate"])
+    assert not maintenance.correction_mode(args, hosted=False, forwarded=False)

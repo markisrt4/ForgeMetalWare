@@ -18,6 +18,7 @@ from forge_core.quality_environment import (
     in_host_runtime,
     quality_python,
     selected_python,
+    setup_action,
 )
 from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
@@ -182,7 +183,7 @@ def require_baseline(root: Path, interpreter: Path | None = None) -> None:
     )
     if status:
         raise ValueError(
-            "Environment qualification failed; run forge-ci setup or forge init --provision"
+            f"Environment qualification failed. Run forge-ci {setup_action(root)} or forge init --provision"
         )
 
 

@@ -13,9 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci.environment import platform_tool
-from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_diagnostics import native_workers, run_logged
 from forge_ci.native_policy import build_directory, source_directory
-from forge_core.resources import detect
 
 __all__ = ["build", "build_directory", "source_directory"]
 
@@ -25,7 +24,6 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     target = build_directory(root, settings)
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 8)
     warnings = settings.get("warnings_as_errors", True)
     source = source_directory(root, settings)
     cmake_file = source / "CMakeLists.txt"
@@ -157,7 +155,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             configuration,
             *(["--clean-first"] if clean else []),
             "--parallel",
-            str(detect().workers(jobs, 1024)),
+            str(native_workers(settings, "build")),
         ],
         cwd=root,
         env=environment,

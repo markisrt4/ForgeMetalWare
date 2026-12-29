@@ -15,8 +15,7 @@ from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
 from forge_ci.native_cache import tidy_key
-from forge_ci.native_diagnostics import progress, run_logged
-from forge_core.resources import detect
+from forge_ci.native_diagnostics import native_workers, progress, run_logged
 
 
 def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bool = False) -> int:
@@ -139,7 +138,7 @@ def test_native(
         pattern = "^(" + "|".join(map(re.escape, sorted(names))) + ")$"
         command.extend(["-R", pattern])
     policy = settings.get("testing", {})
-    workers = detect().workers(settings.get("jobs", 8), policy.get("memory_mib", 1024))
+    workers = native_workers(settings, "ctest")
     progress(f"CTest selected={len(names)}/{len(tests)} workers={workers}")
     with tempfile.TemporaryDirectory(dir=target) as directory:
         fresh = Path(directory) / report.name

@@ -27,6 +27,8 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         "configuration",
         "compiler",
         "jobs",
+        "_requested_jobs",
+        "memory_mib",
         "warnings_as_errors",
         "sanitizer",
         "testing",
@@ -49,6 +51,9 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         raise ValueError("Invalid compiler selection")
     if type(jobs) is not int or jobs < 1 or type(warnings) is not bool:
         raise ValueError("Invalid build jobs or warnings_as_errors")
+    memory = settings.get("memory_mib", 512)
+    if type(memory) is not int or memory < 1:
+        raise ValueError("native.build.memory_mib requires a positive integer")
     sanitizer = settings.get("sanitizer", "none")
     if sanitizer not in ("none", "address", "undefined", "thread", "address,undefined"):
         raise ValueError("Invalid or incompatible sanitizer profile")
@@ -159,6 +164,8 @@ def parse_native_policy(
     settings = native.get("build", {})
     if not isinstance(settings, dict):
         parser.error("Native build settings must be a table")
+    if "_requested_jobs" in settings:
+        parser.error("Use --workers to request native workers")
     if "testing" in settings:
         parser.error("Use native.testing instead of native.build.testing")
     if "testing" in native:
@@ -166,10 +173,7 @@ def parse_native_policy(
     if workers is not None and workers != "auto":
         if not workers.isdecimal() or int(workers) < 1:
             parser.error("workers must be auto or a positive integer")
-        jobs = settings.get("jobs", int(workers))
-        if type(jobs) is not int or jobs < 1:
-            parser.error("Invalid native build jobs")
-        settings = {**settings, "jobs": min(jobs, int(workers))}
+        settings = {**settings, "_requested_jobs": int(workers)}
     build_directory(root, settings)
     matrix = native.get("matrix")
     if matrix is not None and not isinstance(matrix, dict):

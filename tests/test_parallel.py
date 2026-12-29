@@ -61,13 +61,21 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TERMUX_VERSION", "fixture")
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
     host = detect(tmp_path, tmp_path)
     assert host.mobile
     mobile = replace(host, logical=8, affinity=6, physical=None, available_mib=2425, load=0)
     assert mobile.workers() == 1
     mobile = replace(mobile, peak_millicelsius=42000)
     assert mobile.workers() == 2
-    assert replace(mobile, available_mib=1800).workers(memory=1) == 1
+    assert mobile.workers(memory=256) == 6
+    monkeypatch.setattr(parallel, "detect", lambda: mobile)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    settings = {"parallel": True, "worker_mib": 256}
+    assert parallel.allocation(settings, "auto", False)[0][1] == "2"
+    monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, available_mib=1800))
+    assert not parallel.allocation(settings, "auto", False)[0]
     assert replace(mobile, pressure=True).workers() == 1
     assert replace(mobile, quota=1.5).workers() == 1
     sensor = tmp_path / "class/thermal/thermal_zone0/temp"
@@ -210,3 +218,29 @@ def test_live_thresholds_and_disabled_monitor(monkeypatch):
     monitor = StageMonitor(42)
     monitor.start()
     assert monitor.finish() == "" and monitor.thread.ident is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "workers", "factor"),
+    [
+        ({"affinity": 4}, 4, "affinity"),
+        ({"physical": 3}, 3, "physical"),
+        ({"quota": 2.9}, 2, "quota"),
+        ({"load": 8}, 4, "load"),
+        ({"available_mib": None}, 1, "unknown_memory"),
+        ({"available_mib": 600}, 1, "memory"),
+        ({"peak_millicelsius": None}, 1, "unknown_thermal"),
+        ({"peak_millicelsius": 0}, 1, "unknown_thermal"),
+        ({"pressure": True}, 1, "pressure"),
+        ({"restricted": True}, 1, "restricted"),
+        ({"hot": True}, 1, "thermal"),
+    ],
+)
+def test_native_safety_bounds(changes, workers, factor, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    host = Capacity(8, 8, 8, None, 8192, 0, 0, False, False, False, True, 45000)
+    decision = replace(host, **changes).allocate(12, 256, requested=10)
+    assert decision.allocated == workers
+    assert factor in decision.limiting_factors

@@ -47,7 +47,9 @@ def allocation(
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
     reserve = reserve_mib()
-    count = capacity.workers(maximum, memory)
+    # Keep pytest process overhead and the mobile xdist ceiling local to Python.
+    budget = max(memory, 768) if capacity.mobile else memory
+    count = capacity.workers(min(maximum, 2) if capacity.mobile else maximum, budget)
     explicit = requested is not None and requested != "auto"
     if explicit and not (capacity.hot or capacity.pressure or capacity.restricted):
         cpu = min(capacity.logical, capacity.affinity)
@@ -58,7 +60,6 @@ def allocation(
                 return ["-n", str(count), "--dist", strategy], (
                     f"{count} workers, explicit allocation, {strategy}; {capacity}"
                 )
-    budget = max(memory, 768) if capacity.mobile else memory
     if count == 1:
         reasons = []
         if capacity.mobile and capacity.peak_millicelsius is None:

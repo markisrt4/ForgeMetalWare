@@ -93,3 +93,40 @@ def test_checkout_mismatch_live_diagnostic(
     progress.capture_activity(capsys.readouterr().out.encode())
     assert "Expected 0.12.6, installed 0.12.5" in progress.error_excerpt
     assert "pip install --no-deps -e ." in progress.error_excerpt
+
+
+@pytest.mark.parametrize(
+    ("language", "action"),
+    [("c", "setup-tools"), ("cpp", "setup-tools"), ("mixed", "setup"), ("python", "setup")],
+)
+def test_baseline_guidance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    language: str,
+    action: str,
+) -> None:
+    import sys
+
+    from forge_ci import environment, environment_health as health
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "forge-ci.toml").write_text(f'schema_version=1\nlanguage="{language}"\n')
+    receipt = tmp_path / "receipt"
+    monkeypatch.setattr(sys, "argv", ["health", "--require-baseline"])
+    monkeypatch.setattr(health, "host_readiness", lambda: 0)
+    monkeypatch.setattr(health, "verify_checkout_version", lambda root: 0)
+    monkeypatch.setattr(health, "tool_versions", dict)
+    monkeypatch.setattr(health, "provisioned_extras", lambda root: None)
+    monkeypatch.setattr(health, "baseline_path", lambda root, prefix: receipt)
+    monkeypatch.setattr(health, "fingerprint", lambda root, tools: "current")
+    for reason in ("No provisioning baseline", "Environment drift"):
+        assert health.main() == 1
+        output = capsys.readouterr().out
+        assert reason in output and f"forge-ci {action}" in output
+        if action == "setup-tools":
+            assert "forge-ci setup " not in output
+        receipt.write_text("old\n")
+    monkeypatch.setattr(environment.subprocess, "call", lambda *args, **kwargs: 1)
+    with pytest.raises(ValueError, match=f"forge-ci {action} or"):
+        environment.require_baseline(tmp_path, tmp_path / "venv/bin/python")

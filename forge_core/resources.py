@@ -43,26 +43,56 @@ class Capacity:
     source: str = "standalone"
 
     def workers(self, maximum: int = 8, memory: int = 768) -> int:
-        """Reserve memory for the controller and avoid parallelism under pressure."""
-        if self.mobile and self.peak_millicelsius is None:
-            return 1
-        if self.hot or self.pressure or self.restricted or self.available_mib is None:
-            return 1
-        if self.mobile:
-            maximum = min(maximum, 2)
-            memory = max(memory, 768)
-        cpu = min(self.logical, self.affinity, self.physical or self.logical)
+        """Bound a caller's requested fan-out by the observed capacity."""
+        return self.allocate(maximum, memory).allocated
+
+    def allocate(
+        self, configured: int | None, memory_mib: int, requested: int | None = None
+    ) -> "Allocation":
+        """Apply all safety bounds to one workload and explain the tightest limits."""
+        reserve = reserve_mib()
+        limits = {"logical": self.logical, "affinity": self.affinity}
+        if requested is not None:
+            limits["requested"] = requested
+        if configured is not None:
+            limits["configured"] = configured
+        if requested is None and configured is None:
+            limits["default"] = 8
+        if self.physical:
+            limits["physical"] = self.physical
+        if self.quota is not None:
+            limits["quota"] = max(1, int(self.quota))
         if self.load >= min(self.logical, self.affinity):
-            cpu = max(1, cpu // 2)
-        return max(
-            1,
-            min(
-                maximum,
-                cpu,
-                int(self.quota) if self.quota is not None else cpu,
-                (self.available_mib - reserve_mib()) // memory,
-            ),
-        )
+            cpu = min(self.logical, self.affinity, self.physical or self.logical)
+            limits["load"] = max(1, cpu // 2)
+        if self.available_mib is None:
+            limits["unknown_memory"] = 1
+        else:
+            limits["memory"] = max(1, (self.available_mib - reserve) // memory_mib)
+        if self.mobile and (self.peak_millicelsius is None or self.peak_millicelsius <= 0):
+            limits["unknown_thermal"] = 1
+        if self.hot:
+            limits["thermal"] = 1
+        if self.pressure:
+            limits["pressure"] = 1
+        if self.restricted:
+            limits["restricted"] = 1
+        allocated = max(1, min(limits.values()))
+        factors = tuple(key for key, bound in limits.items() if bound <= allocated)
+        return Allocation(requested, configured, allocated, memory_mib, reserve, self, factors)
+
+
+@dataclass(frozen=True)
+class Allocation:
+    """A serializable scheduling decision bound to its capacity snapshot."""
+
+    requested: int | None
+    configured: int | None
+    allocated: int
+    memory_mib: int
+    reserve_mib: int
+    capacity: Capacity
+    limiting_factors: tuple[str, ...]
 
 
 def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:

@@ -54,6 +54,7 @@ from forge_core.diagnostics import command_summary
 from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
+from forge_core.quality_environment import setup_action
 
 
 def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
@@ -216,6 +217,8 @@ def _main(
         else:
             try:
                 args.autonomous = correction_mode(args, hosted=hosted, forwarded=bool(forwarded))
+                if args.autonomous and not (args.repo / "forge-maintenance.toml").exists():
+                    local_action = "validate"
             except (ValueError, TypeError, OSError) as exc:
                 print(f"BLOCKED | {exc}", file=sys.stderr)
                 return 2
@@ -513,7 +516,7 @@ def _main(
 
         result = subprocess.call(pip_command, cwd=root) or sync_tools()
         if not result:
-            print("Run forge-ci setup for project qualification or setup-tools for tools only.")
+            print(f"Run forge-ci {setup_action(root)} to refresh the quality environment.")
         return result
 
     try:
@@ -559,13 +562,12 @@ def _main(
                 )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 parser.error(str(exc))
-        if config.get("language") in {"c", "cpp", "mixed"} and args.action in {
-            "setup",
-            "setup-tools",
-            "doctor",
-        }:
+        native_language = config.get("language") in {"c", "cpp", "mixed"}
+        if native_language and args.action in {"setup", "setup-tools", "doctor"}:
             from forge_ci.native_dependencies import prepare
 
+            if args.action == "setup" and config["language"] != "mixed":
+                parser.error("Native projects use forge-ci setup-tools")
             if prepare(config.get("native"), args.action):
                 return 1
         if config.get("language") == "mixed":
@@ -626,13 +628,11 @@ def _main(
             from forge_ci.native_tools import doctor as native_doctor
 
             native_policy = parse_native_policy(root, config, parser, workers=args.workers)
-            roots = native_policy.roots
-            variants = native_policy.variants
+            roots, variants = native_policy.roots, native_policy.variants
             native_docs = native_policy.documentation
-            testing = variants[0].get("testing", {})
             mandatory = complete or hosted or _publication is not None
             changed = args.changed_tests or bool(
-                testing.get("incremental")
+                variants[0].get("testing", {}).get("incremental")
                 and not (mandatory or filters or args.force or args.clean or args.no_cache_results)
             )
             skip_native = (

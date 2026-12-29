@@ -45,7 +45,10 @@ def check_environment_path(interpreter: Path) -> None:
         raise ValueError("Quality environment must not be a symlink")
     config = directory / "pyvenv.cfg"
     if not config.is_file() or not interpreter.is_file():
-        raise ValueError("Existing quality environment is incomplete; rebuild with setup")
+        raise ValueError(
+            f"Existing quality environment is incomplete. Run forge-ci {setup_action(directory.parent)} "
+            "or forge init --provision"
+        )
     for line in config.read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition("=")
         if (
@@ -162,3 +165,14 @@ def repository_language(root: Path) -> str:
     if not isinstance(language, str) or language not in {"python", "c", "cpp", "mixed"}:
         raise ValueError("Unsupported repository language")
     return language
+
+
+def setup_action(root: Path) -> str:
+    """Select the supported remediation command, even before a baseline exists."""
+    if (root / "forge-ci.toml").is_file():
+        try:
+            if repository_language(root) in {"c", "cpp"}:
+                return "setup-tools"
+        except (OSError, ValueError):
+            return "init"
+    return "setup"

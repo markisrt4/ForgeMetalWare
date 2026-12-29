@@ -12,8 +12,9 @@ import threading
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import asdict
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, Literal
 
 from forge_ci.aggregate import diagnostic_ranges, validation_summary
 from forge_ci.clipboard import bounded_report, copy, quality_report
@@ -26,6 +27,7 @@ from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.monitor import StageMonitor
 from forge_core.process_control import run_owned
+from forge_core.resources import detect
 
 _standard_runner = subprocess.run
 
@@ -37,6 +39,38 @@ _active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", 
 
 
 _reports: ContextVar[list[dict[str, Any]] | None] = ContextVar("native_reports", default=None)
+
+
+_allocations: ContextVar[list[dict[str, Any]] | None] = ContextVar("native_allocations", default=None)
+
+
+def native_workers(settings: dict[str, Any], workload: Literal["build", "ctest"]) -> int:
+    """Use the same decision for the command, live status and execution history."""
+    memory = (
+        settings.get("memory_mib", 512)
+        if workload == "build"
+        else settings.get("testing", {}).get("memory_mib", 256)
+    )
+    decision = detect().allocate(settings.get("jobs"), memory, settings.get("_requested_jobs"))
+    records = _allocations.get()
+    if records is not None:
+        records.append(
+            {
+                "workload": workload,
+                "directory": settings.get("directory", "build/forge-ci"),
+                **asdict(decision),
+            }
+        )
+    capacity = decision.capacity
+    available = "unknown" if capacity.available_mib is None else f"{capacity.available_mib}MiB"
+    progress(
+        f"Native {workload} requested={decision.requested or 'auto'} "
+        f"configured={decision.configured or 'default'} allocated={decision.allocated} "
+        f"budget={memory}MiB available={available} reserve={decision.reserve_mib}MiB "
+        f"cpus={capacity.logical} affinity={capacity.affinity} physical={capacity.physical} "
+        f"quota={capacity.quota} limits={','.join(decision.limiting_factors)}"
+    )
+    return decision.allocated
 
 
 def report_tests(summary: dict[str, Any]) -> None:
@@ -232,6 +266,8 @@ def validate_native(
         token = _active_log.set(log)
         reports: list[dict[str, Any]] = []
         report_token = _reports.set(reports)
+        allocations: list[dict[str, Any]] = []
+        allocation_token = _allocations.set(allocations)
         try:
             for name, action in stages:
                 if status == 130 or (status and fail_fast):
@@ -275,6 +311,7 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
             _reports.reset(report_token)
+            _allocations.reset(allocation_token)
         if profile in {"full", "release"}:
             complete = (
                 expected_variants > 0
@@ -302,6 +339,7 @@ def validate_native(
             profile,
             performance=renderer.performance_records,
             native_tests=reports,
+            native_allocations=allocations,
         )
         summary = validation_summary(results, status) + performance_line(
             renderer.performance_records
