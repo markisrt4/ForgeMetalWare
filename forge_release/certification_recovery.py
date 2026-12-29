@@ -4,6 +4,7 @@ import argparse
 
 from forge_core.ecosystem import Record
 from forge_release.cli import version_tuple
+from forge_release.evidence import record
 from forge_release.operations import monitor, submit_workflow
 from forge_release.provider import Provider
 from forge_release.release_status import ReleaseStatus
@@ -103,4 +104,29 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         original_run=number,
         include_recovery=True,
     )
+    if observed["state"] == "verified":
+        run = provider.run(submission["run_id"])
+        if (
+            run["path"] != ".github/workflows/resume-release.yml"
+            or run["head_branch"] != "main"
+            or run["head_sha"] != revision
+            or run["repository"]["full_name"] != args.repository
+            or run["conclusion"] != "success"
+            or not run["display_title"].startswith(prefix)
+            or not run["display_title"].endswith(" / " + submission["request"])
+        ):
+            raise ValueError("Mismatched certification recovery receipt")
+        record(
+            "publication",
+            args.repository,
+            dict(
+                version=args.version,
+                revision=published,
+                run_id=number,
+                recovery_run=submission["run_id"],
+                state="verified",
+                publish="verified",
+                certify="verified",
+            ),
+        )
     return {**result, **observed, "certification": observed["state"]}

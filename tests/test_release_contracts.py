@@ -978,3 +978,44 @@ def test_independent_lifecycle(
     assert report["certification"] == ("failed" if interruption == "failed" else "verified")
     provider.guarded_ref.assert_called_once_with("main", TARGET, context.revision)
     assert provider.dispatch.call_count == 2
+
+
+def test_terminal_reopen_and_refresh(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new checkout cannot renew or erase a signed historical gate."""
+    from forge_release.milestones import save_phase
+    from forge_release.evidence import record
+    from forge_release.terminal_state import snapshot
+
+    provider, _ = hosted_product(product, monkeypatch)
+    context = resolve(product)
+    plan = dict(context.describe(), repository_id=2, owner_id=1)
+    save_phase("qualification", plan, runs=[1])
+    save_phase("integration", plan, runs=[1])
+    save_phase(
+        "certification", plan, state="verified", binding={"release_id": 5, "assets": [1]}, run_id=9
+    )
+    record(
+        "product-verified",
+        PRODUCT + "@2.4.0",
+        {"tag_revision": context.revision, "release_id": 5, "assets": [1]},
+    )
+    releases = [{"tag_name": plan["tag"], "id": 5, "published_at": "today"}]
+    monkeypatch.setattr(
+        "forge_release.terminal_state.tag_commit", Mock(return_value=context.revision)
+    )
+    monkeypatch.setattr(
+        "forge_release.terminal_state.request", Mock(return_value={"status": "ahead"})
+    )
+    provider.branch_revision.return_value = context.revision
+    provider.branch_revision.side_effect = None
+    (product / "README").write_text("subsequent checkout")
+    commit_product(product)
+    for _ in range(2):
+        view = snapshot(resolve(product), provider, releases)
+        assert view["completed"] and view["action"] == "Release complete"
+        assert view["checkout qualification"] == "REQUIRED"
+        assert view["historical qualification"].endswith(context.revision[:12])
+        assert view["integration"] == "VERIFIED"
+    releases[0]["id"] = 6
+    assert not snapshot(resolve(product), provider, releases)["completed"]
+    provider.dispatch.assert_not_called()

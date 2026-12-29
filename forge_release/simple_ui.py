@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-import tomllib
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 from pathlib import Path
@@ -15,8 +14,9 @@ from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute
 from forge_release.contracts import FILENAME
+from forge_release.terminal_state import snapshot
 from forge_release.dashboard import git_context, report_lines
-from forge_release.discovery import BUILTIN, resolve, select_profile
+from forge_release.discovery import resolve
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
@@ -26,13 +26,9 @@ from forge_release.release_status import label, safe
 def start_release(args: argparse.Namespace, console: Console) -> None:
     """Present one approval and delegate all execution to the release engine."""
     context = resolve(Path.cwd(), args.profile, args.repository)
-    if context.contract_source != BUILTIN:
-        raise ValueError(
-            "Independent products support preparation and planning only. Use forge-release contract."
-        )
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
-        execute(request)
+        show_result(console, execute(request))
     except ApprovalRequired as exc:
         if not exc.token:
             raise
@@ -101,7 +97,18 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         body.append(f"\nStage: {safe(label(str(stage)))}", style=theme.BODY)
     if error := result.get("error"):
         body.append(f"\nError: {safe(error)}", style=theme.ERROR)
-    for field in ("version", "revision", "integrated", "publish", "certify", "request", "recovery"):
+    for field in (
+        "version",
+        "revision",
+        "integrated",
+        "publish",
+        "certify",
+        "publication",
+        "certification",
+        "request",
+        "recovery",
+        "maintenance_warning",
+    ):
         if value := result.get(field):
             body.append(f"\n{field.capitalize()}: {safe(value)}")
     runs = result.get("runs")
@@ -130,18 +137,11 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         raise ValueError("Open a GitHub repository before launching Forge Release")
     console = Console()
     provider = GitHub(args.repository)
-    selected, policy = select_profile(args.repository, args.profile)
     while True:
-        metadata = Path("pyproject.toml")
-        local = Path(FILENAME)
-        independent = local.exists() or local.is_symlink()
-        if independent:
-            context = resolve(Path.cwd(), args.profile, args.repository)
-            version = context.version
-        elif metadata.is_file():
-            version = tomllib.loads(metadata.read_text())["project"]["version"]
-        else:
-            version = "Unknown"
+        context = resolve(Path.cwd(), args.profile, args.repository)
+        args.branch, args.revision = context.source, context.revision
+        selected, policy = context.profile_name, context.policy
+        version = context.version
         try:
             installed = installed_version("forge-ci")
         except PackageNotFoundError:
@@ -155,11 +155,28 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             published = tags[0] if tags else "None"
         except (OSError, ValueError, KeyError):
             releases = []
+        status = snapshot(context, provider, releases)
         content = Text(style=theme.BODY)
         content.append(f"Product: {args.repository}\n", style=f"bold {theme.BODY}")
         content.append(f"Profile: {selected} | Engine: {policy.get('distribution', 'local')}\n")
-        if independent:
-            content.append(f"{context.contract_source} | {context.policy_fingerprint}\n")
+        content.append(f"{context.contract_source} | {context.contract['target']}\n")
+        content.append(
+            "Artifacts: "
+            + ", ".join(item["file"] for item in context.describe()["artifacts"])
+            + "\n"
+        )
+        for key in (
+            "workflow readiness",
+            "checkout qualification",
+            "historical qualification",
+            "hosted qualification",
+            "integration",
+            "publication",
+            "certification",
+            "recovery",
+        ):
+            if status.get(key):
+                content.append(f"{key.capitalize()}: {safe(status[key])}\n")
         content.append("Branch: ", style=theme.SECONDARY)
         content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
         content.append("Published: ", style=theme.SECONDARY)
@@ -171,7 +188,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         content.append(str(version) + "\n\n", style=theme.PRIMARY)
         for number, menu_label in enumerate(
             (
-                "Inspect release contract" if independent else f"Release {version}",
+                status["action"],
                 "Monitor existing release",
                 "Release history",
                 "Prepare candidate",
@@ -194,8 +211,8 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             choice = console.input(Text("Select [1-5]: ", style=theme.PROMPT)).strip().lower()
             if choice in {"5", "q", ""}:
                 return 0
-            if independent and choice == "1":
-                data = context.describe()
+            if choice == "1" and (status["completed"] or status["action"] == "Inspect release"):
+                data = {**context.describe(), **status}
                 console.print(Text(sanitize("\n".join(report_lines(data)))))
             elif choice == "1":
                 if not args.branch:
