@@ -1,6 +1,5 @@
 """Apply approved maintenance in isolation, then qualify the exact candidate."""
 
-import argparse
 import json
 import os
 import sqlite3
@@ -19,129 +18,17 @@ from forge_ci.maintenance_inventory import (
     check_candidate,
     entries,
     isolate_links,
-    kind,
     protected_entries,
 )
-from forge_ci.maintenance_paths import inventory, regular, rename
+from forge_ci.maintenance_paths import regular, rename
+from forge_ci.maintenance_policy import correction_mode as correction_mode  # noqa: PLC0414
+from forge_ci.maintenance_policy import policy as policy  # noqa: PLC0414
+from forge_ci.maintenance_stream import stream_command as stream_command  # noqa: PLC0414
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.publish import Publication, existing_snapshot, git, staging_paths, status
 from forge_ci_engine.source_scope import configured_scope
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent, active_report
-
-
-def _native_format_default(root: Path) -> bool:
-    """Limit implicit formatting to a clean checkout with an owned style and policy."""
-    from forge_ci.language import repository_language
-
-    if any(
-        os.getenv(key) for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
-    ):
-        return False
-    if (root / POLICY).exists() or (root / POLICY).is_symlink() or not (root / ".git").exists():
-        return False
-    for name in (".clang-format", "forge-ci.toml"):
-        path = root / name
-        if path.is_symlink() or not path.is_file():
-            return False
-    return (
-        repository_language(root) in {"c", "cpp", "mixed"}
-        and not status(root)
-        and {".clang-format", "forge-ci.toml"} <= inventory(root)
-    )
-
-
-def correction_mode(args: argparse.Namespace, *, hosted: bool, forwarded: bool) -> bool:
-    """Select maintenance only for complete local invocations with policy authority."""
-    requested = args.autonomous or args.dry_run
-    protected = hosted or args.check or args.no_fix or args.profile == "release"
-    if protected or args.evidence_repository is not None:
-        if requested or args.push or args.sync:
-            raise ValueError("Read-only qualification cannot apply corrections")
-        return False
-    root = args.repo.resolve()
-    path = root / POLICY
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError(f"Unsafe maintenance policy {POLICY} ({kind(root, POLICY)})")
-    managed = path.exists()
-    if not managed and requested:
-        raise ValueError(f"Missing {POLICY}")
-    if not managed and (args.action != "validate" or args.push):
-        return False
-    if (
-        args.sync
-        or forwarded
-        or args.extra
-        or args.static_only
-        or args.skip_tests
-        or args.suite
-        or args.cache
-        or args.profile == "quick"
-        or args.explain_plan
-    ):
-        if requested or args.push or args.action == "fix":
-            raise ValueError("Maintenance requires standalone local validate or fix")
-        return False
-    if args.include_existing or (args.push and args.dry_run):
-        raise ValueError("Maintenance requires clean publication scope")
-    if not managed:
-        return _native_format_default(root)
-    settings = tomllib.loads(path.read_text())
-    if args.push and settings.get("publish") is not True:
-        raise ValueError("Publication authority denied")
-    if not args.dry_run and settings.get("apply") is not True:
-        if requested or args.push or args.action == "fix":
-            raise ValueError("Maintenance authority denied")
-        return False
-    return True
-
-
-def policy(root: Path, *, local: bool = False, native_only: bool = False) -> dict[str, Any]:
-    """Require explicit authority for tool installs, file changes and publication."""
-    if any(
-        os.getenv(name) for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR")
-    ):
-        raise ValueError("Run maintenance outside Git hooks with a standard checkout")
-    if native_only:
-        if not _native_format_default(root):
-            raise ValueError("Native formatting requires a clean checkout and tracked style")
-        config: dict[str, Any] = {"apply": True, "publish": False, "tools": False}
-    else:
-        if POLICY not in inventory(root) or (not local and status(root)):
-            raise ValueError(
-                "Maintenance requires a clean checkout and tracked forge-maintenance.toml"
-            )
-        if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
-            raise ValueError("Commit or restore policy edits before applying managed corrections")
-        config = tomllib.loads(regular(root, POLICY).read_text())
-    if config.keys() - {
-        "apply",
-        "publish",
-        "tools",
-        "passes",
-        "rename",
-        "naming",
-        "managed",
-        "executable",
-        "documents",
-        "doxygen",
-    }:
-        raise ValueError("Unknown maintenance setting")
-    for key in ("apply", "publish", "tools"):
-        if type(config.get(key, False)) is not bool:
-            raise ValueError(f"Expected boolean {key}")
-    passes = config.setdefault("passes", 3)
-    if type(passes) is not int or not 1 <= passes <= 5:
-        raise ValueError("Expected 1 to 5 correction passes")
-    for key in ("rename", "managed", "executable", "naming"):
-        if not isinstance(config.setdefault(key, {}), dict):
-            raise TypeError(f"Expected table {key}")
-    for key in ("documents", "doxygen"):
-        if not isinstance(config.setdefault(key, []), list) or not all(
-            isinstance(v, str) for v in config[key]
-        ):
-            raise ValueError(f"Expected paths for {key}")
-    return config
 
 
 def correct(root: Path, *, native_only: bool = False) -> int:
@@ -193,38 +80,6 @@ class QualificationFailure(ValueError):
     def __init__(self, status: int) -> None:
         super().__init__(f"Qualification failed ({status})")
         self.status = status
-
-
-def stream_command(root: Path, env: dict[str, str], report: LiveReport, command: list[str]) -> int:
-    """Follow setup and qualification on the same terminal."""
-    from forge_ci.native_diagnostics import run_followed
-
-    env = {**env, "FORGE_STAGE_STREAM": "1", "FORGE_CLIPBOARD_MODE": "off"}
-    with tempfile.NamedTemporaryFile(prefix="forge-stage-", suffix=".log", delete=False) as log:
-        result = run_followed(
-            log,
-            report,
-            subprocess.run,
-            command,
-            cwd=root,
-            env=env,
-            check=False,
-        )
-        from forge_ci.clipboard import copy, sanitize_report
-        from forge_ci.clipboard_session import submit
-        from forge_core.clipboard import report_header
-        from forge_core.clipboard_progress import qualification_report
-        from forge_core.diagnostics import compact_commands, fit_report
-
-        log.seek(0)
-        header = report_header(root, f"Command exit: {result.returncode}", log.name)
-        diagnostic = compact_commands(sanitize_report(header + qualification_report(log.read())))
-        if result.returncode:
-            report.maintenance(f"Diagnostic log: {log.name}")
-        submit(diagnostic, copy)
-        if result.returncode and report.live is not None:
-            print(fit_report(diagnostic, 4096).decode(errors="replace"), file=sys.stderr)
-        return result.returncode
 
 
 def maintain(
