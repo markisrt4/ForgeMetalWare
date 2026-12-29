@@ -289,7 +289,9 @@ def main() -> int:
         print("Environment baseline recorded.")
     elif baseline.is_file():
         if required and extras is None:
-            print(f"Incomplete project provisioning. Run forge-ci {action} or forge init --provision.")
+            print(
+                f"Incomplete project provisioning. Run forge-ci {action} or forge init --provision."
+            )
             drifted = True
         elif baseline.read_text().partition("\n")[0] != digest:
             drifted = True

@@ -108,7 +108,8 @@ def test_baseline_guidance(
 ) -> None:
     import sys
 
-    from forge_ci import environment, environment_health as health
+    from forge_ci import environment
+    from forge_ci import environment_health as health
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / "forge-ci.toml").write_text(f'schema_version=1\nlanguage="{language}"\n')

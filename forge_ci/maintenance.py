@@ -108,7 +108,9 @@ def policy(root: Path, *, local: bool = False, native_only: bool = False) -> dic
         config: dict[str, Any] = {"apply": True, "publish": False, "tools": False}
     else:
         if POLICY not in inventory(root) or (not local and status(root)):
-            raise ValueError("Maintenance requires a clean checkout and tracked forge-maintenance.toml")
+            raise ValueError(
+                "Maintenance requires a clean checkout and tracked forge-maintenance.toml"
+            )
         if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
             raise ValueError("Commit or restore policy edits before applying managed corrections")
         config = tomllib.loads(regular(root, POLICY).read_text())

@@ -41,7 +41,9 @@ _active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", 
 _reports: ContextVar[list[dict[str, Any]] | None] = ContextVar("native_reports", default=None)
 
 
-_allocations: ContextVar[list[dict[str, Any]] | None] = ContextVar("native_allocations", default=None)
+_allocations: ContextVar[list[dict[str, Any]] | None] = ContextVar(
+    "native_allocations", default=None
+)
 
 
 def native_workers(settings: dict[str, Any], workload: Literal["build", "ctest"]) -> int:
