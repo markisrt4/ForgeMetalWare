@@ -48,14 +48,16 @@ _allocations: ContextVar[list[dict[str, Any]] | None] = ContextVar(
 
 def native_workers(settings: dict[str, Any], workload: Literal["build", "analysis", "ctest"]) -> int:
     """Use the same decision for the command, live status and execution history."""
-    memory = (
-        settings.get("memory_mib", 512)
-        if workload == "build"
-        else settings.get("testing", {}).get("memory_mib", 256)
-    )
-    if workload == "analysis":
+    jobs = settings.get("jobs")
+    memory = settings.get("memory_mib", 512)
+    if workload == "ctest":
+        testing = settings.get("testing", {})
+        memory = testing.get("memory_mib", 256)
+        jobs = testing.get("jobs", jobs)
+    elif workload == "analysis":
         memory = settings.get("analysis_memory_mib", 1024)
-    decision = detect().allocate(settings.get("jobs"), memory, settings.get("_requested_jobs"))
+        jobs = settings.get("analysis_jobs", jobs)
+    decision = detect().allocate(jobs, memory, settings.get("_requested_jobs"))
     records = _allocations.get()
     if records is not None:
         records.append(

@@ -397,3 +397,15 @@ def test_native_workload_budgets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert records[3]["reserve_mib"] == 512
     assert records[4]["limiting_factors"] == ("requested",)
     assert json.loads(json.dumps(records))[0]["workload"] == "build"
+
+
+def test_independent_native_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci import native_diagnostics as diagnostics
+
+    host = Capacity(8, 8, 8, None, 8192, 0, 0, False, False, False)
+    monkeypatch.setattr(diagnostics, "detect", lambda: host)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    settings = {"jobs": 2, "analysis_jobs": 3, "testing": {"jobs": 4}}
+    assert diagnostics.native_workers(settings, "build") == 2
+    assert diagnostics.native_workers(settings, "analysis") == 3
+    assert diagnostics.native_workers(settings, "ctest") == 4

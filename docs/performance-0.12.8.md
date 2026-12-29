@@ -6,8 +6,8 @@ allocation remains available without it. No graphics or Renegade runtime is need
 
 Validation and release use the same pytest scheduler. Automatic allocation
 considers affinity, quota, cores, load, memory, pressure and mobile limits.
-Explicit --workers 8 bypasses history and soft estimates within configured,
-CPU and safety limits. --serial selects one. The existing manual
+Explicit --workers 8 bypasses history while retaining configured, CPU, load,
+memory, pressure, thermal and mobile limits. --serial selects one. The existing manual
 FORGE_FIXED_THERMAL_READING override selects standalone discovery.
 
 | Environment setting | Default | Effect |

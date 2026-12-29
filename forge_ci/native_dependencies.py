@@ -16,6 +16,7 @@ def testing_policy(value: object) -> dict[str, Any]:
         "gmock",
         "timeout",
         "memory_mib",
+        "jobs",
         "incremental",
     }:
         raise ValueError("Unknown native.testing settings")
@@ -26,7 +27,7 @@ def testing_policy(value: object) -> dict[str, Any]:
             raise ValueError(f"native.testing.{key} requires a boolean")
     if value.get("gmock") and value.get("gtest", "off") == "off":
         raise ValueError("Enable system or project gtest before gmock")
-    for key in ("timeout", "memory_mib"):
+    for key in ("timeout", "memory_mib", "jobs"):
         if type(value.get(key, 1)) is not int or value.get(key, 1) < 1:
             raise ValueError(f"native.testing.{key} requires a positive integer")
     return value

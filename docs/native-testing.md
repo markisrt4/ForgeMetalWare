@@ -108,7 +108,10 @@ For example, with 2048 MiB available, the memory limit allows three compiler
 workers or six CTest workers.
 
 Automatic allocation defaults to eight workers at most. Set `native.build.jobs`
-to cap both workloads. An explicit `--workers N` replaces the automatic default
+as the fallback for all three workloads. Override it independently with
+`native.build.analysis_jobs` or `native.testing.jobs`. Analysis reserves
+`native.build.analysis_memory_mib` (1024 MiB by default) per process.
+An explicit `--workers N` replaces the automatic default
 and respects the configured ceiling, CPU affinity, physical cores, quota, load
 and memory limits. `--serial` requests one worker. Hot devices, memory pressure,
 restricted workers, unknown available memory or missing usable mobile thermal

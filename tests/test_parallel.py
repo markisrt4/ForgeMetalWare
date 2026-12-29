@@ -76,6 +76,9 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     assert parallel.allocation(settings, "auto", False)[0][1] == "2"
     monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, available_mib=1800))
     assert not parallel.allocation(settings, "auto", False)[0]
+    assert not parallel.allocation(settings, "8", False)[0]
+    monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, peak_millicelsius=None))
+    assert not parallel.allocation(settings, "8", False)[0]
     assert replace(mobile, pressure=True).workers() == 1
     assert replace(mobile, quota=1.5).workers() == 1
     sensor = tmp_path / "class/thermal/thermal_zone0/temp"
@@ -197,11 +200,12 @@ def test_explicit_workers_ignore_history_but_honor_limits(tmp_path, monkeypatch)
     monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
     monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
     monkeypatch.setattr(parallel, "history", lambda *args: 1)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
     host = Capacity(8, 8, 4, 8, 4096, 0, 20, False, False, False)
     monkeypatch.setattr(parallel, "detect", lambda: host)
     settings = {"parallel": True}
     options, _, _ = parallel.schedule(tmp_path, settings, "8", False, True, "all", "root")
-    assert options[:2] == ["-n", "8"]
+    assert options[:2] == ["-n", "2"]
     monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "5000")
     assert not parallel.allocation(settings, "8", False)[0]
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci_engine.history import history
-from forge_core.resources import detect, reserve_mib
+from forge_core.resources import detect
 
 
 def allocation(
@@ -28,11 +28,12 @@ def allocation(
         or not all(isinstance(x, str) and x for x in exclusive)
     ):
         raise ValueError("Invalid worker budget, distribution or isolation configuration")
+    explicit = None
     if requested is not None and requested != "auto":
         if not requested.isdecimal() or int(requested) < 1:
             raise ValueError("workers must be auto or a positive integer")
-        maximum = min(maximum, int(requested))
-    if maximum == 1:
+        explicit = int(requested)
+    if maximum == 1 or explicit == 1:
         return [], "serial: requested or configured worker limit is one"
     if isolated:
         return (
@@ -46,20 +47,15 @@ def allocation(
     if os.getenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD") or importlib.util.find_spec("xdist") is None:
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
-    reserve = reserve_mib()
     # Keep pytest process overhead and the mobile xdist ceiling local to Python.
     budget = max(memory, 768) if capacity.mobile else memory
-    count = capacity.workers(min(maximum, 2) if capacity.mobile else maximum, budget)
-    explicit = requested is not None and requested != "auto"
-    if explicit and not (capacity.hot or capacity.pressure or capacity.restricted):
-        cpu = min(capacity.logical, capacity.affinity)
-        quota = int(capacity.quota) if capacity.quota is not None else cpu
-        if capacity.available_mib is not None and capacity.available_mib >= reserve:
-            count = max(1, min(maximum, cpu, quota))
-            if count > 1:
-                return ["-n", str(count), "--dist", strategy], (
-                    f"{count} workers, explicit allocation, {strategy}; {capacity}"
-                )
+    ceiling = settings.get("max_workers")
+    if capacity.mobile:
+        ceiling = min(maximum, 2)
+    decision = capacity.allocate(ceiling, budget, explicit)
+    count = decision.allocated
+    reserve = decision.reserve_mib
+    limits = ",".join(decision.limiting_factors)
     if count == 1:
         reasons = []
         if capacity.mobile and capacity.peak_millicelsius is None:
@@ -74,7 +70,7 @@ def allocation(
             reasons.append(f"insufficient available memory (need {reserve + 2 * budget} MiB)")
         return [], "serial: " + (
             ", ".join(reasons) or "CPU, affinity, load or quota limit"
-        ) + f" ({capacity})"
+        ) + f" limits={limits} ({capacity})"
     detail = ""
     if capacity.mobile:
         detail = f"mobile cap 2, {capacity.available_mib} MiB available, {reserve} MiB reserved, "
@@ -83,7 +79,7 @@ def allocation(
         str(count),
         "--dist",
         strategy,
-    ], f"{count} workers, {budget} MiB each, {strategy}, {detail}{capacity}"
+    ], f"{count} workers, {budget} MiB each, {strategy}, {detail}limits={limits} {capacity}"
 
 
 def schedule(

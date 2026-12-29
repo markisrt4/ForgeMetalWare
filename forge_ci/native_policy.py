@@ -27,6 +27,8 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         "configuration",
         "compiler",
         "jobs",
+        "analysis_jobs",
+        "analysis_memory_mib",
         "_requested_jobs",
         "memory_mib",
         "warnings_as_errors",
@@ -51,6 +53,9 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         raise ValueError("Invalid compiler selection")
     if type(jobs) is not int or jobs < 1 or type(warnings) is not bool:
         raise ValueError("Invalid build jobs or warnings_as_errors")
+    for key in ("analysis_jobs", "analysis_memory_mib"):
+        if type(settings.get(key, 1)) is not int or settings.get(key, 1) < 1:
+            raise ValueError(f"native.build.{key} requires a positive integer")
     memory = settings.get("memory_mib", 512)
     if type(memory) is not int or memory < 1:
         raise ValueError("native.build.memory_mib requires a positive integer")

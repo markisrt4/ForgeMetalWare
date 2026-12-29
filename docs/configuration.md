@@ -127,6 +127,8 @@ Use language c for C projects. Source roots must be real existing repository dir
 | configuration | Debug | Debug, Release, RelWithDebInfo, MinSizeRel |
 | compiler | default | default, gcc, clang |
 | jobs | 8 | Positive integer worker ceiling |
+| analysis_jobs | build jobs | Positive worker ceiling for clang-tidy |
+| analysis_memory_mib | 1024 | Positive MiB per clang-tidy process |
 | memory_mib | 512 | Positive integer MiB per compiler worker |
 | warnings_as_errors | true | Boolean |
 | sanitizer | none | none, address, undefined, thread, address,undefined |
@@ -141,6 +143,7 @@ The optional native.matrix table accepts compilers, configurations and sanitizer
 | gmock | false | Boolean; requires GoogleTest enabled |
 | incremental | false | Boolean; opt into conservative test selection |
 | timeout | See native testing guide for CTest timeout behavior | Positive integer seconds |
+| jobs | build jobs | Positive worker ceiling for CTest |
 | memory_mib | 256 | Positive integer MiB per test worker |
 
 See [native testing](native-testing.md) for CMake integration, worker limits and qualification rules.
