@@ -296,7 +296,9 @@ def test_incremental_freshness(tmp_path: Path) -> None:
 def test_real_google_failure(tmp_path: Path, mock: bool) -> None:
     if not all(shutil.which(name) for name in ("cmake", "ctest", "c++", "pkg-config", "make")):
         pytest.skip("C++ build tools unavailable")
-    if subprocess.run(["pkg-config", "--exists", "gmock" if mock else "gtest"]).returncode:
+    if subprocess.run(
+        ["pkg-config", "--exists", "gmock" if mock else "gtest"], check=False
+    ).returncode:
         pytest.skip("GoogleTest development package unavailable")
     templates = Path(__file__).parents[1] / "docs/templates/native"
     shutil.copy(templates / "ForgeTests.cmake", tmp_path)
