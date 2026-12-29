@@ -163,3 +163,59 @@ def test_default_toolchain_probe(tmp_path: Path) -> None:
     assert not any("_COMPILER=" in flag for flag in configure.args[1])
     assert any(flag.endswith("preflight.cmake") for flag in configure.args[1])
     assert configure.kwargs["env"]["CFLAGS"].startswith("-g -fsanitize=undefined")
+
+
+@pytest.mark.parametrize("languages", ["C", "CXX", "C CXX"])
+def test_compiler_initialization(
+    tmp_path: Path, languages: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Let CMake activate only the drivers requested by the project."""
+    drivers = {"C": "gcc", "CXX": "g++"}
+    enabled = languages.split()
+    if not all(shutil.which(tool) for tool in ("cmake", "make", *(drivers[k] for k in enabled))):
+        pytest.skip("Native compiler toolchain unavailable")
+    sources = ["sample.c" if lang == "C" else "sample.cpp" for lang in enabled]
+    for name in sources:
+        (tmp_path / name).write_text("int sample(void) { return 0; }\n")
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.24)\n"
+        f"set(languages {languages})\n"
+        "project(sample LANGUAGES ${languages})\n"
+        f"add_library(sample OBJECT {' '.join(sources)})\n"
+    )
+    assert build(tmp_path, {"compiler": "gcc"}) == 0
+    assert "Manually-specified variables were not used" not in capfd.readouterr().err
+    cache = (tmp_path / "build/forge-ci/CMakeCache.txt").read_text()
+    for language in drivers:
+        assert (f"CMAKE_{language}_COMPILER:" in cache) == (language in enabled)
+        if language not in enabled:
+            assert f"CMAKE_{language}_COMPILER_LAUNCHER:" not in cache
+
+
+def test_compiler_and_launcher_cache_inputs(tmp_path: Path) -> None:
+    """Reuse unchanged configurations and invalidate on driver or launcher changes."""
+    (tmp_path / "CMakeLists.txt").touch()
+    tools = {"cmake": "cmake", "ccache": "/tools/ccache", "clang": "/tools/clang"}
+    with (
+        patch.dict("os.environ", {"CC": "local-cc", "CXX": "local-cxx"}),
+        patch("forge_ci.native_build.platform_tool", side_effect=tools.get),
+        patch("forge_ci.native_build.run_logged") as run,
+    ):
+        run.return_value.returncode = 0
+        for compiler, fresh in (("default", True), ("clang", True), ("clang", False)):
+            assert build(tmp_path, {"compiler": compiler}) == 0
+            configure = run.call_args_list[-2]
+            argv = configure.args[1]
+            assert ("--fresh" in argv) == fresh
+            assert not any("_COMPILER" in arg for arg in argv)
+            assert "--no-warn-unused-cli" not in argv
+            env = configure.kwargs["env"]
+            assert env["CC"] == ("local-cc" if compiler == "default" else "/tools/clang")
+            assert env["CXX"] == ("local-cxx" if compiler == "default" else "clang++")
+            for language in ("C", "CXX"):
+                assert env[f"CMAKE_{language}_COMPILER_LAUNCHER"] == "/tools/ccache"
+        tools.pop("ccache")
+        assert build(tmp_path, {"compiler": "clang"}) == 0
+        configure = run.call_args_list[-2]
+        assert "--fresh" in configure.args[1]
+        assert configure.kwargs["env"]["CMAKE_CXX_COMPILER_LAUNCHER"] == ""

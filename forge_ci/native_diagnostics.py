@@ -54,7 +54,10 @@ def _test_summary(summary: dict[str, Any]) -> str:
     counts = " ".join(
         f"{key}={summary[key]}" for key in ("passed", "failures", "skipped", "disabled")
     )
-    return f"CTest {counts} {summary['seconds']:.3f}s"
+    return (
+        f"CTest {counts} suite={summary['seconds']:.3f}s "
+        f"testcases={summary['testcase_seconds']:.3f}s wall={summary['wall_seconds']:.3f}s"
+    )
 
 
 def progress(message: str) -> None:

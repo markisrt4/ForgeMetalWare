@@ -66,22 +66,26 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             "LDFLAGS",
         ):
             environment[variable] = f"{environment.get(variable, '')} {flags}".strip()
+    # CMake consumes these defaults only when enabling each language, after
+    # a toolchain has had the opportunity to select its own drivers.
     if compiler != "default":
-        for language, name in (
-            ("C", "gcc" if compiler == "gcc" else "clang"),
+        for variable, name in (
+            ("CC", "gcc" if compiler == "gcc" else "clang"),
             ("CXX", "g++" if compiler == "gcc" else "clang++"),
         ):
-            configure.append(f"-DCMAKE_{language}_COMPILER={platform_tool(name) or name}")
+            environment[variable] = platform_tool(name) or name
     configure.append(f"-DCMAKE_PROJECT_INCLUDE={Path(__file__).with_name('preflight.cmake')}")
     launcher = platform_tool("ccache") or ""
     if clean:
         environment["CCACHE_DISABLE"] = "1"
     for lang in ("C", "CXX"):
-        configure.append(f"-DCMAKE_{lang}_COMPILER_LAUNCHER={launcher}")
+        environment[f"CMAKE_{lang}_COMPILER_LAUNCHER"] = launcher
     environment["CCACHE_COMPILERCHECK"] = "content"
     inputs = (
         "CC",
         "CXX",
+        "CMAKE_C_COMPILER_LAUNCHER",
+        "CMAKE_CXX_COMPILER_LAUNCHER",
         "CFLAGS",
         "CXXFLAGS",
         "LDFLAGS",

@@ -143,10 +143,11 @@ def test_native(
     progress(f"CTest selected={len(names)}/{len(tests)} workers={workers}")
     with tempfile.TemporaryDirectory(dir=target) as directory:
         fresh = Path(directory) / report.name
-        started = fresh.parent.stat().st_mtime_ns
+        created_ns = fresh.parent.stat().st_mtime_ns
         environment = os.environ.copy()
         for key in ("GTEST_FILTER", "GTEST_TOTAL_SHARDS", "GTEST_SHARD_INDEX", "GTEST_REPEAT"):
             environment.pop(key, None)
+        started = time.monotonic()
         result = run_logged(
             subprocess.run,
             [
@@ -165,14 +166,19 @@ def test_native(
             cwd=root,
             check=False,
         )
+        wall_seconds = time.monotonic() - started
         if result.returncode == 130:
             return 130
-        if fresh.is_file() and fresh.stat().st_mtime_ns < started:
+        if fresh.is_file() and fresh.stat().st_mtime_ns < created_ns:
             raise ValueError("Stale CTest JUnit report")
         summary = results(fresh, names, disabled)
         fresh.replace(report)
     summary.update(
-        directory=str(target), workers=workers, discovered=len(tests), mandatory=mandatory
+        directory=str(target),
+        workers=workers,
+        discovered=len(tests),
+        mandatory=mandatory,
+        wall_seconds=wall_seconds,
     )
     report_tests(summary)
     return result.returncode or int(

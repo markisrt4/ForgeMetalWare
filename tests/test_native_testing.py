@@ -16,6 +16,7 @@ from forge_ci.native_build import build
 from forge_ci.native_ctest import discover, results, select
 from forge_ci.native_dependencies import dependencies
 from forge_ci.native_dependencies import testing_policy as policy_for
+from forge_ci.native_diagnostics import _test_summary, report_tests
 from forge_ci.native_incremental import selected_tests
 from forge_ci.native_matrix import run
 from forge_ci.native_quality import test_native as execute
@@ -137,6 +138,7 @@ def test_junit_counts_and_corruption(tmp_path: Path) -> None:
     xml.write_text(report)
     summary = results(xml, names, {"off"})
     assert summary["seconds"] == 2
+    assert summary["testcase_seconds"] == 2
     assert all(summary[k] == 1 for k in ("passed", "failures", "skipped", "disabled"))
     for invalid in (
         report[:-2],
@@ -184,8 +186,17 @@ def test_ctest_failure_with_zero_exit(tmp_path: Path, reason: str) -> None:
         patch("forge_ci.native_quality.platform_tool", return_value="ctest"),
         patch("forge_ci.native_ctest.discover", return_value=tests),
         patch("forge_ci.native_quality.run_logged", side_effect=write_failure),
+        patch("forge_ci.native_quality.time") as clock,
+        patch("forge_ci.native_diagnostics.report_tests", wraps=report_tests) as report,
     ):
+        clock.monotonic.side_effect = [10.0, 10.125]
         assert execute(tmp_path, {}, mandatory=True) != 0
+    # CTest truncates suite time to seconds. Parallel cases can sum to more than wall time.
+    recorded = report.call_args.args[0]
+    assert recorded["seconds"] == 0
+    assert recorded["testcase_seconds"] == pytest.approx(0.2)
+    assert recorded["wall_seconds"] == 0.125
+    assert "suite=0.000s testcases=0.200s wall=0.125s" in _test_summary(recorded)
     summary = results(target / "forge-ci-tests.xml", {"case", "ok"}, set())
     assert summary["failures"] == 1
     assert summary["passed"] == 1

@@ -140,6 +140,7 @@ def results(path: Path, expected: set[str], disabled: set[str]) -> dict[str, Any
     outcomes = {"run": "passed", "fail": "failures", "notrun": "skipped", "disabled": "disabled"}
     counts = dict.fromkeys(outcomes.values(), 0)
     details = []
+    testcase_seconds = 0.0
     for case in cases:
         name = case.attrib["name"]
         elapsed = float(case.get("time", "nan"))
@@ -157,13 +158,15 @@ def results(path: Path, expected: set[str], disabled: set[str]) -> dict[str, Any
             raise ValueError(f"Inconsistent JUnit status for {name}")
         outcome = outcomes[state]
         counts[outcome] += 1
+        testcase_seconds += elapsed
         details.append({"name": name, "outcome": outcome, "seconds": elapsed})
     seconds = float(suite.get("time", "nan"))
     if (
-        not math.isfinite(seconds)
+        not math.isfinite(testcase_seconds)
+        or not math.isfinite(seconds)
         or seconds < 0
         or int(suite.get("errors", "0"))
         or any(int(suite.get(k, "-1")) != counts[k] for k in ("disabled", "failures", "skipped"))
     ):
         raise ValueError("Invalid CTest JUnit totals")
-    return {**counts, "seconds": seconds, "cases": details}
+    return {**counts, "seconds": seconds, "testcase_seconds": testcase_seconds, "cases": details}
