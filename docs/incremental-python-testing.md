@@ -1,4 +1,4 @@
-# Incremental Python testing in 0.13.0
+# Incremental Python testing
 
 Install the optional selector in the quality environment on Linux or Termux.
 From the Forge checkout, use `python -m pip install -e '.[incremental,parallel]'`.
