@@ -25,7 +25,7 @@ jobs:
       - name: Install native qualification tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz
+          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz pkg-config libgtest-dev libgmock-dev
       - name: Validate and package
         run: bash development/package_candidate.sh "$GITHUB_WORKSPACE/dist"
       - uses: actions/upload-artifact@v6
