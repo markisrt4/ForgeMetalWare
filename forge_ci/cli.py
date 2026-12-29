@@ -551,12 +551,8 @@ def _main(
         validate_severity(severity, parser)
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
-        if (
-            targeted
-            and config.get("language") == "python"
-            and _config is None
-            and (not args.changed_tests or args.action != "test")
-        ):
+        python_targeted = targeted and config.get("language") == "python" and _config is None
+        if python_targeted and (not args.changed_tests or args.action != "test"):
             parser.error("Native test options require a native repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
