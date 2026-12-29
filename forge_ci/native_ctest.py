@@ -129,37 +129,33 @@ def results(path: Path, expected: set[str], disabled: set[str]) -> dict[str, Any
         raise ValueError(f"Malformed CTest JUnit report {path}") from exc
     cases = suite.findall("testcase")
     if (
-        suite.tag != "testsuite"
+        not expected
+        or not disabled.issubset(expected)
+        or suite.tag != "testsuite"
         or len(cases) != len(expected)
         or {c.get("name") for c in cases} != expected
         or int(suite.get("tests", "-1")) != len(cases)
     ):
         raise ValueError("Incomplete CTest JUnit inventory")
-    counts = {"passed": 0, "failures": 0, "skipped": 0, "disabled": 0}
+    outcomes = {"run": "passed", "fail": "failures", "notrun": "skipped", "disabled": "disabled"}
+    counts = dict.fromkeys(outcomes.values(), 0)
     details = []
     for case in cases:
         name = case.attrib["name"]
         elapsed = float(case.get("time", "nan"))
         if not math.isfinite(elapsed) or elapsed < 0:
             raise ValueError(f"Invalid duration for {name}")
-        state = case.get("status")
-        failure = case.find("failure") is not None
-        skip = case.find("skipped") is not None
+        # CTest WriteJUnitXML emits one marker for fail and notrun only.
+        state = case.get("status", "")
         if (
-            case.find("error") is not None
-            or state not in {"run", "notrun", "disabled"}
+            state not in outcomes
             or (state == "disabled") != (name in disabled)
-            or (state == "notrun" and not (skip or failure))
-            or (failure and skip)
-            or (name in disabled and failure)
+            or case.find("error") is not None
+            or len(case.findall("failure")) != int(state == "fail")
+            or len(case.findall("skipped")) != int(state == "notrun")
         ):
             raise ValueError(f"Inconsistent JUnit status for {name}")
-        if name in disabled:
-            outcome = "disabled"
-        elif failure:
-            outcome = "failures"
-        else:
-            outcome = "skipped" if skip else "passed"
+        outcome = outcomes[state]
         counts[outcome] += 1
         details.append({"name": name, "outcome": outcome, "seconds": elapsed})
     seconds = float(suite.get("time", "nan"))
@@ -167,7 +163,7 @@ def results(path: Path, expected: set[str], disabled: set[str]) -> dict[str, Any
         not math.isfinite(seconds)
         or seconds < 0
         or int(suite.get("errors", "0"))
-        or any(int(suite.get(k, "0")) != counts[k] for k in ("disabled", "failures", "skipped"))
+        or any(int(suite.get(k, "-1")) != counts[k] for k in ("disabled", "failures", "skipped"))
     ):
         raise ValueError("Invalid CTest JUnit totals")
     return {**counts, "seconds": seconds, "cases": details}
