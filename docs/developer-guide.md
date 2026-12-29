@@ -2,6 +2,7 @@
 
 Start with [getting started](getting-started.md) and the [command quick reference](commands.md).
 
+- [Configuration reference](configuration.md)
 - [Python development](python.md)
 - [Native development](native.md)
 - [Native testing](native-testing.md)

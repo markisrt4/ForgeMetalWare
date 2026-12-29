@@ -6,6 +6,7 @@ Forge DevCore provides development, validation, security auditing and release au
 
 - [Getting started](docs/getting-started.md): install and run your first validation.
 - [Developer guide](docs/developer-guide.md): configuration, Python and native workflows.
+- [Configuration reference](docs/configuration.md).
 - [Command quick reference](docs/commands.md): everyday commands and their effects.
 - [Python development](docs/python.md) and [native development](docs/native.md).
 - [Native testing](docs/native-testing.md): CTest, GoogleTest and GoogleMock.
