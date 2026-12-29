@@ -866,3 +866,20 @@ def test_legacy_certification_contract(product: Path) -> None:
     context = resolve(product)
     assert "inputs" not in context.contract["certification"]
     assert context.contract["certification"]["job"] == "install"
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_certification_preflight_capability(
+    product: Path, monkeypatch: pytest.MonkeyPatch, mapped: bool
+) -> None:
+    if mapped:
+        (product / FILENAME).write_text(certification_contract())
+        commit_product(product)
+    context = resolve(product)
+    provider, _ = hosted_product(product, monkeypatch)
+    plan = preflight(provider, context.policy, context.source, context.revision, context=context)
+    assert plan["certification_ready"] is mapped
+    assert not plan["execution_supported"]
+    assert {"step": "independent certification", "supported": False} in plan["steps"]
+    provider.dispatch.assert_not_called()
+    provider.integrate.assert_not_called()

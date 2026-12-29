@@ -67,6 +67,14 @@ verify = ["sha256", "revision"]
 workflow = "verify.yml"
 job = "install"
 
+[certification.inputs]
+revision = "expected_sha"
+version = "version"
+publication_run = "publication_run_id"
+release_id = "release_id"
+provenance_sha256 = "provenance_sha256"
+request_id = "correlation"
+
 [recovery]
 workflow = "recover.yml"
 inputs = { original_run = "publication", request_id = "request", version = "version" }
@@ -86,6 +94,15 @@ requires `revision` and `request_id` and also accepts `version`, `publish` and
 and recovery use separate workflows. The optional `[downstream]` table requires
 a `registry` file and a `job`. Retirement accepts `keep` or
 `after-certification` as declarations only.
+
+Independent certification input mappings are optional for legacy publication-only
+contracts. When declared, all six roles shown above are required, with distinct
+provider input names. Run and release IDs may use string or number inputs;
+other certification inputs must be strings. The workflow must accept dispatch,
+be registered on the default branch, contain the declared job and use the
+correlated run name `Forge certification / ${{ inputs.correlation }}`
+(substitute the mapped request input name). The provenance digest identifies
+the verified publication manifest, not a newly built artifact.
 
 ## Approval and scope
 
@@ -134,7 +151,10 @@ The `steps` list describes capabilities. Independent products report
 validation and inspection remain available. The engine refuses independent
 `release`, `prepare-release` and direct target integration. The separate
 `publication_supported` flag describes the product interface. Publication
-requires an already integrated candidate and verified gates. Certification,
+requires an already integrated candidate and verified gates. The separate
+`certification_ready` flag reports validated certification workflow readiness,
+not execution support or successful certification. Legacy independent contracts
+without input mappings report false. Certification,
 recovery dispatch, downstream execution and retirement remain unavailable.
 
 DevCore retains its existing execution adapter. Review the exact proposal for

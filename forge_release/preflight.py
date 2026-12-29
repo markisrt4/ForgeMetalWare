@@ -106,6 +106,10 @@ def preflight(
             for asset in plan["artifacts"]
         )
     )
+    certification_ready = builtin or (
+        "inputs" in plan["certification"]
+        and workflows[plan["certification"]["workflow"]].get("correlated") is True
+    )
     language = repository_language(root)
     if builtin:
         plan["actor"] = devcore_readiness(provider, context, identity)
@@ -126,6 +130,7 @@ def preflight(
         execution_supported=builtin,
         steps=release_steps(context, publication_available),
         publication_supported=publication_available,
+        certification_ready=certification_ready,
         default_branch=identity["default_branch"],
         repository_id=identity["id"],
         owner_id=identity["owner"]["id"],
