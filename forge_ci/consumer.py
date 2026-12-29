@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci.agent_policy import reconcile
+from forge_ci.consumer_filesystem import safe_inputs as safe_inputs  # noqa: PLC0414
+from forge_ci.consumer_filesystem import write_missing as write_missing  # noqa: PLC0414
 from forge_ci.onboarding_templates import consumer_files
 from forge_ci.policy import POLICY_VERSION, validation_stages
 from forge_ci.registry import valid_repository
@@ -371,25 +373,6 @@ def exceptions(root: Path, policy: dict[str, Any]) -> dict[str, str]:
     return allowed
 
 
-def write_missing(
-    root: Path, files: dict[str, str], changes: dict[str, str], rollback: ExitStack
-) -> None:
-    """Register rollback only for files and directories created by this invocation."""
-    for name in changes:
-        path = root / name
-        for parent in reversed(path.relative_to(root).parents):
-            directory = root / parent
-            if not directory.exists():
-                directory.mkdir()
-                rollback.callback(directory.rmdir)
-        with path.open("xb") as stream:
-            rollback.callback(path.unlink, missing_ok=True)
-            stream.write(files[name].encode())
-        executable = name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock"
-        path.chmod(0o755 if executable else 0o644)
-        changes[name] = "created"
-
-
 def compare(
     root: Path,
     files: dict[str, str],
@@ -466,20 +449,6 @@ def compare(
             write_missing(root, files, changes, rollback)
             rollback.pop_all()
     return changes
-
-
-def safe_inputs(root: Path, *names: str) -> None:
-    """Check each directory before following a file path."""
-    if root.is_symlink():
-        raise ValueError("Unsafe checkout")
-    for name in names:
-        path = root / name
-        for parent in reversed(path.relative_to(root).parents):
-            directory = root / parent
-            if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-                raise ValueError(f"Unsafe directory {parent}")
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise ValueError(f"Unsafe file {name}")
 
 
 def check_policy(settings: dict[str, Any]) -> None:
