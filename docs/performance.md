@@ -16,3 +16,12 @@ indexes compilation commands once per pass and reruns dependency resolution
 before saving successes. Pytest evidence remains specific to the invocation.
 Serial and xdist runs can differ in collection, fixture lifetime and worker
 environment. Cross-allocation reuse remains disabled pending qualification.
+
+Execution history adds `performance.observations` when available. Matrix
+counts separate planned, executed, equivalent and failed variants. Configure
+and build durations are wall seconds. Delegated configuration runs inside
+the build. Analysis time includes fingerprint and verification time.
+Hits, misses and bypasses partition the input files. Unstable results are
+excluded from verified successes. Python records include allocation reasons,
+mypy lookup and invalidation details, and pytest reuse and cache overhead.
+These observations do not confer qualification credit.

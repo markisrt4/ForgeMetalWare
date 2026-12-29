@@ -6,12 +6,13 @@ import argparse
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 from forge_ci.environment import is_termux, platform_tool
 from forge_ci.native_build import build
-from forge_ci.native_diagnostics import progress
+from forge_ci.native_diagnostics import observe, progress
 from forge_ci.native_policy import build_directory, expand
 from forge_ci.native_quality import analyze, test_native
 
@@ -83,6 +84,7 @@ def run(
         raise ValueError("Mandatory native matrix must build and run every variant")
     clean = clean or mandatory
     failed = False
+    counts = observe("matrix", planned=len(variants), executed=0, equivalent=0, failed=0)
     aliases = (
         not mandatory
         and any(v.get("compiler") == "gcc" for v in variants)
@@ -103,12 +105,15 @@ def run(
                 for other in variants
             )
         ):
+            counts["equivalent"] += 1
             progress(
                 f"Native variant: {settings.get('directory')} EQUIVALENT "
                 "(equivalent Termux Clang driver)",
             )
             continue
         progress(f"Native variant: {settings.get('directory', 'build/forge-ci')}")
+        counts["executed"] += 1
+        started = time.monotonic()
         status = 0
         if action in {"test", "validate"} and not listing:
             report = build_directory(root, settings) / "forge-ci-tests.xml"
@@ -132,9 +137,17 @@ def run(
                 listing=listing,
                 mandatory=mandatory,
             )
+        observe(
+            "variant",
+            directory=settings.get("directory", "build/forge-ci"),
+            seconds=time.monotonic() - started,
+            status=status,
+        )
         if status == 130:
+            counts["cancelled"] = True
             return 130
         progress(f"Native variant result: {'FAIL' if status else 'PASS'}")
+        counts["failed"] += int(bool(status))
         failed = failed or bool(status)
     return int(failed)
 

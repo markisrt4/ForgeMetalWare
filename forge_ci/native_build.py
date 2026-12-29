@@ -9,11 +9,12 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 from forge_ci.environment import platform_tool
-from forge_ci.native_diagnostics import native_workers, run_logged
+from forge_ci.native_diagnostics import native_workers, observe, run_logged
 from forge_ci.native_policy import build_directory, source_directory
 
 __all__ = ["build", "build_directory", "source_directory"]
@@ -134,10 +135,18 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     if not existing_query:
         query.touch()
     reuse = existing_query and not clean and _can_regenerate(target)
-    if not reuse:
-        failure = _configure(configure, root, environment, sanitizer)
-        if failure:
-            return failure
+    started = time.monotonic()
+    failure = 0 if reuse else _configure(configure, root, environment, sanitizer)
+    observe(
+        "configure",
+        seconds=time.monotonic() - started,
+        delegated=reuse,
+        fresh=clean,
+        ccache=bool(launcher and not environment.get("CCACHE_DISABLE")),
+    )
+    if failure:
+        return failure
+    started = time.monotonic()
     result = run_logged(
         subprocess.run,
         [
@@ -154,6 +163,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         env=environment,
         check=False,
     )
+    observe("build", seconds=time.monotonic() - started, status=result.returncode)
     if not result.returncode and target.is_dir():
         stamp.write_text(signature)
     return result.returncode

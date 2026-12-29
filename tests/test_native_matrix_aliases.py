@@ -57,3 +57,23 @@ def test_eight_digit_stdin_object() -> None:
     plan = '"-o" "/tmp/--abcdef12.o"\n"ld" "/tmp/--abcdef12.o"'
     assert "abcdef12" not in native_matrix._normalize_driver_plan(plan)
     assert native_matrix._normalize_driver_plan(plan + plan) == plan + plan
+
+
+def test_execution_counts_separate_equivalent_variants(tmp_path: Path) -> None:
+    from typing import Any
+
+    from forge_ci.native_diagnostics import _observations
+
+    rows: list[dict[str, Any]] = []
+    token = _observations.set(rows)
+    try:
+        with (
+            patch.object(native_matrix, "_equivalent_termux_compilers", return_value=True),
+            patch.object(native_matrix, "build", return_value=1),
+        ):
+            variants = [{"compiler": "gcc"}, {"compiler": "clang"}]
+            assert native_matrix.run(tmp_path, [], variants, "build") == 1
+    finally:
+        _observations.reset(token)
+    assert rows[0] == {"stage": "matrix", "planned": 2, "executed": 1, "equivalent": 1, "failed": 1}
+    assert rows[1]["seconds"] >= 0

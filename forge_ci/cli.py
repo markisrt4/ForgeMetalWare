@@ -1053,6 +1053,7 @@ def _main(
             plan = scoped_commands(root, plan, ruff_executable())
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(f"Cannot establish Ruff source scope: {exc}")
+    observations: list[dict[str, Any]] = []
     observation: tuple[list[str], int] | None = None
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
@@ -1083,6 +1084,14 @@ def _main(
                     command.insert(3, "--forge-require-native")
                 if complete:
                     command.insert(3, "--forge-release-validation")
+            observations.append(
+                {
+                    "stage": "pytest allocation",
+                    "requested": args.workers or "auto",
+                    "allocated": int(options[1]) if options else 1,
+                    "reason": reason,
+                }
+            )
             command[3:3] = options
             print(
                 f"Pytest: profile={args.profile} requested={args.workers or 'auto'} "
@@ -1353,11 +1362,20 @@ def _main(
                     print(
                         f"{cache_stage}: {explanation} ({time.monotonic() - lookup_started:.3f}s)"
                     )
+                completed_at = cache.lookup(cache_stage, cache_key) if cache_key else None
+                invalidation = None if completed_at else cache.explain(cache_stage)
+                observations.append(
+                    {
+                        "stage": cache_stage,
+                        "lookup_seconds": time.monotonic() - lookup_started,
+                        "hit": completed_at is not None,
+                        "invalidation": invalidation,
+                    }
+                )
                 if cache_key is not None:
-                    completed_at = cache.lookup(cache_stage, cache_key)
                     if args.explain_plan and completed_at is None:
                         print(
-                            f"{cache_stage}: no valid evidence for {cache_key[:12]} ({cache.explain(cache_stage)})"
+                            f"{cache_stage}: no valid evidence for {cache_key[:12]} ({invalidation})"
                         )
                     if completed_at is not None:
                         message = f"CACHED PASS {name} (completed {completed_at})"
@@ -1600,6 +1618,7 @@ def _main(
                 pytest_summary = pytest_run.finish(
                     results[-1][1] == "PASS" and results[-1][3] == 0, results[-1][2]
                 )
+                observations.append(pytest_run.statistics)
                 renderer.output((pytest_summary + "\n").encode())
                 log.write((pytest_summary + "\n").encode())
                 log.flush()
@@ -1634,6 +1653,7 @@ def _main(
             before,
             args.profile,
             performance=renderer.performance_records,
+            observations=observations,
         )
         summary_text = validation_summary(
             results, status, fix_only=correction_only, candidate=_candidate

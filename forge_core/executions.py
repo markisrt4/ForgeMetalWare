@@ -143,6 +143,7 @@ def record(
     *,
     performance: list[dict[str, Any]] | None = None,
     native_tests: list[dict[str, Any]] | None = None,
+    observations: list[dict[str, Any]] | None = None,
     native_allocations: list[dict[str, Any]] | None = None,
 ) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
@@ -197,6 +198,7 @@ def record(
                     "performance": {
                         "schema": 1,
                         "commands": performance or [],
+                        **({"observations": observations} if observations else {}),
                         "summary": performance_summary(performance or []),
                         "stages": performance_by_stage(performance or []),
                     },

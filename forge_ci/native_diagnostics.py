@@ -46,6 +46,20 @@ _allocations: ContextVar[list[dict[str, Any]] | None] = ContextVar(
 )
 
 
+_observations: ContextVar[list[dict[str, Any]] | None] = ContextVar(
+    "native_observations", default=None
+)
+
+
+def observe(stage: str, **fields: Any) -> dict[str, Any]:
+    """Retain structured stage measurements in the active execution."""
+    row = {"stage": stage, **fields}
+    records = _observations.get()
+    if records is not None:
+        records.append(row)
+    return row
+
+
 def native_workers(settings: dict[str, Any], workload: Literal["build", "analysis", "ctest"]) -> int:
     """Use the same decision for the command, live status and execution history."""
     jobs = settings.get("jobs")
@@ -273,6 +287,8 @@ def validate_native(
         reports: list[dict[str, Any]] = []
         report_token = _reports.set(reports)
         allocations: list[dict[str, Any]] = []
+        observations: list[dict[str, Any]] = []
+        observation_token = _observations.set(observations)
         allocation_token = _allocations.set(allocations)
         try:
             for name, action in stages:
@@ -317,6 +333,7 @@ def validate_native(
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
             _reports.reset(report_token)
+            _observations.reset(observation_token)
             _allocations.reset(allocation_token)
         if profile in {"full", "release"}:
             complete = (
@@ -344,6 +361,7 @@ def validate_native(
             before,
             profile,
             performance=renderer.performance_records,
+            observations=observations,
             native_tests=reports,
             native_allocations=allocations,
         )

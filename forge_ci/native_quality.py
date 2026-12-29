@@ -17,7 +17,7 @@ from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
 from forge_ci.native_cache import Snapshot, tidy_key
-from forge_ci.native_diagnostics import native_workers, progress, run_logged
+from forge_ci.native_diagnostics import native_workers, observe, progress, run_logged
 
 
 def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bool = False) -> int:
@@ -58,6 +58,8 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
         else:
             pending.append((path, key))
 
+    fingerprint_seconds = time.monotonic() - started
+    workers = 0
     cancelled = Event()
 
     def check(path: Path) -> tuple[int, bytes]:
@@ -105,13 +107,29 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
             finally:
                 cancelled.set()
 
+    verification = time.monotonic()
+    stable = 0
     for path, key in successful:
         if key == tidy_key(database, path, executable, confirmed) and not cache.is_symlink():
+            stable += 1
             cache.mkdir(exist_ok=True)
             try:
                 (cache / key).touch(exist_ok=False)
             except FileExistsError:
                 pass
+    unavailable = sum(key is None for _, key in pending)
+    observe(
+        "analysis",
+        seconds=time.monotonic() - started,
+        fingerprint_seconds=fingerprint_seconds,
+        verification_seconds=time.monotonic() - verification,
+        workers=workers,
+        hits=hits,
+        misses=len(pending) - unavailable,
+        bypassed=unavailable,
+        unstable=len(successful) - stable,
+        verified=stable,
+    )
     progress(f"clang-tidy {hits}/{len(files)} cached in {time.monotonic() - started:.2f}s")
     return status
 
