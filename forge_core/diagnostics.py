@@ -140,7 +140,14 @@ def _fit_lines(data: bytes, limit: int) -> bytes:
         elif line.startswith('{"metrics":'):
             priorities[index] = 3
         elif (
-            line.startswith(("Forge pytest ", "Forge peaks ", "Forge performance: "))
+            line.startswith(
+                (
+                    "Forge pytest ",
+                    "Forge peaks ",
+                    "Forge performance: ",
+                    "Forge command performance: ",
+                )
+            )
             or re.search(r"\d+ (?:passed|failed|skipped|errors?)\b.* in [\d.]+s", line)
             or _METADATA.match(line)
             or _DETAIL.search(line)

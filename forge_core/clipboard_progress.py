@@ -1,9 +1,74 @@
 """Filter routine pytest progress without touching diagnostic bodies."""
 
 import json
+import math
 import re
 
 from forge_core.diagnostics import routine_build, routine_progress
+
+
+def compact_performance(line: str) -> str:
+    """Render sampled performance without dumping internal JSON."""
+    prefix = "Forge peaks "
+    if not line.startswith(prefix):
+        return line
+    try:
+        report = json.loads(line[len(prefix) :])
+    except (ValueError, TypeError):
+        return line
+    if not isinstance(report, dict) or report.get("schema_version") != 1:
+        return line
+
+    count = report.get("count")
+    if type(count) is not int or count <= 0:
+        return line
+
+    fields = [f"{count} samples"]
+    peaks = report.get("peaks")
+    if isinstance(peaks, dict):
+        for key, label, scale, unit in (
+            ("minimum_available_bytes", "RAM available min", 1024**2, " MiB"),
+            ("tree_summed_rss_bytes", "Tree RSS peak", 1024**2, " MiB"),
+            ("process_rss_bytes", "Process RSS peak", 1024**2, " MiB"),
+            ("temperature_celsius", "Temperature peak", 1, " C"),
+        ):
+            value = peaks.get(key)
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+            ):
+                fields.append(f"{label} {value / scale:.1f}{unit}")
+
+    for key, label in (
+        ("host_cpu", "Host CPU"),
+        ("tree_cpu", "Tree CPU"),
+        ("process_cpu", "Process CPU"),
+    ):
+        metric = report.get(key)
+        if not isinstance(metric, dict):
+            continue
+        for name, description in (
+            ("average_percent", "avg"),
+            ("peak_percent", "peak"),
+        ):
+            value = metric.get(name)
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+            ):
+                fields.append(f"{label} {description} {value:.1f}%")
+
+    partial = report.get("partial_tree_intervals")
+    if type(partial) is int and partial > 0:
+        fields.append(f"{partial} partial tree intervals")
+
+    provenance = report.get("provenance")
+    if isinstance(provenance, dict):
+        fields.append("provenance=" + json.dumps(provenance, separators=(",", ":"), sort_keys=True))
+
+    return "Forge command performance: " + ", ".join(fields)
 
 
 def aggregate_line(line: bytes) -> bool:
@@ -43,7 +108,7 @@ def compact_pytest(section: bytes) -> bytes:
             progress.search(clean) or routine_progress(line) or routine_build(line)
         ):
             continue
-        kept.append(line)
+        kept.append(compact_performance(line))
     if kept == lines and b"\x1eFORGE_TEST " not in section:
         return section
     return ("\n".join(kept) + "\n").encode() if kept else b""
@@ -203,6 +268,7 @@ def summarize(data: bytes) -> bytes:
             result.append(line)
     result.extend(pending)
     result = summarize_builds(result)
+    result = [compact_performance(line) for line in result]
     if not any(outcome.fullmatch(line) for line in lines):
         if result == lines and b"FORGE_TEST " not in data:
             return data

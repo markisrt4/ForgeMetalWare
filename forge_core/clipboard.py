@@ -100,7 +100,7 @@ def quality_report(
     # A successful test stage may be outside the failed-stage excerpts.
     log.seek(0)
     aggregates: dict[bytes, None] = dict.fromkeys(
-        line.rstrip() for line in log if aggregate_line(line)
+        compact_pytest(line).rstrip() for line in log if aggregate_line(line)
     )
     sections = []
     for index, entry in enumerate(ranges, 1):

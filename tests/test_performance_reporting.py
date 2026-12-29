@@ -1,5 +1,6 @@
 """Regression coverage for optional performance reporting."""
 
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -119,3 +120,88 @@ def test_history_presentation() -> None:
     assert "No retained performance observations" in output
     assert "partial tree intervals 12/12" in output
     assert "Sampled tree CPU: unavailable" in output
+
+
+def test_clipboard_compacts_performance_records() -> None:
+    import json
+
+    from forge_core.clipboard_progress import (
+        compact_performance,
+        compact_pytest,
+        summarize,
+    )
+
+    report = {
+        "schema_version": 1,
+        "count": 12,
+        "peaks": {
+            "minimum_available_bytes": 1024**3,
+            "tree_summed_rss_bytes": 512 * 1024**2,
+            "temperature_celsius": 72.5,
+        },
+        "tree_cpu": {
+            "average_percent": 40.0,
+            "peak_percent": 80.0,
+        },
+        "partial_tree_intervals": 2,
+        "provenance": {"backend": "forge-platform"},
+    }
+
+    raw = "Forge peaks " + json.dumps(report)
+    compact = compact_performance(raw)
+
+    assert compact.startswith("Forge command performance: ")
+    assert "12 samples" in compact
+    assert "512.0 MiB" in compact
+    assert "72.5 C" in compact
+    assert "Tree CPU peak 80.0%" in compact
+    assert "2 partial tree intervals" in compact
+    assert "forge-platform" in compact
+
+    data = (raw + "\n").encode()
+    for formatter in (compact_pytest, summarize):
+        output = formatter(data)
+        assert b"Forge peaks {" not in output
+        assert b"Forge command performance:" in output
+
+    assert compact_performance("Forge peaks invalid") == "Forge peaks invalid"
+    assert compact_performance("ERROR: build failed") == "ERROR: build failed"
+
+
+def test_quality_report_compacts_aggregate_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import json
+
+    from forge_core.clipboard import quality_report
+
+    monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "failures")
+
+    report = {
+        "schema_version": 1,
+        "count": 5,
+        "peaks": {
+            "tree_summed_rss_bytes": 512 * 1024**2,
+            "temperature_celsius": 72.5,
+        },
+        "provenance": {"backend": "forge-platform"},
+    }
+
+    record = ("Forge peaks " + json.dumps(report) + "\n").encode()
+    raw = b"Example diagnostic\n" + record
+
+    output = quality_report(
+        tmp_path,
+        io.BytesIO(raw),
+        [("pytest", 0, len(raw))],
+        "Validation failed",
+        None,
+    )
+
+    assert b"Forge peaks {" not in output
+    assert output.count(b"Forge command performance:") == 1
+    assert b"512.0 MiB" in output
+    assert b"72.5 C" in output
+    assert b"Example diagnostic" in output
+    assert b"forge-platform" in output

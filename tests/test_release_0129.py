@@ -196,3 +196,122 @@ def test_dashboard_nested_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
         factory.return_value.stop.assert_not_called()
     factory.assert_called_once()
     factory.return_value.stop.assert_called_once_with()
+
+
+def test_terminal_consumes_structured_progress(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from forge_core.live_report import LiveReport
+    from forge_core.terminal import dashboard
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        os,
+        "get_terminal_size",
+        lambda *_: os.terminal_size((100, 40)),
+    )
+
+    factory = Mock()
+    monkeypatch.setattr("forge_core.terminal.Live", factory)
+    observed = []
+
+    def render(report: LiveReport) -> str:
+        observed.append(report)
+        return "dashboard"
+
+    monkeypatch.setattr(LiveReport, "dashboard", render)
+
+    with dashboard("Quality"):
+        os.write(1, b'FORGE_PLAN ["pytest"]\n')
+        os.write(1, b'FORGE_STAGE ["pytest","RUN",0]\n')
+        os.write(1, b'\x1eFORGE_TEST [5,10,0,"test_example"]\n')
+        os.write(1, b'Forge live {"tree_cpu_percent":75}\n')
+
+        frame = factory.call_args.kwargs["get_renderable"]
+        frame()
+
+        report = observed[-1]
+        assert report.planned_names == {"pytest"}
+        assert report.events[0].outcome == "RUN"
+        assert report.pytest_reported == 5
+        assert report.pytest_percent == 50
+        assert report.performance_latest["tree_cpu_percent"] == 75
+
+        frame()
+        assert len(report.events) == 1
+
+        os.write(1, b'FORGE_STAGE ["pytest","PASS",2]\n')
+        frame()
+        assert report.events[0].outcome == "PASS"
+
+
+def test_terminal_progress_forwarding_is_explicit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from forge_core.live_report import LiveReport, terminal_stream
+
+    monkeypatch.setenv("FORGE_TERMINAL_OWNER", "123")
+    monkeypatch.delenv("FORGE_STAGE_STREAM", raising=False)
+    monkeypatch.delenv("FORGE_DEBUG_PROGRESS", raising=False)
+
+    record = b'\x1eFORGE_TEST [2, 4, 0, "test_a"]\n'
+
+    ordinary = LiveReport(plain=True)
+    assert ordinary.plain_output(record) == b""
+    assert ordinary.pytest_percent == 50
+
+    token = terminal_stream.set(True)
+    try:
+        attached = LiveReport(plain=True)
+        passive = LiveReport(plain=True, passive=True)
+    finally:
+        terminal_stream.reset(token)
+
+    assert attached.plain_output(record[:8]) == b""
+    assert attached.plain_output(record[8:]) == record
+    assert attached.pytest_percent == 50
+
+    assert passive.plain_output(record) == b""
+    assert not LiveReport(plain=True).forward_progress
+
+
+def test_terminal_rejects_oversized_record_fragments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from forge_core.live_report import LiveReport
+    from forge_core.terminal import dashboard
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(
+        os,
+        "get_terminal_size",
+        lambda *_: os.terminal_size((100, 40)),
+    )
+
+    factory = Mock()
+    monkeypatch.setattr("forge_core.terminal.Live", factory)
+    observed: list[LiveReport] = []
+
+    def render(report: LiveReport) -> str:
+        observed.append(report)
+        return "dashboard"
+
+    monkeypatch.setattr(LiveReport, "dashboard", render)
+
+    with dashboard("Quality"):
+        os.write(1, b"x" * 65536)
+        os.write(1, b'FORGE_STAGE ["injected","PASS",0]\n')
+        os.write(1, b'FORGE_PLAN ["pytest"]\n')
+        os.write(1, b'FORGE_STAGE ["pytest","RUN",0]\n')
+
+        frame = factory.call_args.kwargs["get_renderable"]
+
+        for _ in range(4):
+            frame()
+
+        report = observed[-1]
+        assert report.planned_names == {"pytest"}
+        assert not any(event.name == "injected" for event in report.events)
+        assert any(event.name == "pytest" and event.outcome == "RUN" for event in report.events)

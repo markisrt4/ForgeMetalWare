@@ -23,6 +23,8 @@ __all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_
 
 active_report: ContextVar[LiveReport | None] = ContextVar("active_report", default=None)
 
+terminal_stream: ContextVar[bool] = ContextVar("terminal_stream", default=False)
+
 
 class LiveReport(LiveProgress):
     """Display bounded recent activity in an interactive terminal."""
@@ -35,6 +37,7 @@ class LiveReport(LiveProgress):
         title: str = "Validation",
         show_pytest: bool = True,
         provisioning: bool = False,
+        passive: bool = False,
     ) -> None:
         super().__init__(stages, provisioning)
         self.performance_latest: dict[str, Any] = {}
@@ -42,7 +45,9 @@ class LiveReport(LiveProgress):
         self.performance_stage = ""
         self.performance_generation = 0
         self.performance_lock = Lock()
-        self.parent = active_report.get()
+        self.passive = passive
+        self.forward_progress = not passive and terminal_stream.get()
+        self.parent = None if passive else active_report.get()
         self.live: Any = None
         self.protocol_tail = b""
         self.input_fd: int | None = None
@@ -57,6 +62,8 @@ class LiveReport(LiveProgress):
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
+        if passive:
+            return
         if self.parent is not None:
             self.live = self.parent.live
             self.parent.phase("Provisioning" if provisioning else title.split(" | ")[-1])
@@ -150,7 +157,7 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.parent.refresh()
             return
-        if self.live is not None:
+        if self.live is not None and not self.passive:
             try:
                 self.live.refresh()
             except (OSError, RuntimeError, ValueError):
@@ -170,7 +177,9 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.parent.plan(stages)
             return
-        if os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
+        if not self.passive and (
+            os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")
+        ):
             print("FORGE_PLAN " + json.dumps(stages), flush=True)
         for name in stages:
             if self.revalidating:
@@ -195,8 +204,10 @@ class LiveReport(LiveProgress):
             self.parent.stage(event)
             if self.provision is None:
                 return
-        if self.parent is None and (
-            os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")
+        if (
+            not self.passive
+            and self.parent is None
+            and (os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"))
         ):
             print(
                 "FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True
@@ -285,6 +296,8 @@ class LiveReport(LiveProgress):
                 self.performance_latest = data
             if parent_sink is not None:
                 parent_sink(message)
+            elif os.getenv("FORGE_TERMINAL_OWNER"):
+                print(message, flush=True)
 
         return receive
 
@@ -305,7 +318,7 @@ class LiveReport(LiveProgress):
                 self.performance_records.append({"stage": self.performance_stage, "report": data})
         if self.parent is not None:
             self.parent.performance(message)
-        elif self.live is None:
+        elif self.live is None and not self.passive:
             print(message, flush=True)
         elif message.startswith("Forge telemetry unavailable"):
             self.activity.append(message)
@@ -329,6 +342,8 @@ class LiveReport(LiveProgress):
                 visible.extend(prefix)
                 if tail.endswith(b"\n"):
                     self.capture_activity(tail)
+                    if self.forward_progress:
+                        visible.extend(tail)
                 else:
                     self.protocol_tail = tail
             else:

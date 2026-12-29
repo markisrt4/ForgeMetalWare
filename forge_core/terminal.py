@@ -15,12 +15,11 @@ from pathlib import Path
 
 from rich.console import Console, Group, RenderableType
 from rich.live import Live
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from forge_core import theme
 from forge_core.diagnostics import hidden_activity
+from forge_core.live_report import LiveReport, StageEvent, terminal_stream
 from forge_core.redaction import sanitize
 
 _active: ContextVar[Live | None] = ContextVar("forge_dashboard", default=None)
@@ -68,66 +67,84 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
         path = Path(log.name)
         console = Console(file=output, force_terminal=True)
 
-        phases: dict[str, str] = {}
+        report = LiveReport(
+            plain=True,
+            passive=True,
+            title=title,
+            provisioning=title.rsplit(" | ", 1)[-1].lower()
+            in {"setup", "setup-tools", "provision"},
+        )
         offset = 0
+        discarding = False
 
         def frame() -> RenderableType:
-            nonlocal offset
+            nonlocal offset, discarding
             width, height = os.get_terminal_size(output.fileno())
             console.width, console.height = width, height
             with path.open("rb") as stream:
                 stream.seek(offset)
-                for line in stream:
-                    if not line.endswith(b"\n"):
+                # Bound work per refresh so heavy child output cannot
+                # monopolize the terminal renderer.
+                budget = 256 * 1024
+                while budget >= 64 * 1024:
+                    line = stream.readline(64 * 1024)
+                    if not line:
+                        break
+                    complete = line.endswith(b"\n")
+                    if discarding:
+                        offset += len(line)
+                        budget -= len(line)
+                        discarding = not complete
+                        continue
+                    if not complete:
+                        if len(line) == 64 * 1024:
+                            offset += len(line)
+                            budget -= len(line)
+                            discarding = True
                         break
                     offset += len(line)
+                    budget -= len(line)
                     if line.startswith(b"FORGE_PLAN "):
                         try:
                             names = json.loads(line[11:])
                         except (UnicodeError, ValueError):
                             continue
-                        if isinstance(names, list):
-                            for item in names:
-                                if isinstance(item, str):
-                                    phases[sanitize(item)] = "WAIT"
+                        if isinstance(names, list) and all(isinstance(item, str) for item in names):
+                            report.plan([sanitize(item) for item in names])
+                        continue
                     if line.startswith(b"FORGE_STAGE "):
                         try:
-                            name, state, _ = json.loads(line[12:])
+                            name, state, elapsed = json.loads(line[12:])
                         except (UnicodeError, ValueError, TypeError):
                             continue
-                        if isinstance(name, str) and isinstance(state, str):
-                            phases[sanitize(name)] = sanitize(state)
-            done = theme.completed_count(phases.values())
-            progress = theme.progress_label(done, len(phases)) if phases else "Starting"
-            ordered = sorted(phases.items(), key=lambda item: item[1] not in {"RUN", "FAIL"})
-            visible = ordered[: max(1, height // 2 - 3)]
-            stages = "\n".join(f"{state}  {name}" for name, state in visible)
-            wide = width >= 104 and width >= height * 2
-            rows = max(1, height - 6 if wide else height // 3)
-            lines = tail(path, rows)
-            detail = Panel(
-                Text("\n".join(lines), no_wrap=True, overflow="ellipsis"),
-                title="Activity",
-                border_style="cyan",
-            )
-            if status:
-                summary = status()
-            else:
-                elapsed = time.monotonic() - started
-                summary = Panel(
-                    Text(f"RUN  {title} | {progress}\n{stages}\nElapsed {elapsed:.0f}s\n{path}"),
-                    title="Forge CI",
-                    border_style="blue",
-                )
-            if status and phases:
-                detail = Panel(Group(Text(f"Local stages {progress}"), detail))
-            if wide:
+                        if (
+                            isinstance(name, str)
+                            and isinstance(state, str)
+                            and isinstance(elapsed, (int, float))
+                        ):
+                            report.stage(
+                                StageEvent(
+                                    sanitize(name),
+                                    sanitize(state),
+                                    float(elapsed),
+                                )
+                            )
+                        continue
+                    if line.startswith((b"Forge live ", b"Forge peaks ")):
+                        report.performance(line.decode(errors="replace").strip())
+                        continue
+                    report.capture_activity(line)
+            summary: RenderableType = report.dashboard()
+            if status is None:
+                return summary
+            release = status()
+            if width >= 104 and width >= height * 2:
                 grid = Table.grid(expand=True)
                 grid.add_column(ratio=1)
                 grid.add_column(ratio=1)
-                grid.add_row(summary, detail)
+                grid.add_row(release, summary)
                 return grid
-            return Group(detail, summary)
+            return Group(release, summary)
 
         sys.stdout.flush()
         sys.stderr.flush()
@@ -156,15 +173,26 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
                 redirect_stderr=False,
                 refresh_per_second=4,
             )
+            report.live = live
             token = _active.set(live)
+            stream_token = terminal_stream.set(True)
             try:
                 # Rich's context manager cannot exit if its own start is interrupted.
                 live.start(refresh=True)
+                if status is None and report.provision is None:
+                    report.enable_keys()
                 yield live
             finally:
-                _active.reset(token)
-                with suppress(Exception):
-                    live.stop()
+                try:
+                    with suppress(Exception):
+                        live.stop()
+                finally:
+                    try:
+                        report.restore_keys()
+                    finally:
+                        report.live = None
+                        terminal_stream.reset(stream_token)
+                        _active.reset(token)
         finally:
             try:
                 sys.stdout.flush()
