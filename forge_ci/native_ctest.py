@@ -44,7 +44,7 @@ def discover(root: Path, command: list[str]) -> list[dict[str, Any]]:
     names = set()
     for test in tests:
         if not isinstance(test, dict):
-            raise ValueError("Invalid CTest entry")
+            raise ValueError("Invalid CTest entry")  # noqa: TRY004 - malformed external data
         name = test.get("name")
         if not isinstance(name, str) or not name or name in names or not name.isprintable():
             raise ValueError(f"Invalid or duplicate CTest name {name!r}")

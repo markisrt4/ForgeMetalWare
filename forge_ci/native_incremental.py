@@ -57,7 +57,7 @@ def selected_tests(
                 raise ValueError("File API reply changed after configuration")
             data = json.loads((reply / name).read_bytes())
             if not isinstance(data, dict):
-                raise ValueError("Invalid File API object")
+                raise ValueError("Invalid File API object")  # noqa: TRY004 - invalid metadata
             return data
 
         query = target / ".cmake/api/v1/query/codemodel-v2"

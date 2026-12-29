@@ -87,7 +87,7 @@ def preflight(
     tag = plan["tag"]
     refs = request(f"{provider.base}/git/matching-refs/tags/{quote(tag, safe='/')}")
     if not isinstance(refs, list):
-        raise ValueError("Cannot verify existing tags")
+        raise ValueError("Cannot verify existing tags")  # noqa: TRY004 - invalid hosted data
     if any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
         raise ExistingTag(f"Existing release tag {tag}")
     builtin = context.contract_source == BUILTIN

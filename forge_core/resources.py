@@ -269,7 +269,7 @@ def performance_api() -> ModuleType:
     with _probe_lock:
         result = _probe_performance()
     if isinstance(result, str):
-        raise ImportError(result)
+        raise ImportError(result)  # noqa: TRY004 - cached backend import failure
     return result
 
 

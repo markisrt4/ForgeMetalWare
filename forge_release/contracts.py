@@ -17,7 +17,7 @@ _NAME = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
 def table(value: object, label: str, required: str, optional: str = "") -> Record:
     """Reject omissions and typos instead of silently applying defaults."""
     if not isinstance(value, dict):
-        raise ValueError(f"{label} must be a table")
+        raise ValueError(f"{label} must be a table")  # noqa: TRY004 - invalid contract
     missing = set(required.split()) - value.keys()
     unknown = value.keys() - set((required + " " + optional).split())
     if missing or unknown:
@@ -54,7 +54,7 @@ def branch(value: object) -> str:
 def local_file(root: Path, value: object) -> Path:
     """Accept only regular files beneath the root without traversing symlinks."""
     if not isinstance(value, str):
-        raise ValueError("Expected a relative file path")
+        raise ValueError("Expected a relative file path")  # noqa: TRY004 - invalid contract
     path = root
     for part in value.split("/"):
         name(part, "path component")
@@ -115,7 +115,7 @@ def validate_artifacts(value: object, version: str) -> None:
         identity = name(asset["id"], "artifact id").casefold()
         pattern = asset["file"]
         if not isinstance(pattern, str):
-            raise ValueError("Expected artifact filename")
+            raise ValueError("Expected artifact filename")  # noqa: TRY004 - invalid contract
         filename = name(pattern.replace("{version}", version), "artifact filename").casefold()
         if identity in identities or filename in filenames:
             raise ValueError("Ambiguous artifact identity or filename")

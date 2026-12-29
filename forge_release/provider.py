@@ -197,7 +197,7 @@ class GitHub:
             triggers = [triggers]
         jobs = document.get("jobs", {})
         if not isinstance(jobs, dict) or not isinstance(triggers, (dict, list)):
-            raise ValueError("Invalid workflow jobs or triggers")
+            raise ValueError("Invalid workflow jobs or triggers")  # noqa: TRY004 - invalid workflow
         trigger = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else {}
         if trigger and not isinstance(trigger, dict):
             raise ValueError("Invalid workflow_dispatch declaration")

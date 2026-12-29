@@ -20,8 +20,8 @@ from types import FrameType
 from typing import IO
 
 from forge_core.clipboard_progress import aggregate_line, compact_pytest
-from forge_core.clipboard_progress import summarize as summarize
-from forge_core.clipboard_progress import summarize_builds as summarize_builds
+from forge_core.clipboard_progress import summarize as summarize  # noqa: PLC0414 - public reexport
+from forge_core.clipboard_progress import summarize_builds as summarize_builds  # noqa: PLC0414 - public reexport
 from forge_core.diagnostic_store import DiagnosticStore, history_json
 from forge_core.diagnostics import compact_commands, fit_report
 

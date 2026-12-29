@@ -49,7 +49,7 @@ class SamplingSession:
             if self.backend is None:
                 try:
                     self.backend = performance_api()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - optional backend isolation
                     return None, self.disable(exc)
             return self.backend, ""
 
