@@ -16,7 +16,7 @@ from typing import Any
 from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
-from forge_ci.native_cache import tidy_key
+from forge_ci.native_cache import Snapshot, tidy_key
 from forge_ci.native_diagnostics import native_workers, progress, run_logged
 
 
@@ -45,9 +45,9 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
         raise ValueError("No tracked translation units in compilation database")
     status = 0
     started = time.monotonic()
-    hashes: dict[Path, bytes] = {}
+    hashes = Snapshot()
     hits = 0
-    confirmed: dict[Path, bytes] = {}
+    confirmed = Snapshot()
     cache = target / ".forge-tidy"
     smart = smart and not cache.is_symlink()
     pending: list[tuple[Path, str | None]] = []

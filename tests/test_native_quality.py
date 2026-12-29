@@ -118,3 +118,24 @@ def test_cancelled_analysis_stops_queue_and_discards_successes(tmp_path: Path) -
         assert analyze(tmp_path, [], {}, smart=True) == 130
         assert runner.call_count == 2
         assert not (target / ".forge-tidy").exists()
+
+
+def test_analysis_rechecks_inputs_before_writing_cache(tmp_path: Path) -> None:
+    target = tmp_path / "build/forge-ci"
+    target.mkdir(parents=True)
+    source = tmp_path / "main.c"
+    (target / "compile_commands.json").write_text(
+        json.dumps([{"directory": str(tmp_path), "file": source.name}])
+    )
+    with (
+        patch("forge_ci.native_quality.sources", return_value=[source]),
+        patch("forge_ci.native_quality.platform_tool", return_value="clang-tidy"),
+        patch("forge_ci.native_quality.native_workers", return_value=1),
+        patch("forge_ci.native_quality.tidy_key", side_effect=["before", "after"]) as key,
+        patch("forge_ci.native_quality.run_logged") as runner,
+    ):
+        runner.return_value = subprocess.CompletedProcess([], 0, b"")
+        assert analyze(tmp_path, [], {}, smart=True) == 0
+        before, after = key.call_args_list
+        assert before.args[3] is not after.args[3]
+        assert not (target / ".forge-tidy").exists()

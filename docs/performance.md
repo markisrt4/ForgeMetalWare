@@ -10,3 +10,9 @@ local Termux alias with matching driver plans and variant settings.
 Analysis schedules bounded batches, emits diagnostics in source order, and
 collects ordinary failures across all batches. Interrupts cancel owned process
 groups and prevent publication of new analysis results.
+
+Each fingerprint pass reads file content independently. Smart native analysis
+indexes compilation commands once per pass and reruns dependency resolution
+before saving successes. Pytest evidence remains specific to the invocation.
+Serial and xdist runs can differ in collection, fixture lifetime and worker
+environment. Cross-allocation reuse remains disabled pending qualification.

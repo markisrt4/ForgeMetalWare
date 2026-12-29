@@ -34,19 +34,27 @@ def snapshot(root: Path, entries: dict[str, str] | None = None) -> str:
             stderr=subprocess.DEVNULL,
         )
     digest = hashlib.sha256()
+    parents: set[Path] = set()
     for name in sorted(set(listing.split(b"\0")) - {b""}):
         path = root / os.fsdecode(name)
         try:
-            mode = path.lstat().st_mode
+            info = path.lstat()
+            mode = info.st_mode
         except FileNotFoundError:
             continue
-        if not stat.S_ISREG(mode) or path.resolve() != path:
+        if path.parent not in parents:
+            if path.parent.resolve() != path.parent:
+                raise ValueError("Unsafe or indirect input")
+            parents.add(path.parent)
+        if not stat.S_ISREG(mode):
             raise ValueError("Unsafe or indirect input")
         local = False
         if entries is not None and path.suffix == ".py":
             source = path.read_bytes()
             content = hashlib.sha256(source).digest()
             local = path.name not in {"conftest.py", "__init__.py"} and b"fixture" not in source
+        elif info.st_size <= 65536:
+            content = hashlib.sha256(path.read_bytes()).digest()
         else:
             with path.open("rb") as stream:
                 content = hashlib.file_digest(stream, "sha256").digest()

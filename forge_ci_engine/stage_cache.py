@@ -60,7 +60,7 @@ def editable_inputs(root: Path) -> dict[str, str]:
         if url.scheme != "file" or url.netloc:
             raise ValueError("Unknown editable source")
         path = Path(unquote(url.path)).resolve()
-        if path != root:
+        if path != root and str(path) not in revisions:
             head = subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=path, stderr=subprocess.DEVNULL
             )
@@ -84,8 +84,13 @@ class StageCache:
         self.parts = {}
         self.current_key = None
         try:
-            revision = snapshot(self.root) if entries is None else snapshot(self.root, entries)
+            if entries is None:
+                revision = snapshot(self.root)
+            else:
+                entries.clear()
+                revision = snapshot(self.root, entries)
             engine = hashlib.sha256()
+            engine_root = Path(__file__).resolve().parents[1]
             for package in (
                 "forge_core",
                 "forge_ci",
@@ -94,8 +99,17 @@ class StageCache:
                 "forge_audit",
                 "forge_design",
             ):
-                for path in sorted((Path(__file__).resolve().parents[1] / package).glob("*.py")):
-                    engine.update(path.name.encode() + hashlib.sha256(path.read_bytes()).digest())
+                for path in sorted((engine_root / package).glob("*.py")):
+                    # Only reuse bytes hashed during this exact snapshot pass.
+                    record = None
+                    if entries is not None and engine_root == self.root:
+                        record = entries.get(path.relative_to(self.root).as_posix())
+                    content = (
+                        bytes.fromhex(record.partition(":")[2])[4:]
+                        if record
+                        else hashlib.sha256(path.read_bytes()).digest()
+                    )
+                    engine.update(path.name.encode() + content)
             self.parts = {
                 "files": revision,
                 "dependencies/config": fingerprint(self.root),
