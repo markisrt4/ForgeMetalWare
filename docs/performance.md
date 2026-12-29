@@ -25,3 +25,9 @@ Hits, misses and bypasses partition the input files. Unstable results are
 excluded from verified successes. Python records include allocation reasons,
 mypy lookup and invalidation details, and pytest reuse and cache overhead.
 These observations do not confer qualification credit.
+
+For local regression work use `forge-ci test -- tests/test_cli.py
+tests/test_incremental_pytest.py tests/test_native_quality.py`. The parallel
+integration case compares actual allocations across runs and requires full
+execution after a change. Native smoke tests share one compiled program per
+pytest worker and exercise both exit codes through CTest.

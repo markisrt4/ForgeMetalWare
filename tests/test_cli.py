@@ -6,11 +6,11 @@ import sys
 import tomllib
 from pathlib import Path
 
-from pytest import MonkeyPatch, mark
+from pytest import MonkeyPatch, mark, raises
 from quality_helpers import qualified_command
 
 from forge_ci import dependencies
-from forge_ci.cli import commands
+from forge_ci.cli import commands, main
 from forge_ci.policy import missing_stages
 from forge_ci.registry import permits
 from forge_ci.test_discovery import discover
@@ -61,7 +61,7 @@ def test_installed_documentation_engine(tmp_path: Path) -> None:
 
 def test_init_preserves_existing_configuration(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
-    command = ["forge-ci", "--repo", str(tmp_path), "init"]
+    command = qualified_command(tmp_path, "init")
     assert subprocess.run(command, check=False).returncode == 0
     config = tmp_path / "forge-ci.toml"
     original = config.read_bytes()
@@ -109,8 +109,8 @@ def test_targeted_pytest_and_environment(tmp_path: Path) -> None:
     assert subprocess.run(command, check=False).returncode == 0
 
 
-def test_ruff_options_cannot_override_policy() -> None:
-    command = ["forge-ci", "fix", "--", "--unsafe-fixes"]
+def test_ruff_options_cannot_override_policy(tmp_path: Path) -> None:
+    command = qualified_command(tmp_path, "fix", "--", "--unsafe-fixes")
     assert subprocess.run(command, check=False).returncode == 2
 
 
@@ -192,7 +192,7 @@ def test_hosted_timeout_does_not_stop_local_pytest(tmp_path: Path) -> None:
         "[diagnostics]\npersist_logs = false\nclipboard_on_failure = false\n"
     )
     (tmp_path / "test_probe.py").write_text(
-        "import time\ndef test_slow_pass():\n    time.sleep(1.2)\n"
+        "import time\ndef test_slow_pass():\n    time.sleep(1.05)\n"
     )
     environment = {**os.environ, "CI": "false", "GITHUB_ACTIONS": "false"}
 
@@ -511,8 +511,14 @@ def test_focused_mypy_preserves_strict_policy(tmp_path: Path) -> None:
 
 def test_focused_mypy_rejects_invalid_targets(tmp_path: Path) -> None:
     command = qualified_command(tmp_path, "types", "--")
-    for target in ("--no-strict", "../", "missing.py", str(tmp_path), "@args.txt"):
-        assert subprocess.run([*command, target], check=False).returncode == 2
+    assert subprocess.run([*command, "--no-strict"], check=False).returncode == 2
+    for target in ("../", "missing.py", str(tmp_path), "@args.txt"):
+        with MonkeyPatch.context() as patcher:
+            patcher.setattr(sys, "argv", ["forge-ci", *command[4:], target])
+            patcher.setattr(os, "environ", os.environ.copy())
+            with raises(SystemExit) as error:
+                main(_environment_checked=True)
+            assert error.value.code == 2
 
 
 def test_quality_correction_default(tmp_path: Path) -> None:

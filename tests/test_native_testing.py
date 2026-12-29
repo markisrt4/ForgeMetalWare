@@ -329,8 +329,8 @@ def test_real_ctest_schedule(tmp_path: Path, timeout: bool) -> None:
         "add_test(NAME cleanup COMMAND ${CMAKE_COMMAND} -E rm ready)\n"
         "set_tests_properties(cleanup PROPERTIES FIXTURES_CLEANUP db)\n"
         "add_test(NAME before COMMAND ${CMAKE_COMMAND} -E true)\n"
-        "add_test(NAME Case.run COMMAND ${CMAKE_COMMAND} -E sleep "
-        + ("5" if timeout else "0.1")
+        "add_test(NAME Case.run COMMAND ${CMAKE_COMMAND} -E "
+        + ("sleep 5" if timeout else "true")
         + ")\nset_tests_properties(Case.run PROPERTIES FIXTURES_REQUIRED db "
         "DEPENDS before PROCESSORS 2 RESOURCE_LOCK shared LABELS unit)\n"
         "add_test(NAME excluded COMMAND ${CMAKE_COMMAND} -E false)\n"
