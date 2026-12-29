@@ -57,5 +57,3 @@ builds and dependency installation execute repository-controlled code.
 The private release-candidate artifact is not a permanent package registry.
 Consumer workflows must not expose private access credentials to untrusted
 pull requests.
-
-

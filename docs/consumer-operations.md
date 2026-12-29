@@ -64,4 +64,3 @@ Quality validation persists its full diagnostic log by default. Automatic clipbo
 reports include repository identity, the validation summary, the log location,
 and failed-stage output. Warning details are included when no stage failed. Explicit `persist_logs = false`
 continues to disable persistence. Clipboard delivery does not affect gate status.
-

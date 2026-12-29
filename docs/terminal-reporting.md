@@ -75,5 +75,3 @@ support without changing the clipboard. Advertised support is not proof of
 Android clipboard access. Use `forge-clipboard --full --verify FILE` to compare
 actual readback bytes. Verification failure may occur after a successful write.
 The relay accepts at most 1 MiB per request.
-
-

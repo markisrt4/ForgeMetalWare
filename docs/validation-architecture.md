@@ -127,4 +127,3 @@ These sequences summarize read-only full validation. Failed prerequisites
 prevent dependent stages from running. Publication of Python corrections is a
 separate authorized path. Native correction publication is disabled.
 Centralized native consumer runtime verification remains pending.
-

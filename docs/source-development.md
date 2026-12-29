@@ -28,4 +28,3 @@ logs respect `TMPDIR`. Retrieve saved diagnostics with `forge-clipboard --last`.
 
 The installed package exposes `forge`, `forge-ci`, `forge-audit`, `forge-release` and `forge-clipboard`.
 See [release contracts](release-contracts.md) for release authorization.
-
