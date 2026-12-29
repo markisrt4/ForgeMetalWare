@@ -133,12 +133,14 @@ def validate(
     """Validate the closed v1 vocabulary and resolve the candidate version."""
     if type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         raise ValueError("Unsupported schema_version; expected integer 1")
+    if isinstance(data.get("certification"), dict) and "inputs" in data["certification"]:
+        data.setdefault("retirement", "after-certification")
     table(
         data,
         FILENAME,
         "schema_version repository version tag source_branches target "
         "qualification publication artifacts certification recovery retirement",
-        "downstream",
+        "downstream cleanup",
     )
     if not valid_repository(repository) or data["repository"] != repository:
         raise ValueError(f"Contract repository must match Git origin {repository}")
@@ -199,6 +201,14 @@ def validate(
         sync = table(data["downstream"], "downstream", "registry job")
         local_file(root, sync["registry"])
         name(sync["job"], "synchronization job")
+    if "cleanup" in data:
+        cleanup = table(data["cleanup"], "cleanup", "local remote")
+        if (
+            any(type(v) is not bool for v in cleanup.values())
+            or data["retirement"] != "after-certification"
+            or not any(cleanup.values())
+        ):
+            raise ValueError("Select local or remote cleanup after certification")
     if data["retirement"] not in ("keep", "after-certification"):
         raise ValueError("retirement must be keep or after-certification")
     return version

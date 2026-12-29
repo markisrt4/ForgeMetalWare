@@ -47,6 +47,7 @@ ACTIONS = (
     "candidate",
     "contract",
     "preflight",
+    "retire",
     "publish-only",
     "observe-publication",
     "prepare-release",
@@ -131,9 +132,14 @@ def options(arguments: list[str]) -> argparse.Namespace:
         type=Path,
         help="Private shared key file for authenticated validation transfer",
     )
+    cleanup = parser.add_mutually_exclusive_group()
+    cleanup.add_argument("--apply", action="store_true")
+    cleanup.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(arguments)
+    if (args.apply or args.dry_run) and args.action != "retire":
+        parser.error("Cleanup options require retire")
     if args.retry_run is not None and args.action != "resume-certification":
         parser.error("--retry-run requires resume-certification")
     if (
@@ -391,6 +397,13 @@ def execute(args: argparse.Namespace) -> Record:
     """Discover product policy only for release planning and execution."""
     from forge_release.contracts import FILENAME
 
+    if args.action == "retire":
+        from forge_release.discovery import resolve
+        from forge_release.retirement import retire
+
+        candidate_context = resolve(Path.cwd(), args.profile, args.repository)
+        args.repository = candidate_context.repository
+        return retire(GitHub(args.repository), candidate_context, args)
     if args.action == "publish-only":
         from forge_release.product_publication import publish_product
 
@@ -453,7 +466,14 @@ def execute(args: argparse.Namespace) -> Record:
         if args.action in {"prepare-release", "release"}:
             from forge_release.orchestrate import qualify_and_integrate
 
-            return qualify_and_integrate(provider, args, policy, context=context)
+            from forge_release.retirement import automatic_cleanup
+
+            return automatic_cleanup(
+                provider,
+                context,
+                args,
+                qualify_and_integrate(provider, args, policy, context=context),
+            )
         result = preflight(provider, policy, args.branch, args.revision, context=context)
         from forge_release.qualification import qualification_plan
 

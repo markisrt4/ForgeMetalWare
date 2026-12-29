@@ -53,6 +53,10 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                         "Certify enrolled consumers",
                     ]
                 )
+            if request.get("cleanup") and request.get("operation") == "release":
+                steps.append(
+                    f"Retire {request['source']} after certification if safe: {request['cleanup']}"
+                )
             identity = ""
             if "policy_fingerprint" in request:
                 identity = (

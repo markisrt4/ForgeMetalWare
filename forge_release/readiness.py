@@ -152,5 +152,5 @@ def release_steps(
     if "downstream" in context.contract:
         steps["downstream synchronization"] = builtin
     if context.contract["retirement"] == "after-certification":
-        steps["branch retirement"] = False
+        steps["branch retirement"] = publication_available and certification_ready
     return [{"step": name, "supported": supported} for name, supported in steps.items()]

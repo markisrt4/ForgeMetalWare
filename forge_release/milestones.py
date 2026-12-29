@@ -16,7 +16,7 @@ def save_phase(phase: str, plan: Record, **details: object) -> None:
     )
 
 
-def history(phase: str, plan: Record) -> Record:
+def historical(phase: str, plan: Record) -> Record:
     """Read history without creating a key or renewing expired local validation."""
     data = latest("release-" + phase, plan["repository"] + "@" + plan["version"])
     data.pop("observed", None)
@@ -28,6 +28,14 @@ def history(phase: str, plan: Record) -> Record:
     except (OSError, ValueError):
         return {}
     if not hmac.compare_digest(expected.encode(), seal.encode()) or data.get("phase") != phase:
+        return {}
+    return data
+
+
+def history(phase: str, plan: Record) -> Record:
+    """Match signed evidence only to this exact revision and policy."""
+    data = historical(phase, plan)
+    if not data:
         return {}
     keys = (
         "repository",

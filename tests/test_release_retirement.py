@@ -1,0 +1,109 @@
+"""Exercise all retirement writes against doubles only."""
+
+from unittest.mock import Mock
+
+import pytest
+
+from forge_release import retirement
+from forge_release.console import options
+from forge_release.operations import ApprovalRequired
+
+SHA = "a" * 40
+
+
+@pytest.fixture
+def candidate(monkeypatch):
+    context = Mock(
+        repository="team/sdk",
+        revision=SHA,
+        version="1.0.0",
+        policy_fingerprint="policy",
+        contract={"retirement": "after-certification"},
+    )
+    context.describe.return_value = {
+        "cleanup": {"local": True, "remote": True},
+        "target": "stable",
+        "revision": SHA,
+        "tag": "sdk-1",
+    }
+    provider = Mock()
+    provider.identity.return_value = {"id": 1, "owner": {"id": 2}, "default_branch": "main"}
+    provider.releases.return_value = [
+        {"tag_name": "sdk-1", "id": 4, "draft": False, "published_at": "today"}
+    ]
+    provider.branch_revision.return_value = SHA
+    provider.branches.return_value = [
+        {"name": "candidate", "commit": {"sha": SHA}, "protected": False}
+    ]
+    cert = {
+        "plan": {"source": "candidate", "source_eligible": True, "repository_id": 1, "owner_id": 2},
+        "state": "verified",
+        "run_id": 7,
+        "binding": {"release_id": 4, "assets": [1]},
+    }
+    monkeypatch.setattr(retirement, "history", Mock(return_value=cert))
+    monkeypatch.setattr(
+        retirement,
+        "latest",
+        Mock(return_value={"tag_revision": SHA, "release_id": 4, "assets": [1]}),
+    )
+    monkeypatch.setattr(retirement, "tag_commit", Mock(return_value=SHA))
+    monkeypatch.setattr(retirement, "checkout", Mock(return_value=SHA))
+    monkeypatch.setattr(
+        retirement,
+        "git",
+        Mock(side_effect=lambda root, cmd, *a, **kw: SHA if cmd == "show-ref" else ""),
+    )
+    monkeypatch.setattr(retirement.subprocess, "run", Mock())
+    return context, provider, cert
+
+
+def test_dry_run_and_exact_retirement(candidate):
+    context, provider, cert = candidate
+    args = options(["retire"])
+    assert retirement.retire(provider, context, args)["state"] == "dry-run"
+    args.apply = True
+    with pytest.raises(ApprovalRequired) as challenge:
+        retirement.retire(provider, context, args)
+    retirement.subprocess.run.assert_not_called()
+    provider.guarded_ref.assert_not_called()
+    args.approve = challenge.value.token
+    retirement.retire(provider, context, args)
+    provider.guarded_ref.assert_called_once_with("candidate", SHA, None)
+    assert retirement.subprocess.run.call_args.args[0][-1] == SHA
+
+
+@pytest.mark.parametrize(
+    "risk",
+    ["protected", "dirty", "worktree", "remote", "local", "default", "incomplete", "unmerged"],
+)
+def test_retirement_guards(candidate, risk, monkeypatch):
+    context, provider, cert = candidate
+    row = provider.branches.return_value[0]
+    if risk == "protected":
+        row["protected"] = True
+    elif risk == "dirty":
+        retirement.checkout.side_effect = ValueError("dirty")
+    elif risk == "worktree":
+        retirement.git.side_effect = None
+        retirement.git.return_value = "branch refs/heads/candidate\0"
+    elif risk == "remote":
+        row["commit"]["sha"] = "b" * 40
+    elif risk == "local":
+        retirement.git.side_effect = ["", "b" * 40]
+    elif risk == "default":
+        provider.identity.return_value["default_branch"] = "candidate"
+    elif risk == "incomplete":
+        cert["state"] = "pending"
+    else:
+        provider.branch_revision.return_value = "b" * 40
+        monkeypatch.setattr(retirement, "request", Mock(return_value={"status": "diverged"}))
+    result = retirement.automatic_cleanup(
+        provider,
+        context,
+        options(["release", "--approve", "exact"]),
+        {"certification": "verified", "state": "verified", "release_approval": "exact"},
+    )
+    assert result["state"] == "verified" and "maintenance_warning" in result
+    provider.guarded_ref.assert_not_called()
+    retirement.subprocess.run.assert_not_called()
