@@ -294,7 +294,6 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     """Collect the actual adapter results only during an unrestricted release run."""
     from forge_core.executions import Stage, qualification_stages
     from forge_core.live_report import LiveReport, StageEvent
-
     from forge_core.quality_environment import repository_language
 
     sha = checkout(root)

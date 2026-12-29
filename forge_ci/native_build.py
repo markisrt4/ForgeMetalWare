@@ -47,11 +47,13 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     ]
     policy = settings.get("testing", {})
     if policy.get("gtest", "off") != "off":
-        configure.extend([
-            f"-DFORGE_GTEST={policy['gtest']}",
-            f"-DFORGE_GMOCK={'ON' if policy.get('gmock') else 'OFF'}",
-            "-DBUILD_TESTING=ON",
-        ])
+        configure.extend(
+            [
+                f"-DFORGE_GTEST={policy['gtest']}",
+                f"-DFORGE_GMOCK={'ON' if policy.get('gmock') else 'OFF'}",
+                "-DBUILD_TESTING=ON",
+            ]
+        )
     environment = os.environ.copy()
     environment["PATH"] = os.pathsep.join(
         (str(Path(sys.executable).parent), *os.get_exec_path(environment))

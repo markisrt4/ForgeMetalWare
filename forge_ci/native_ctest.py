@@ -28,7 +28,9 @@ def discover(root: Path, command: list[str]) -> list[dict[str, Any]]:
         data = json.loads(result.stdout)
     except ValueError as exc:
         progress(result.stdout.decode(errors="replace"))
-        raise ValueError("Malformed CTest JSON. Check discovery output and ctest --version.") from exc
+        raise ValueError(
+            "Malformed CTest JSON. Check discovery output and ctest --version."
+        ) from exc
     if (
         not isinstance(data, dict)
         or data.get("kind") != "ctestInfo"

@@ -12,7 +12,11 @@ from forge_ci.native_diagnostics import run_logged
 def testing_policy(value: object) -> dict[str, Any]:
     """Keep ordinary CTest projects independent of GoogleTest."""
     if not isinstance(value, dict) or value.keys() - {
-        "gtest", "gmock", "timeout", "memory_mib", "incremental"
+        "gtest",
+        "gmock",
+        "timeout",
+        "memory_mib",
+        "incremental",
     }:
         raise ValueError("Unknown native.testing settings")
     if value.get("gtest", "off") not in ("off", "system", "project"):
@@ -53,7 +57,8 @@ def dependencies(policy: dict[str, Any], *, install: bool = False, hosted: bool 
                 [str(pkg), constraint, name],
                 check=False,
                 timeout=10,
-            ).returncode == 0
+            ).returncode
+            == 0
             for name in modules
         )
 
@@ -62,19 +67,25 @@ def dependencies(policy: dict[str, Any], *, install: bool = False, hosted: bool 
         if termux:
             # Package names vary between Termux repositories. Never use Ubuntu binaries.
             cache = platform_tool("apt-cache")
-            if cache and subprocess.run(
-                [cache, "show", "googletest"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-            ).returncode == 0:
+            if (
+                cache
+                and subprocess.run(
+                    [cache, "show", "googletest"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                ).returncode
+                == 0
+            ):
                 packages[0] = "googletest"
             command = ["pkg", "install", "-y", *packages]
         elif platform_tool("apt-get"):
             command = [*(["sudo"] if os.geteuid() else []), "apt-get", "install", "-y", *packages]
         else:
-            raise ValueError(f"Install {modules} with your native package manager or use project gtest")
+            raise ValueError(
+                f"Install {modules} with your native package manager or use project gtest"
+            )
         if run_logged(subprocess.run, command, check=False).returncode:
             return 1
         pkg = platform_tool("pkg-config")

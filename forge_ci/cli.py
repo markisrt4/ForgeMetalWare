@@ -560,7 +560,9 @@ def _main(
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 parser.error(str(exc))
         if config.get("language") in {"c", "cpp", "mixed"} and args.action in {
-            "setup", "setup-tools", "doctor"
+            "setup",
+            "setup-tools",
+            "doctor",
         }:
             from forge_ci.native_dependencies import prepare
 
@@ -633,8 +635,10 @@ def _main(
                 testing.get("incremental")
                 and not (mandatory or filters or args.force or args.clean or args.no_cache_results)
             )
-            skip_native = args.static_only or args.skip_tests or (
-                args.profile == "quick" and not (mandatory or targeted or changed)
+            skip_native = (
+                args.static_only
+                or args.skip_tests
+                or (args.profile == "quick" and not (mandatory or targeted or changed))
             )
             if args.action not in {
                 "check",

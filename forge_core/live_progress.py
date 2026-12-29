@@ -103,8 +103,12 @@ class LiveProgress:
         ):
             return
         clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-        if match := re.match(r"CTest passed=(\d+) failures=(\d+) skipped=(\d+) disabled=(\d+)", clean):
-            self.native_progress = f"CTest {match[1]} pass {match[2]} fail {match[3]} skip {match[4]} off"
+        if match := re.match(
+            r"CTest passed=(\d+) failures=(\d+) skipped=(\d+) disabled=(\d+)", clean
+        ):
+            self.native_progress = (
+                f"CTest {match[1]} pass {match[2]} fail {match[3]} skip {match[4]} off"
+            )
         elif match := re.match(r"\[\s*(\d{1,3})%\]\s+.+", clean):
             percent = int(match[1])
             if percent <= 100:

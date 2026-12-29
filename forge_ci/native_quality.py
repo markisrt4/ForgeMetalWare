@@ -107,7 +107,9 @@ def test_native(
     tests = discover(root, command)
     names = select(tests, filters or {})
     if changed:
-        subset = selected_tests(root, target, tests, configuration, source_directory(root, settings))
+        subset = selected_tests(
+            root, target, tests, configuration, source_directory(root, settings)
+        )
         if subset:
             names = set(subset)
         else:
@@ -174,5 +176,7 @@ def test_native(
     )
     report_tests(summary)
     return result.returncode or int(
-        bool(summary["failures"]) or not summary["passed"] or (mandatory and bool(summary["skipped"]))
+        bool(summary["failures"])
+        or not summary["passed"]
+        or (mandatory and bool(summary["skipped"]))
     )

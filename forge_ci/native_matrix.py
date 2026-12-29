@@ -125,7 +125,12 @@ def run(
             )
         if not status and action in {"test", "validate"}:
             status = test_native(
-                root, settings, changed=changed, filters=filters, listing=listing, mandatory=mandatory
+                root,
+                settings,
+                changed=changed,
+                filters=filters,
+                listing=listing,
+                mandatory=mandatory,
             )
         if status == 130:
             return 130

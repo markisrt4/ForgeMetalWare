@@ -14,7 +14,8 @@ import pytest
 from forge_ci.cli_arguments import native_selection, quality_parser
 from forge_ci.native_build import build
 from forge_ci.native_ctest import discover, results, select
-from forge_ci.native_dependencies import dependencies, testing_policy as policy_for
+from forge_ci.native_dependencies import dependencies
+from forge_ci.native_dependencies import testing_policy as policy_for
 from forge_ci.native_incremental import selected_tests
 from forge_ci.native_matrix import run
 from forge_ci.native_quality import test_native as execute
@@ -39,7 +40,10 @@ def test_provision_once(termux: bool) -> None:
     policy = {"gtest": "system", "gmock": True}
     with (
         patch("forge_ci.native_dependencies.is_termux", return_value=termux),
-        patch("forge_ci.native_dependencies.platform_tool", side_effect=lambda name: name if name != "apt-cache" else None),
+        patch(
+            "forge_ci.native_dependencies.platform_tool",
+            side_effect=lambda name: name if name != "apt-cache" else None,
+        ),
         patch("forge_ci.native_dependencies.subprocess.run") as probe,
         patch("forge_ci.native_dependencies.run_logged") as install,
     ):
@@ -200,10 +204,16 @@ def test_incremental_freshness(tmp_path: Path) -> None:
     binary.touch()
     binary.chmod(0o755)
     ref = {"id": "case", "jsonFile": "target.json"}
-    obj = {"id": "case", "type": "EXECUTABLE", "sources": [{"path": "tests/case.cpp"}],
-           "artifacts": [{"path": "case"}]}
-    model = {"paths": {"source": str(tmp_path), "build": str(target)},
-             "configurations": [{"name": "Debug", "targets": [ref]}]}
+    obj = {
+        "id": "case",
+        "type": "EXECUTABLE",
+        "sources": [{"path": "tests/case.cpp"}],
+        "artifacts": [{"path": "case"}],
+    }
+    model = {
+        "paths": {"source": str(tmp_path), "build": str(target)},
+        "configurations": [{"name": "Debug", "targets": [ref]}],
+    }
     (reply / "target.json").write_text(json.dumps(obj))
     (reply / "model.json").write_text(json.dumps(model))
     index = reply / "index-1.json"
