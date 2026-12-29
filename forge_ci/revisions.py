@@ -28,8 +28,9 @@ from forge_ci.revision_declarations import normalize as normalize  # noqa: PLC04
 from forge_ci.revision_declarations import parse_requirement as parse_requirement  # noqa: PLC0414
 from forge_ci.revision_declarations import selected_extras as selected_extras  # noqa: PLC0414
 from forge_ci.revision_declarations import setup_extras as setup_extras  # noqa: PLC0414
-from forge_ci.revision_sources import git_source, local_path, wheel_source
+from forge_ci.revision_sources import git_source, local_path
 from forge_core.archive_provenance import archive_digest
+
 
 @dataclass
 class Status:

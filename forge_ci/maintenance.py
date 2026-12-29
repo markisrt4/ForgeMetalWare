@@ -9,7 +9,6 @@ import tempfile
 import tomllib
 from contextlib import chdir
 from pathlib import Path
-from typing import Any
 
 from forge_ci.environment import activated_environment
 from forge_ci.maintenance_assets import POLICY, reconcile
