@@ -84,9 +84,7 @@ def test_custom(repo: Path) -> None:
     config.write_text(config.read_text() + 'validate = [["never-execute", "--local"]]\n')
     release = consumer.tool_version()
     series = release.rsplit(".", 1)[0]
-    (repo / "forge.toml").write_text(
-        f'[platform]\nminimum = "{series}.0"\nmaximum = "{release}"\n'
-    )
+    (repo / "forge.toml").write_text(f'[platform]\nminimum = "{series}.0"\nmaximum = "{release}"\n')
     assert not consumer.migrate(repo)
     alias = repo / "ci/open_pr.sh"
     alias.write_text("custom")
