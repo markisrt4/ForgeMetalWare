@@ -93,7 +93,7 @@ requires `revision` and `request_id` and also accepts `version`, `publish` and
 `retry_run`, `revision` and `certification_only`. Independent certification
 and recovery use separate workflows. The optional `[downstream]` table requires
 a `registry` file and a `job`. Retirement accepts `keep` or
-`after-certification` as declarations only.
+`after-certification` as retirement policies.
 
 Independent certification input mappings are optional for legacy publication-only
 contracts. When declared, all six roles shown above are required, with distinct
@@ -110,8 +110,7 @@ Use `forge-release preflight --profile acme` on a clean, pushed checkout
 to inspect hosted eligibility and qualification evidence. Discovery validates
 the declaration. It does not verify that declared publication or recovery
 workflows implement their contracts. See [independent publication](independent-publication.md) for the separate
-publication-only operation. Independent certification recovery and branch
-deletion remain unavailable.
+publication-only operation. Use the full release operation to certify and reconcile an independent product.
 
 The contract digest covers normalized policy values. Comments, TOML key order,
 artifact order and verification order do not affect it. Qualification order
@@ -146,16 +145,12 @@ Workflow structure cannot establish that artifacts will be published correctly,
 that credentials will work inside the runner or that certification will pass.
 The existing hosted checks remain mandatory.
 
-The `steps` list describes capabilities. Independent products report
-`planning-only` with `execution_supported=false`. Candidate preparation,
-validation and inspection remain available. The engine refuses independent
-`release`, `prepare-release` and direct target integration. The separate
-`publication_supported` flag describes the product interface. Publication
-requires an already integrated candidate and verified gates. The separate
-`certification_ready` flag reports validated certification workflow readiness,
-not execution support or successful certification. Legacy independent contracts
-without input mappings report false. Certification,
-recovery dispatch, downstream execution and retirement remain unavailable.
+The `steps` list separates workflow readiness from execution. Legacy contracts
+without certification mappings remain planning-only for full release.
+`publication_supported` allows publication of already integrated products.
+`certification_ready` reports workflow compatibility. Full execution also
+requires the publication interface, enrollment and qualification. Independent
+downstream synchronization remains unsupported.
 
 DevCore retains its existing execution adapter. Review the exact proposal for
 `release`, `prepare-release` or `integrate` before approving interactively or
@@ -165,3 +160,58 @@ checks, certification, recovery and downstream requirements. A change requires
 a fresh review. After integration the only expected ref transition is the
 approved target advancing to the candidate SHA. Existing authenticated gates,
 correlation IDs, durable submissions and publication recovery remain in use.
+
+## Independent lifecycle and recovery
+
+On an interactive terminal, choose a matching profile by name or number.
+For a new independent product, run `forge-release configure-profile` from a
+clean checkout with committed metadata. For scripted use, supply
+`--profile NAME --distribution OWNER/ENGINE --json`, review the challenge
+and repeat with its exact approval. This writes a new user profile only.
+Existing profiles are never replaced. Headless discovery requires an explicit
+override when multiple profiles match.
+
+Run `forge-release release` on the eligible candidate. The operation checks
+and reuses authenticated gates, monitors existing runs and dispatches missing
+gates. Integration requires the target commit in the local Git history and
+proof of ancestry. The GitHub HTTPS push uses the authenticated gh credential
+helper and a lease on that exact target. A moving target requires fresh
+approval. Keep the source available through publication. The product workflow
+must independently enforce its revision, permissions and immutable version.
+
+Certification receives the verified publication run, release ID, manifest
+digest, candidate version and SHA, and a fresh request ID. Its declared job
+name must match the hosted job name exactly. Both job and workflow must pass.
+Forge verifies the published bytes again before sealing the result. The
+repository owns the job's installation and functional checks.
+
+Reopen the dashboard or repeat `forge-release release` on the same candidate.
+A recorded publication is observed before any new integration. Starting
+certification separately after interruption can require fresh approval.
+An uncertain request stays reserved. Inspect its original run instead of
+rerunning it. Never discard the original local execution store or qualification
+key to bypass a reservation. The dashboard displays signed historical
+qualification separately from current checkout validity. Completion requires
+the published tag, merged target and verified certification evidence.
+
+## Source retirement
+
+Mapped independent contracts default to `retirement = "after-certification"`.
+Use `retirement = "keep"` to retain the branch. Legacy contracts retain their
+explicit policy and DevCore keeps its source. Both local and remote cleanup
+are enabled by default for retirement. To limit cleanup, add this table.
+
+```toml
+[cleanup]
+local = false
+remote = true
+```
+
+Automatic cleanup is covered by release approval. A checked-out source,
+dirty tree, changed or protected ref, missing proof or unmerged commit blocks
+cleanup. Forge never switches worktrees for you. A warning preserves the
+verified release. Switch to the integrated target at the certified revision
+and run `forge-release retire --dry-run`. Review `forge-release retire --apply`
+and repeat it with the exact approval token. The local deletion compares
+the old SHA and the remote deletion uses an explicit lease. Local and remote
+updates are separate operations, so inspect both after an interruption.

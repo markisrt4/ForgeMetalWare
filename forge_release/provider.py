@@ -324,7 +324,18 @@ class GitHub:
         ]
         if (
             subprocess.check_output(
-                [*command, "ls-remote", "--get-url", url], text=True, timeout=10
+                [
+                    *command,
+                    "-c",
+                    f"remote.forge-approved.url={url}",
+                    "remote",
+                    "get-url",
+                    "--push",
+                    "--all",
+                    "forge-approved",
+                ],
+                text=True,
+                timeout=10,
             ).strip()
             != url
         ):

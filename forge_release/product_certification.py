@@ -154,6 +154,15 @@ def certify_product(
             verified = verify_assets(provider, plan, publication["run_id"], publication["request"])
             if any(publication[k] != v for k, v in verified.items()):
                 raise ValueError("Published artifacts changed during certification")
+            final = provider.run(number)
+            verify_run(plan, final, number, correlation, "certification")
+            if (
+                final["status"] != "completed"
+                or final["conclusion"] != "success"
+                or provider.definition(final["path"], plan["revision"])["definition_sha"]
+                != plan["workflows"][workflow]["definition_sha"]
+            ):
+                raise ValueError("Certification identity changed during artifact verification")
             state = "verified"
     save(state, correlation, number)
     result_data = dict(

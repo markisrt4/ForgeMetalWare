@@ -113,6 +113,29 @@ def preflight(
     language = repository_language(root)
     if builtin:
         plan["actor"] = devcore_readiness(provider, context, identity)
+    else:
+        connection = existing_database()
+        if connection is not None:
+            with closing(connection) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forge_executions_v1'"
+                ).fetchone():
+                    store = SQLiteExecutionStore(db)
+                    for capability, operation in (
+                        ("hosted-release", "publish"),
+                        ("product-certification", "certify"),
+                    ):
+                        key = ExecutionKey(
+                            capability,
+                            identity["owner"]["id"],
+                            identity["id"],
+                            context.version,
+                            operation,
+                        )
+                        if store.related(key):
+                            raise ValueError(
+                                "Existing release reservation. Resume the original release before integration."
+                            )
     if plan["downstream"]:
         targets = release_targets(
             root / plan["downstream"]["registry"], context.repository.split("/")[0]

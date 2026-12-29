@@ -462,12 +462,16 @@ package first. No released Forge CI wheel or existing launcher is required.
 
 ```bash
 python -m forge_ci.bootstrap
-.venv-quality/bin/forge-ci doctor
+python -m forge_ci.bootstrap --run forge-ci doctor
+python -m forge_ci.bootstrap --run forge-release contract
 ```
 
 Bootstrap installs the build prerequisites from `pyproject.toml` into
 `.venv-quality`, installs the checkout editable and runs the existing
-`setup-tools` and baseline checks. It leaves system pip and native packages
+`setup` project dependency reconciliation and baseline checks. The `--run`
+launcher checks the local interpreter, distribution version, editable origin
+and imported package paths before starting an isolated local module. It
+does not provision or select a global executable. It leaves system pip and native packages
 under platform control. Use the same command after moving or renaming the
 checkout, especially when an old launcher cannot start. Explicit local
 `setup` and `setup-tools` also recover a relocated source environment.

@@ -2,7 +2,8 @@
 
 Use the [v1 release contract](release-contracts.md). DevCore retains its
 combined package, consumer synchronization and certification adapter.
-Independent end-to-end release and integration remain disabled.
+Use `forge-release release` for products with a complete certification contract.
+The narrower command below stops at publication verification.
 
 ## Publication only
 

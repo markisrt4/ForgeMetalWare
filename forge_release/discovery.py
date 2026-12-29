@@ -139,9 +139,11 @@ class ReleaseContext:
             "recovery": self.contract["recovery"],
             "downstream": self.contract.get("downstream"),
             "retirement": self.contract["retirement"],
-            "cleanup": self.contract.get("cleanup", {"local": True, "remote": True})
-            if self.contract["retirement"] == "after-certification"
-            else None,
+            **(
+                {"cleanup": self.contract.get("cleanup", {"local": True, "remote": True})}
+                if self.contract["retirement"] == "after-certification"
+                else {}
+            ),
             "artifacts": [
                 {**asset, "file": asset["file"].replace("{version}", self.version)}
                 for asset in self.contract["artifacts"]

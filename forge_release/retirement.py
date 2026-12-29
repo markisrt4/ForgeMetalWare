@@ -23,7 +23,7 @@ def retirement_plan(provider: GitHub, context: ReleaseContext) -> Record:
         raise ValueError("Checkout moved")
     plan = context.describe()
     cert = history("certification", plan)
-    if not plan["cleanup"] or cert.get("state") != "verified":
+    if not plan.get("cleanup") or cert.get("state") != "verified":
         raise ValueError("Retirement requires policy permission and verified certification")
     approved = cert["plan"]
     source, target, sha = approved["source"], plan["target"], plan["revision"]
