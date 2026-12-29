@@ -6,12 +6,12 @@ Use the repository's documented bootstrap and pinned Forge CI version. Do not in
 
 ```sh
 forge-ci --version
-forge-ci doctor
 forge-ci setup
+forge-ci doctor
 forge-ci validate --profile full --no-fix
 ```
 
-For native-only projects use `forge-ci setup-tools` for tool provisioning. Setup may install dependencies; use only trusted repositories. Read-only validation does not apply source corrections.
+For native-only projects replace `forge-ci setup` with `forge-ci setup-tools`. Setup may install dependencies; use only trusted repositories. Read-only validation does not apply source corrections.
 
 ## New repository
 

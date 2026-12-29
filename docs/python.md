@@ -2,11 +2,13 @@
 
 ## Python consumer configuration
 
-Install the validated wheel from the private package-release workflow using an
-authorized GitHub account. Verify SHA256SUMS before installation. Pin the
-artifact run and revision; do not install from a moving branch.
+Use the repository's pinned published Forge CI distribution and verified bootstrap.
+Follow [centralized onboarding](centralized-ci.md) for installation and pinning.
+Private candidate artifacts are for release qualification, not routine consumer setup.
+Do not install from a moving branch.
 
-Create forge-ci.toml in the consumer repository:
+For an existing legacy-policy repository, the following is a minimal example.
+For new enrolled projects use the mandatory policy in [configuration](configuration.md).
 
 ```toml
 schema_version = 1

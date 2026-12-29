@@ -28,3 +28,20 @@ logs respect `TMPDIR`. Retrieve saved diagnostics with `forge-clipboard --last`.
 
 The installed package exposes `forge`, `forge-ci`, `forge-audit`, `forge-release` and `forge-clipboard`.
 See [release contracts](release-contracts.md) for release authorization.
+
+## Recover after switching versions
+
+An editable installation can retain distribution metadata from the previous branch.
+If Forge reports that the installed version differs from the checkout version,
+run these commands from the trusted DevCore checkout:
+
+```sh
+.venv-quality/bin/python -m pip install --no-deps -e .
+.venv-quality/bin/forge-ci setup
+.venv-quality/bin/forge-ci doctor
+```
+
+The first command refreshes the editable installation without resolving dependencies.
+Setup reconciles the project dependencies and provisioning baseline. Restart the
+CLI after repair. Do not bypass the version check or manually edit package metadata.
+For a missing or relocated environment use the bootstrap procedure above.

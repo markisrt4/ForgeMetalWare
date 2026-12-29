@@ -36,5 +36,6 @@ See [source development](docs/source-development.md) for details.
 - [Changelog](CHANGELOG.md)
 - [Release notes](docs/releases/)
 - [Roadmap](docs/roadmap.md)
+- [Documentation maintenance](docs/documentation-maintenance.md)
 
 Source: [forge-devcore](https://github.com/markisrt4/forge-devcore). Public distribution: [forge-ci-dist](https://github.com/markisrt4/forge-ci-dist).

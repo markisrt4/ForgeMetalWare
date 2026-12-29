@@ -140,7 +140,7 @@ The optional native.matrix table accepts compilers, configurations and sanitizer
 | gtest | off | off, system, project |
 | gmock | false | Boolean; requires GoogleTest enabled |
 | incremental | false | Boolean; opt into conservative test selection |
-| timeout | CTest behavior when omitted | Positive integer seconds |
+| timeout | See native testing guide for CTest timeout behavior | Positive integer seconds |
 | memory_mib | 256 | Positive integer MiB per test worker |
 
 See [native testing](native-testing.md) for CMake integration, worker limits and qualification rules.
@@ -156,4 +156,4 @@ Set language to mixed and combine the Python and native tables above, with only 
 - [Consumer onboarding](centralized-ci.md): registry and provisioning.
 - [Dependency revisions](dependency-revisions.md): pinned dependencies.
 
-Use the installed CLI's help and repository policy preflight to check configuration before qualification. This is a manually maintained core reference, not a generated exhaustive schema.
+Use the installed CLI's help and `forge-ci policy-preflight` to check configuration before qualification. This is a manually maintained core reference, not a generated exhaustive schema.
