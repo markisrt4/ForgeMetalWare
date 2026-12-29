@@ -6,6 +6,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+from forge_ci.native_dependencies import testing_policy
 from forge_ci.policy import POLICY_VERSION
 
 
@@ -28,8 +29,10 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         "jobs",
         "warnings_as_errors",
         "sanitizer",
+        "testing",
     }:
         raise ValueError("Unknown native build settings")
+    testing_policy(settings.get("testing", {}))
     directory = settings.get("directory", "build/forge-ci")
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
@@ -146,7 +149,7 @@ def parse_native_policy(
     if (
         not isinstance(native, dict)
         or "source_roots" not in native
-        or native.keys() - {"source_roots", "build", "matrix", "documentation"}
+        or native.keys() - {"source_roots", "build", "matrix", "documentation", "testing"}
     ):
         parser.error("Native configuration requires source_roots")
     roots = native["source_roots"]
@@ -156,6 +159,10 @@ def parse_native_policy(
     settings = native.get("build", {})
     if not isinstance(settings, dict):
         parser.error("Native build settings must be a table")
+    if "testing" in settings:
+        parser.error("Use native.testing instead of native.build.testing")
+    if "testing" in native:
+        settings = {**settings, "testing": testing_policy(native["testing"])}
     if workers is not None and workers != "auto":
         if not workers.isdecimal() or int(workers) < 1:
             parser.error("workers must be auto or a positive integer")

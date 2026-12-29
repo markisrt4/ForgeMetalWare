@@ -211,7 +211,7 @@ def check_stages(data: Record) -> None:
         required = (
             {"pytest", "Dependency revisions", "Tool preflight", "Environment preflight", "mypy"}
             if adapter == "python"
-            else {"Native matrix", "Native formatting"}
+            else {"Native matrix", "Native formatting", "Native tests"}
         )
         if (
             not isinstance(rows, list)
@@ -295,7 +295,11 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     from forge_core.executions import Stage, qualification_stages
     from forge_core.live_report import LiveReport, StageEvent
 
+    from forge_core.quality_environment import repository_language
+
     sha = checkout(root)
+    if "native" in adapters(repository_language(root)):
+        force = True
     if not force:
         try:
             require_local(repository, sha, root=root)

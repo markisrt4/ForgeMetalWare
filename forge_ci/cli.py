@@ -198,10 +198,11 @@ def _main(
     hosted = any(
         os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
     )
-    if args.changed_tests and (
-        args.action != "test" or hosted or args.suite or forwarded or args.push
-    ):
-        parser.error("--changed-tests requires standalone local test without other selections")
+    from forge_ci.cli_arguments import native_selection
+
+    filters, targeted = native_selection(
+        parser, args, hosted or bool(forwarded) or _publication is not None
+    )
     if args.no_extras and args.action != "setup":
         parser.error("--no-extras requires setup")
     complete = validation_profile(
@@ -210,7 +211,7 @@ def _main(
     if args.action in {"fix", "validate"} and not args.advanced:
         from forge_ci.maintenance import correction_mode
 
-        if _config is not None or _correction_scope or _environment_checked:
+        if targeted or _config is not None or _correction_scope or _environment_checked:
             args.autonomous = False
         else:
             try:
@@ -547,8 +548,9 @@ def _main(
         validate_severity(severity, parser)
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
-        if args.changed_tests and config.get("language") != "python":
-            parser.error("--changed-tests requires a Python repository")
+        if targeted and config.get("language") == "python" and _config is None:
+            if not args.changed_tests or args.action != "test":
+                parser.error("Native test options require a native repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 config["consumer"] = consumer_settings
@@ -557,6 +559,13 @@ def _main(
                 )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 parser.error(str(exc))
+        if config.get("language") in {"c", "cpp", "mixed"} and args.action in {
+            "setup", "setup-tools", "doctor"
+        }:
+            from forge_ci.native_dependencies import prepare
+
+            if prepare(config.get("native"), args.action):
+                return 1
         if config.get("language") == "mixed":
             if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
                 parser.error("Invalid mixed configuration schema")
@@ -583,6 +592,8 @@ def _main(
                 python_config["language"] = "python"
                 python_config["severity"] = severity
                 python_config["consumer"] = consumer_settings
+                if targeted and args.action == "test":
+                    return main(_config=native_config, _candidate=_candidate)
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
                     return main(_config=python_config, _candidate=_candidate)
@@ -608,7 +619,7 @@ def _main(
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
-            from forge_ci.native_matrix import run
+            from forge_ci.native_matrix import run, standalone
             from forge_ci.native_policy import parse_native_policy
             from forge_ci.native_tools import doctor as native_doctor
 
@@ -616,6 +627,15 @@ def _main(
             roots = native_policy.roots
             variants = native_policy.variants
             native_docs = native_policy.documentation
+            testing = variants[0].get("testing", {})
+            mandatory = complete or hosted or _publication is not None
+            changed = args.changed_tests or bool(
+                testing.get("incremental")
+                and not (mandatory or filters or args.force or args.clean or args.no_cache_results)
+            )
+            skip_native = args.static_only or args.skip_tests or (
+                args.profile == "quick" and not (mandatory or targeted or changed)
+            )
             if args.action not in {
                 "check",
                 "format",
@@ -695,11 +715,7 @@ def _main(
                                     root,
                                     roots,
                                     variants,
-                                    "static"
-                                    if args.static_only
-                                    or args.skip_tests
-                                    or args.profile == "quick"
-                                    else "validate",
+                                    "static" if skip_native else "validate",
                                     smart=not (
                                         complete
                                         or hosted
@@ -707,7 +723,10 @@ def _main(
                                         or args.no_cache_results
                                         or args.clean
                                     ),
-                                    clean=args.clean or complete or hosted,
+                                    clean=args.clean or mandatory,
+                                    changed=changed,
+                                    filters=filters,
+                                    mandatory=mandatory,
                                 ),
                             ),
                         ]
@@ -735,8 +754,12 @@ def _main(
                         fail_fast=args.fail_fast,
                         plain=args.plain or args.verbose,
                         profile=args.profile,
+                        skip_tests=skip_native,
+                        expected_variants=len(variants),
                     )
-                if args.action in {"build", "types", "test"}:
+                if args.action == "test":
+                    return standalone(root, roots, variants, args, filters, hosted)
+                if args.action in {"build", "types"}:
                     return run(root, roots, variants, args.action, clean=args.clean)
                 code = format_sources(root, roots, fix=args.action != "check")
                 if correction_only and not _candidate:

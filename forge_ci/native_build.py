@@ -45,6 +45,13 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         f"-DCMAKE_COMPILE_WARNING_AS_ERROR={'ON' if warnings else 'OFF'}",
     ]
+    policy = settings.get("testing", {})
+    if policy.get("gtest", "off") != "off":
+        configure.extend([
+            f"-DFORGE_GTEST={policy['gtest']}",
+            f"-DFORGE_GMOCK={'ON' if policy.get('gmock') else 'OFF'}",
+            "-DBUILD_TESTING=ON",
+        ])
     environment = os.environ.copy()
     environment["PATH"] = os.pathsep.join(
         (str(Path(sys.executable).parent), *os.get_exec_path(environment))
@@ -109,6 +116,14 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         configure.insert(1, "--fresh")
         clean = True
         stamp.unlink(missing_ok=True)
+    if clean:
+        # A project that removed enable_testing() must not inherit its old inventory.
+        (target / "CTestTestfile.cmake").unlink(missing_ok=True)
+    query = target / ".cmake/api/v1/query/codemodel-v2"
+    if query.resolve() != query:
+        raise ValueError("Unsafe CMake query path")
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.touch()
     try:
         result = run_logged(
             subprocess.run,

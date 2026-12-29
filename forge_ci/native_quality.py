@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -69,8 +72,25 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
     return status
 
 
-def test_native(root: Path, settings: dict[str, Any]) -> int:
-    """Run CTest with bounded test duration and JUnit output."""
+def test_native(
+    root: Path,
+    settings: dict[str, Any],
+    *,
+    changed: bool = False,
+    filters: dict[str, str] | None = None,
+    listing: bool = False,
+    mandatory: bool = False,
+) -> int:
+    """Execute one CTest schedule and account for every discovered selection."""
+    from forge_ci.native_build import source_directory
+    from forge_ci.native_ctest import discover, results, select
+    from forge_ci.native_diagnostics import report_tests
+    from forge_ci.native_incremental import selected_tests
+
+    if changed and (filters or listing):
+        raise ValueError("Changed-test mode requires an unfiltered inventory")
+    if mandatory and (changed or filters or listing):
+        raise ValueError("Mandatory native validation requires complete execution")
     target = build_directory(root, settings)
     if not (target / "CTestTestfile.cmake").is_file():
         raise ValueError("Run forge-ci build with CTest enabled")
@@ -80,23 +100,79 @@ def test_native(root: Path, settings: dict[str, Any]) -> int:
     report = target / "forge-ci-tests.xml"
     if report.is_symlink():
         raise ValueError("Unsafe native test report path")
-    return run_logged(
-        subprocess.run,
-        [
-            executable,
-            "--test-dir",
-            str(target),
-            "-C",
-            settings.get("configuration", "Debug"),
-            "--parallel",
-            str(detect().workers(settings.get("jobs", 8), 1024)),
-            "--timeout",
-            "300",
-            "--output-on-failure",
-            "--no-tests=error",
-            "--output-junit",
-            str(report),
-        ],
-        cwd=root,
-        check=False,
-    ).returncode
+    if not listing:
+        report.unlink(missing_ok=True)
+    configuration = settings.get("configuration", "Debug")
+    command = [executable, "--test-dir", str(target), "-C", configuration]
+    tests = discover(root, command)
+    names = select(tests, filters or {})
+    if changed:
+        subset = selected_tests(root, target, tests, configuration, source_directory(root, settings))
+        if subset:
+            names = set(subset)
+        else:
+            progress("Changed tests: insufficient dependency evidence, running complete suite")
+    disabled = set()
+    unavailable = set()
+    for test in tests:
+        name = test["name"]
+        if name not in names:
+            continue
+        if listing:
+            progress(
+                f"{name} [{test['state']}] suite={test['suite']} "
+                f"labels={test['meta'].get('LABELS', [])} executable={test['binary']}"
+            )
+        if test["state"] == "disabled":
+            disabled.add(name)
+        elif test["state"] == "unavailable":
+            unavailable.add(name)
+    if unavailable:
+        raise ValueError(f"Unavailable CTest commands {sorted(unavailable)}. Check build targets.")
+    if names == disabled:
+        raise ValueError("Only disabled CTest tests selected")
+    if listing:
+        return 0
+    if len(names) < len(tests):
+        pattern = "^(" + "|".join(map(re.escape, sorted(names))) + ")$"
+        command.extend(["-R", pattern])
+    policy = settings.get("testing", {})
+    workers = detect().workers(settings.get("jobs", 8), policy.get("memory_mib", 1024))
+    progress(f"CTest selected={len(names)}/{len(tests)} workers={workers}")
+    with tempfile.TemporaryDirectory(dir=target) as directory:
+        fresh = Path(directory) / report.name
+        started = fresh.parent.stat().st_mtime_ns
+        environment = os.environ.copy()
+        for key in ("GTEST_FILTER", "GTEST_TOTAL_SHARDS", "GTEST_SHARD_INDEX", "GTEST_REPEAT"):
+            environment.pop(key, None)
+        result = run_logged(
+            subprocess.run,
+            [
+                *command,
+                "--parallel",
+                str(workers),
+                "--timeout",
+                str(policy.get("timeout", 300)),
+                "--verbose",
+                "--output-on-failure",
+                "--no-tests=error",
+                "--output-junit",
+                str(fresh),
+            ],
+            env=environment,
+            cwd=root,
+            check=False,
+        )
+        if result.returncode == 130:
+            return 130
+        if fresh.is_file() and fresh.stat().st_mtime_ns < started:
+            raise ValueError("Stale CTest JUnit report")
+        summary = results(fresh, names, disabled)
+        fresh.replace(report)
+    summary.update(
+        directory=str(target), workers=workers, discovered=len(tests), mandatory=mandatory
+    )
+    report_tests(summary)
+    return result.returncode or int(
+        bool(summary["failures"]) or not summary["passed"] or (mandatory and bool(summary["skipped"]))
+    )

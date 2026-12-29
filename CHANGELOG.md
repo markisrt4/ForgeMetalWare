@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.10 (unreleased)
+
+- Add optional GoogleTest and GoogleMock policy, CTest discovery and targeted native execution.
+- Reconcile JUnit results with fresh native builds and require complete qualification evidence.
+- See [native testing and onboarding](docs/releases/0.12.10.md).
+
 ## 0.12.9 (unreleased)
 
 - Share terminal output and stage progress across provisioning, validation and release.

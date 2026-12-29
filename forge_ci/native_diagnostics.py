@@ -36,6 +36,27 @@ _active_log: ContextVar[IO[bytes] | None] = ContextVar("native_log", default=Non
 _active_renderer: ContextVar[LiveReport | None] = ContextVar("native_renderer", default=None)
 
 
+_reports: ContextVar[list[dict[str, Any]] | None] = ContextVar("native_reports", default=None)
+
+
+def report_tests(summary: dict[str, Any]) -> None:
+    """Keep the same counts in the terminal, clipboard and execution history."""
+    reports = _reports.get()
+    if reports is not None:
+        reports.append(summary)
+    progress(_test_summary(summary))
+    for case in summary["cases"]:
+        if case["outcome"] != "passed":
+            progress(f"{case['outcome']} {case['name']} {case['seconds']:.3f}s")
+
+
+def _test_summary(summary: dict[str, Any]) -> str:
+    counts = " ".join(
+        f"{key}={summary[key]}" for key in ("passed", "failures", "skipped", "disabled")
+    )
+    return f"CTest {counts} {summary['seconds']:.3f}s"
+
+
 def progress(message: str) -> None:
     """Include native performance observations in live and retained diagnostics."""
     data = (message + "\n").encode()
@@ -82,7 +103,11 @@ def run_logged(
     if log is None:
         return runner(command, **kwargs)
     heading = "+ " + shlex.join(command)
-    print(command_summary(heading), flush=True)
+    renderer = _active_renderer.get()
+    if renderer:
+        renderer.output((command_summary(heading) + "\n").encode())
+    else:
+        print(command_summary(heading), flush=True)
     log.write((heading + "\n").encode())
     log.flush()
     try:
@@ -165,6 +190,8 @@ def validate_native(
     fail_fast: bool,
     plain: bool = False,
     profile: str = "smart",
+    skip_tests: bool = False,
+    expected_variants: int = 0,
 ) -> int:
     """Execute native gates with persistent logs and focused clipboard diagnostics."""
     before = revision(root)
@@ -183,7 +210,7 @@ def validate_native(
         except OSError as exc:
             print(f"Log retention warning: {exc}", file=sys.stderr)
     results: list[tuple[str, str, float, int | None]] = []
-    if profile == "quick":
+    if skip_tests:
         results.append(("Native tests", "SKIP", 0.0, None))
     labeled: list[tuple[str, int, int]] = []
     status = 0
@@ -201,6 +228,8 @@ def validate_native(
         )
         renderer_token = _active_renderer.set(renderer)
         token = _active_log.set(log)
+        reports: list[dict[str, Any]] = []
+        report_token = _reports.set(reports)
         try:
             for name, action in stages:
                 if status == 130 or (status and fail_fast):
@@ -226,7 +255,7 @@ def validate_native(
                     TypeError,
                     subprocess.SubprocessError,
                 ) as exc:
-                    print(str(exc), file=sys.stderr)
+                    renderer.output((str(exc) + "\n").encode())
                     log.write((str(exc) + "\n").encode())
                     code = 1
                 outcome = "CANCELLED" if code == 130 else "FAIL" if code else "PASS"
@@ -243,6 +272,22 @@ def validate_native(
             renderer.close()
             _active_renderer.reset(renderer_token)
             _active_log.reset(token)
+            _reports.reset(report_token)
+        if profile in {"full", "release"}:
+            complete = (
+                expected_variants > 0
+                and len(reports) == expected_variants
+                and all(
+                    row["mandatory"]
+                    and row["passed"] > 0
+                    and row["passed"] + row["disabled"] == row["discovered"]
+                    for row in reports
+                )
+            )
+            if not complete:
+                status = status or 1
+                log.write(b"Missing complete fresh native test evidence for every variant.\n")
+            results.append(("Native tests", "PASS" if complete else "FAIL", 0.0, int(not complete)))
         status = record(
             root,
             "native",
@@ -254,10 +299,13 @@ def validate_native(
             before,
             profile,
             performance=renderer.performance_records,
+            native_tests=reports,
         )
         summary = validation_summary(results, status) + performance_line(
             renderer.performance_records
         )
+        if reports:
+            summary += "\n" + "\n".join(_test_summary(item) for item in reports)
         if not (was_live and status):
             print(summary, flush=True)
         log.write((summary + "\n").encode())

@@ -142,6 +142,7 @@ def record(
     profile: str = "smart",
     *,
     performance: list[dict[str, Any]] | None = None,
+    native_tests: list[dict[str, Any]] | None = None,
 ) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
     after = revision(root)
@@ -184,6 +185,7 @@ def record(
             payload = json.dumps(
                 {
                     "adapter": adapter,
+                    **({"native_tests": native_tests} if native_tests else {}),
                     "profile": profile,
                     "revision": initial,
                     "final_revision": after[0],

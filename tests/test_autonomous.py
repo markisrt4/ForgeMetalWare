@@ -160,11 +160,17 @@ def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             ("mypy", "PASS", 1, 0),
             ("Dependency revisions", "PASS", 1, 0),
         ]
-        stages["native"] = [("Native formatting", "PASS", 1, 0), ("Native matrix", "PASS", 1, 0)]
+        stages["native"] = [
+            ("Native formatting", "PASS", 1, 0),
+            ("Native matrix", "PASS", 1, 0),
+            ("Native tests", "PASS", 1, 0),
+        ]
         return 0
 
     assert evidence.qualify(repo, name, run) == 0
-    assert evidence.qualify(repo, name, lambda: 1) == 0
+    rerun = Mock(side_effect=run)
+    assert evidence.qualify(repo, name, rerun) == 0
+    rerun.assert_called_once()
     key = tmp_path / "key"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -172,7 +178,7 @@ def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     evidence.transfer(repo, name, path, key, receive=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "other"))
     evidence.transfer(repo, name, path, key, receive=True)
-    assert evidence.qualify(repo, name, lambda: 1) == 0
+    evidence.require_local(name, evidence.checkout(repo), root=repo)
     path.write_text(path.read_text().replace("pytest", "missing"))
     with pytest.raises(ValueError, match="Untrusted"):
         evidence.transfer(repo, name, path, key, receive=True)
