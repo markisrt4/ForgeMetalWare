@@ -20,7 +20,7 @@ __all__ = ["expand", "run"]
 
 def _normalize_driver_plan(plan: str) -> str:
     """Normalize only the random stdin intermediate object used by Clang."""
-    matches = re.findall(r'"-o" "([^"\n]*/--[0-9a-f]{6}\.o)"', plan)
+    matches = re.findall(r'"-o" "([^"\n]*/--[0-9a-f]{6}(?:[0-9a-f]{2})?\.o)"', plan)
     if len(matches) != 1:
         return plan
     token = f'"{matches[0]}"'
@@ -96,7 +96,7 @@ def run(
             and any(
                 other.get("compiler") == "clang"
                 and all(
-                    settings.get(key) == other.get(key)
+                    key in settings and key in other and settings[key] == other[key]
                     for key in settings.keys() | other.keys()
                     if key not in {"compiler", "directory"}
                 )
@@ -104,7 +104,7 @@ def run(
             )
         ):
             progress(
-                f"Native variant: {settings.get('directory')} SKIP "
+                f"Native variant: {settings.get('directory')} EQUIVALENT "
                 "(equivalent Termux Clang driver)",
             )
             continue
@@ -120,7 +120,7 @@ def run(
         if not status and action in {"types", "validate", "static"}:
             status = (
                 analyze(root, roots, settings, smart=True)
-                if smart
+                if smart and not mandatory
                 else analyze(root, roots, settings)
             )
         if not status and action in {"test", "validate"}:

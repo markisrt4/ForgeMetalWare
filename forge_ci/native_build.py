@@ -79,7 +79,10 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     for lang in ("C", "CXX"):
         environment[f"CMAKE_{lang}_COMPILER_LAUNCHER"] = launcher
     environment["CCACHE_COMPILERCHECK"] = "content"
+    if launcher and not clean:
+        environment.setdefault("CCACHE_BASEDIR", str(root))
     inputs = (
+        "FORGE_NATIVE_RUN_PROBE",
         "CC",
         "CXX",
         "CMAKE_C_COMPILER_LAUNCHER",
@@ -127,24 +130,14 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     if query.resolve() != query:
         raise ValueError("Unsafe CMake query path")
     query.parent.mkdir(parents=True, exist_ok=True)
-    query.touch()
-    try:
-        result = run_logged(
-            subprocess.run,
-            configure,
-            cwd=root,
-            env=environment,
-            check=False,
-            timeout=180,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError("CMake configuration or toolchain probe timed out after 180s") from exc
-    if result.returncode:
-        if sanitizer != "none":
-            raise ValueError(
-                f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
-            )
-        return result.returncode
+    existing_query = query.is_file()
+    if not existing_query:
+        query.touch()
+    reuse = existing_query and not clean and _can_regenerate(target)
+    if not reuse:
+        failure = _configure(configure, root, environment, sanitizer)
+        if failure:
+            return failure
     result = run_logged(
         subprocess.run,
         [
@@ -164,3 +157,55 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     if not result.returncode and target.is_dir():
         stamp.write_text(signature)
     return result.returncode
+
+
+def _can_regenerate(target: Path) -> bool:
+    """Delegate tracked CMake input checks only to a live regeneration rule."""
+
+    def regular(path: Path) -> bool:
+        return path.is_file() and path.resolve() == path
+
+    cache = target / "CMakeCache.txt"
+    if not regular(cache) or not regular(target / "compile_commands.json"):
+        return False
+    settings = cache.read_bytes().splitlines()
+    ninja = target / "build.ninja"
+    if b"CMAKE_GENERATOR:INTERNAL=Ninja" in settings and regular(ninja):
+        with ninja.open("rb") as stream:
+            return any(line.startswith(b"build build.ninja: RERUN_CMAKE ") for line in stream)
+    makefile = target / "Makefile"
+    if (
+        b"CMAKE_GENERATOR:INTERNAL=Unix Makefiles" in settings
+        and regular(makefile)
+        and regular(target / "CMakeFiles/Makefile.cmake")
+    ):
+        rules = makefile.read_bytes().splitlines()
+        return b"all: cmake_check_build_system" in rules and any(
+            line.startswith(b"\t$(CMAKE_COMMAND) ")
+            and line.endswith(b" --check-build-system CMakeFiles/Makefile.cmake 0")
+            for line in rules
+        )
+    return False
+
+
+def _configure(
+    configure: list[str], root: Path, environment: dict[str, str], sanitizer: str
+) -> int:
+    try:
+        result = run_logged(
+            subprocess.run,
+            configure,
+            cwd=root,
+            env=environment,
+            check=False,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("CMake configuration or toolchain probe timed out after 180s") from exc
+    if result.returncode:
+        if sanitizer != "none":
+            raise ValueError(
+                f"CMake configuration failed with {sanitizer}. Check compiler and linker output. For missing libclang_rt on Debian/Ubuntu install libclang-rt-<major>-dev matching Clang. On Termux check compiler-rt availability."
+            )
+        return result.returncode
+    return 0

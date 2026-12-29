@@ -221,3 +221,29 @@ def test_compiler_and_launcher_cache_inputs(tmp_path: Path) -> None:
         configure = run.call_args_list[-2]
         assert "--fresh" in configure.args[1]
         assert configure.kwargs["env"]["CMAKE_CXX_COMPILER_LAUNCHER"] == ""
+
+
+def test_ninja_requires_regeneration_rule(tmp_path: Path) -> None:
+    from forge_ci.native_build import _can_regenerate
+
+    for name in ("CMakeCache.txt", "compile_commands.json", "build.ninja"):
+        (tmp_path / name).touch()
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Ninja")
+    assert not _can_regenerate(tmp_path)
+    (tmp_path / "build.ninja").write_text("build build.ninja: RERUN_CMAKE | CMakeLists.txt")
+    assert _can_regenerate(tmp_path)
+
+
+def test_make_requires_regeneration_inputs(tmp_path: Path) -> None:
+    from forge_ci.native_build import _can_regenerate
+
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_GENERATOR:INTERNAL=Unix Makefiles")
+    (tmp_path / "compile_commands.json").touch()
+    (tmp_path / "Makefile").write_text(
+        "all: cmake_check_build_system\ncmake_check_build_system:\n"
+        "\t$(CMAKE_COMMAND) -S. -B. --check-build-system CMakeFiles/Makefile.cmake 0\n"
+    )
+    assert not _can_regenerate(tmp_path)
+    (tmp_path / "CMakeFiles").mkdir()
+    (tmp_path / "CMakeFiles/Makefile.cmake").touch()
+    assert _can_regenerate(tmp_path)

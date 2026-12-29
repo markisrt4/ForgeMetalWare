@@ -51,3 +51,9 @@ def test_driver_plan_normalizes_only_intermediate_object() -> None:
 def test_unrecognized_object_is_not_normalized() -> None:
     plan = ' "clang" "-o" "/tmp/custom.o"\n "ld" "/tmp/custom.o"\n'
     assert native_matrix._normalize_driver_plan(plan) == plan
+
+
+def test_eight_digit_stdin_object() -> None:
+    plan = '"-o" "/tmp/--abcdef12.o"\n"ld" "/tmp/--abcdef12.o"'
+    assert "abcdef12" not in native_matrix._normalize_driver_plan(plan)
+    assert native_matrix._normalize_driver_plan(plan + plan) == plan + plan

@@ -1,0 +1,8 @@
+# Local execution and evidence
+
+Warm Ninja and Unix Makefiles builds with matching toolchain stamps and an active CMake regeneration
+rule let the build tool check declared configure dependencies. Use clean builds for
+undeclared configure inputs. Local ccache defaults its base directory to the
+checkout and checks compiler content. Mandatory matrices always configure fresh,
+disable compiler caching and execute every variant. EQUIVALENT identifies a
+local Termux alias with matching driver plans and variant settings.

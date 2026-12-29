@@ -116,10 +116,11 @@ def test_mandatory_rejects_selection(profile: str, option: list[str]) -> None:
 def test_mandatory_build_and_cancel(tmp_path: Path) -> None:
     with (
         patch("forge_ci.native_matrix.build", return_value=0) as compile_project,
-        patch("forge_ci.native_matrix.analyze", return_value=0),
+        patch("forge_ci.native_matrix.analyze", return_value=0) as analysis,
         patch("forge_ci.native_matrix.test_native", return_value=130) as tests,
     ):
-        assert run(tmp_path, [], [{}, {}], "validate", mandatory=True) == 130
+        assert run(tmp_path, [], [{}, {}], "validate", mandatory=True, smart=True) == 130
+        analysis.assert_called_once_with(tmp_path, [], {})
         compile_project.assert_called_once_with(tmp_path, {}, clean=True)
         assert tests.call_args.kwargs["mandatory"]
         with pytest.raises(ValueError):
