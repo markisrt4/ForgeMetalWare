@@ -15,7 +15,7 @@ def mapped_inputs(spec: Record, schema: Record) -> None:
         kinds = {"string"}
         if role in {"publish", "hosted_candidate", "certification_only"}:
             kinds = {"boolean"}
-        elif role in {"original_run", "retry_run"}:
+        elif role in {"original_run", "retry_run", "publication_run", "release_id"}:
             kinds.add("number")
         if key not in schema or schema[key].get("type", "string") not in kinds:
             raise ValueError(f"{spec['workflow']} requires compatible input {key} for {role}")
@@ -44,6 +44,11 @@ def workflow_plan(
         raise ValueError("Cannot verify default branch workflow registration")
     receipts: Record = {}
     publication_title = ""
+    certification_title = ""
+    independent_certification = context.contract_source != BUILTIN and "inputs" in certification
+    dispatched = [publication, recovery]
+    if independent_certification:
+        dispatched.append(certification)
     for name in names:
         path = ".github/workflows/" + name
         entry = active_workflow(inventory, name)
@@ -57,7 +62,7 @@ def workflow_plan(
         if context.contract_source == BUILTIN:
             if name == recovery["workflow"] and "rollout" not in definition["jobs"]:
                 raise ValueError("Missing DevCore rollout job")
-        for spec in (publication, recovery):
+        for spec in dispatched:
             if name == spec["workflow"]:
                 if not definition["dispatchable"]:
                     raise ValueError(f"{name} does not accept dispatch")
@@ -70,8 +75,10 @@ def workflow_plan(
                     ) from exc
                 if not registered["dispatchable"]:
                     raise ValueError(f"Enable workflow_dispatch for {name} on {default_branch}")
-        if name == certification["workflow"] and certification["job"] not in definition["jobs"]:
-            raise ValueError(f"Missing certification job in {name}")
+        if name == certification["workflow"]:
+            if certification["job"] not in definition["jobs"]:
+                raise ValueError(f"Missing certification job in {name}")
+            certification_title = definition.get("run_name", "")
         if name == publication["workflow"]:
             publication_title = definition.get("run_name", "")
             if "downstream" in contract and contract["downstream"]["job"] not in definition["jobs"]:
@@ -89,6 +96,14 @@ def workflow_plan(
         receipts[workflow]["correlated"] = (
             publication_title == "Forge publication / $" + "{{ inputs." + key + " }}"
         )
+    if independent_certification:
+        workflow = certification["workflow"]
+        key = certification["inputs"]["request_id"]
+        receipts[workflow]["correlated"] = (
+            certification_title == "Forge certification / $" + "{{ inputs." + key + " }}"
+        )
+        if not receipts[workflow]["correlated"]:
+            raise ValueError(f"{workflow} requires a correlated certification run name")
     if context.contract_source == BUILTIN:
         # Reusable-only workflows may lack a standalone Actions inventory entry.
         package = provider.definition(".github/workflows/platform-package.yml", context.revision)

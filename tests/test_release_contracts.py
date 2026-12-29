@@ -158,7 +158,10 @@ def hosted_product(product: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock
         }
         for name in names
     }
-    for role in ("publication", "recovery"):
+    roles = ["publication", "recovery"]
+    if "inputs" in contract["certification"]:
+        roles.append("certification")
+    for role in roles:
         spec = contract[role]
         definitions[spec["workflow"]]["inputs"] = {
             key: {
@@ -169,6 +172,12 @@ def hosted_product(product: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock
             for field, key in spec["inputs"].items()
         }
     definitions[contract["certification"]["workflow"]]["jobs"] = [contract["certification"]["job"]]
+    certification = contract["certification"]
+    if "inputs" in certification:
+        key = certification["inputs"]["request_id"]
+        definitions[certification["workflow"]]["run_name"] = (
+            "Forge certification / $" + "{{ inputs." + key + " }}"
+        )
     if context.contract_source == BUILTIN:
         definitions["package-release.yml"]["jobs"] += ["package", "publish"]
         definitions["resume-release.yml"]["jobs"] = ["rollout"]
@@ -704,3 +713,156 @@ def test_devcore_exact_transition(product: Path, monkeypatch: pytest.MonkeyPatch
     provider.dispatch.assert_not_called()
     publish.assert_called_once()
     assert publish.call_args.kwargs["approved_workflow"]["definition_sha"] == "a" * 40
+
+
+CERTIFICATION_MAPPING = {
+    "revision": "expected_sha",
+    "version": "version",
+    "publication_run": "publication_run_id",
+    "release_id": "release_id",
+    "provenance_sha256": "provenance_sha256",
+    "request_id": "correlation",
+}
+
+
+def certification_contract() -> str:
+    mapping = ", ".join(f'{key} = "{value}"' for key, value in CERTIFICATION_MAPPING.items())
+    return CONTRACT.replace(
+        'job = "install"',
+        'job = "install"\ninputs = { ' + mapping + " }",
+    )
+
+
+def test_independent_certification_contract(product: Path) -> None:
+    data = tomllib.loads(certification_contract())
+    assert validate(product, data, PRODUCT) == "2.4.0"
+    assert data["certification"]["inputs"] == CERTIFICATION_MAPPING
+
+
+@pytest.mark.parametrize("role", sorted(CERTIFICATION_MAPPING))
+def test_missing_certification_input(product: Path, role: str) -> None:
+    data = tomllib.loads(certification_contract())
+    del data["certification"]["inputs"][role]
+    with pytest.raises(ValueError, match="certification.inputs"):
+        validate(product, data, PRODUCT)
+
+
+def test_unknown_certification_input(product: Path) -> None:
+    data = tomllib.loads(certification_contract())
+    data["certification"]["inputs"]["unknown"] = "unknown"
+    with pytest.raises(ValueError, match="unsupported"):
+        validate(product, data, PRODUCT)
+
+
+def test_duplicate_certification_input(product: Path) -> None:
+    data = tomllib.loads(certification_contract())
+    data["certification"]["inputs"]["version"] = "EXPECTED_SHA"
+    with pytest.raises(ValueError, match="Ambiguous certification"):
+        validate(product, data, PRODUCT)
+
+
+@pytest.fixture
+def certification_product(product: Path) -> Path:
+    (product / FILENAME).write_text(certification_contract())
+    commit_product(product)
+    return product
+
+
+def test_certification_workflow_readiness(
+    certification_product: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from forge_release.readiness import workflow_plan
+
+    context = resolve(certification_product)
+    provider, _ = hosted_product(certification_product, monkeypatch)
+    receipts = workflow_plan(provider, context, "main", TARGET)
+
+    assert receipts["verify.yml"]["correlated"] is True
+    assert receipts["verify.yml"]["dispatchable"] is True
+    assert receipts["verify.yml"]["definition_sha"] == "a" * 40
+
+    provider.dispatch.assert_not_called()
+    provider.integrate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "dispatch",
+        "correlation",
+        "job",
+        "missing-input",
+        "input-type",
+        "required-unmapped",
+        "default-registration",
+    ],
+)
+def test_certification_workflow_rejected(
+    certification_product: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    from forge_release.readiness import workflow_plan
+
+    context = resolve(certification_product)
+    provider, definitions = hosted_product(certification_product, monkeypatch)
+    definition = definitions["verify.yml"]
+
+    if failure == "dispatch":
+        definition["dispatchable"] = False
+    elif failure == "correlation":
+        definition["run_name"] = "Uncorrelated certification"
+    elif failure == "job":
+        definition["jobs"] = ["unrelated"]
+    elif failure == "missing-input":
+        del definition["inputs"]["provenance_sha256"]
+    elif failure == "input-type":
+        definition["inputs"]["expected_sha"]["type"] = "boolean"
+    elif failure == "required-unmapped":
+        definition["inputs"]["unmapped"] = {
+            "type": "string",
+            "required": True,
+        }
+    elif failure == "default-registration":
+
+        def read_definition(path: str, sha: str) -> dict:
+            result = definitions[Path(path).name]
+            if path.endswith("/verify.yml") and sha == TARGET:
+                return {**result, "dispatchable": False}
+            return result
+
+        provider.definition.side_effect = read_definition
+
+    with pytest.raises(ValueError):
+        workflow_plan(provider, context, "main", TARGET)
+
+    provider.dispatch.assert_not_called()
+    provider.integrate.assert_not_called()
+
+
+def test_certification_policy_invalidates_approval(
+    certification_product: Path,
+) -> None:
+    context = resolve(certification_product)
+    args = argparse.Namespace(action="release", repository=PRODUCT, approve=None)
+
+    with pytest.raises(ApprovalRequired) as challenge:
+        approval(args, context.binding(TARGET))
+
+    args.approve = challenge.value.token
+    assert approval(args, context.binding(TARGET)) == args.approve
+
+    path = certification_product / FILENAME
+    path.write_text(certification_contract().replace('job = "install"', 'job = "certify"'))
+    changed = resolve(certification_product)
+
+    assert changed.contract_digest != context.contract_digest
+    with pytest.raises(ApprovalRequired):
+        approval(args, changed.binding(TARGET))
+
+
+def test_legacy_certification_contract(product: Path) -> None:
+    context = resolve(product)
+    assert "inputs" not in context.contract["certification"]
+    assert context.contract["certification"]["job"] == "install"

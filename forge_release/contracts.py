@@ -9,6 +9,8 @@ from forge_release.cli import version_tuple
 from forge_release.registry import valid_repository
 
 FILENAME = "forge-release.toml"
+
+CERTIFICATION_INPUTS = "revision version publication_run release_id provenance_sha256 request_id"
 _NAME = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
 
 
@@ -172,9 +174,17 @@ def validate(
     )
     validate_artifacts(data["artifacts"], version)
     data["artifacts"].sort(key=lambda asset: asset["id"])
-    cert = table(data["certification"], "certification", "workflow job")
+    cert = table(data["certification"], "certification", "workflow job", "inputs")
     certify = workflow(cert["workflow"])
     name(cert["job"], "independent certification job")
+    if "inputs" in cert:
+        if builtin:
+            raise ValueError("DevCore certification uses the built-in publication strategy")
+        mapped_workflow(
+            {"workflow": certify, "inputs": cert["inputs"]},
+            "certification",
+            CERTIFICATION_INPUTS,
+        )
     recover = mapped_workflow(
         data["recovery"],
         "recovery",
