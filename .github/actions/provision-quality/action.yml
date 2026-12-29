@@ -59,7 +59,7 @@ runs:
       run: |
         set -euo pipefail
         export PIP_DISABLE_PIP_VERSION_CHECK=1
-        version=0.12.9
+        version=0.12.10
         work=$(mktemp -d)
         trap 'rm -rf -- "$work"' EXIT
         : "${FORGE_CI_DIST_REPOSITORY:?Set the distribution owner/repository}"
@@ -73,7 +73,7 @@ runs:
           grep -E '^[0-9a-f]{64}  bootstrap_quality[.]sh$' SHA256SUMS | sha256sum -c -
         )
         FORGE_CI_REGISTER_COMMANDS=0 bash "$work/bootstrap_quality.sh" "$version" "$PWD"
-        .venv-quality/bin/python -I -c 'from forge_ci.cli import main; from importlib.metadata import version; assert version("forge-ci") == "0.12.9"'
+        .venv-quality/bin/python -I -c 'from forge_ci.cli import main; from importlib.metadata import version; assert version("forge-ci") == "0.12.10"'
         .venv-quality/bin/python -m pip check
     - name: Verify dependency revisions
       if: inputs.install-project == 'true'
