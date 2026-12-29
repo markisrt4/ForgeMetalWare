@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from forge_core.ecosystem import Record
-from forge_release.discovery import ReleaseContext, git
+from forge_release.discovery import ReleaseContext, git, resolve
 from forge_release.evidence import checkout, latest
 from forge_release.milestones import history
 from forge_release.operations import approval
@@ -14,7 +14,9 @@ from forge_release.provider import GitHub, request
 from forge_release.release_assets import tag_commit
 
 
-def retirement_plan(provider: GitHub, context: ReleaseContext) -> Record:
+def retirement_plan(
+    provider: GitHub, context: ReleaseContext, *, allow_current: bool = False
+) -> Record:
     """Recheck both refs, the protected branch policy and signed completion evidence."""
     root = Path.cwd()
     context.require_enrollment()
@@ -53,7 +55,11 @@ def retirement_plan(provider: GitHub, context: ReleaseContext) -> Record:
     ):
         raise ValueError("Published release changed")
     ref = "refs/heads/" + source
-    if "branch " + ref in git(root, "worktree", "list", "--porcelain", "-z").split("\0"):
+    worktrees = git(root, "worktree", "list", "--porcelain", "-z").split("\0")
+    current = git(root, "symbolic-ref", "--quiet", "HEAD", optional=True)
+    if "branch " + ref in worktrees and not (
+        allow_current and current == ref and worktrees.count("branch " + ref) == 1
+    ):
         raise ValueError(
             "Source is checked out. Switch all worktrees off the source before retirement"
         )
@@ -65,8 +71,6 @@ def retirement_plan(provider: GitHub, context: ReleaseContext) -> Record:
         rows and (rows[0].get("protected") is not False or rows[0]["commit"]["sha"] != sha)
     ):
         raise ValueError("Remote source protected or changed")
-    if not rows and local and plan["cleanup"]["local"]:
-        raise ValueError("Remote branch protection cannot be established")
     head = provider.branch_revision(target)
     if head != sha and request(f"{provider.base}/compare/{sha}...{head}")["status"] != "ahead":
         raise ValueError("Source has unmerged commits")
@@ -87,32 +91,79 @@ def retire(
     provider: GitHub, context: ReleaseContext, args: argparse.Namespace, *, automatic: bool = False
 ) -> Record:
     """Dry-run by default. Delete exact expected revisions only."""
-    plan = retirement_plan(provider, context)
+    plan = retirement_plan(provider, context, allow_current=automatic)
     if not automatic:
         if not args.apply:
             return dict(plan, state="dry-run")
         approval(args, plan)
-    if retirement_plan(provider, context) != plan:
-        raise ValueError("Retirement plan changed")
-    if plan["local"]:
+    root = Path.cwd()
+    if automatic and git(root, "symbolic-ref", "--quiet", "HEAD", optional=True) == (
+        "refs/heads/" + plan["source"]
+    ):
+        if not (plan["local"] or plan["remote"]):
+            return dict(plan, state="retired")
+        target_ref = "refs/heads/" + plan["target"]
+        if (
+            plan["target_revision"] != plan["revision"]
+            or git(root, "show-ref", "--verify", "--hash", target_ref, optional=True)
+            != plan["revision"]
+        ):
+            raise ValueError("Local target must match the certified revision before switching")
+        if retirement_plan(provider, context, allow_current=True) != plan:
+            raise ValueError("Retirement plan changed")
         subprocess.run(
-            [
-                "git",
-                "update-ref",
-                "--no-deref",
-                "-d",
-                "refs/heads/" + plan["source"],
-                plan["revision"],
-            ],
+            ["git", "switch", "--no-guess", plan["target"]],
+            cwd=root,
             capture_output=True,
             check=True,
             timeout=15,
         )
+        context = resolve(root, context.override, context.repository)
+    if retirement_plan(provider, context) != plan:
+        raise ValueError("Retirement plan changed")
+    remote_deleted = False
     if plan["remote"]:
         if provider.branch_revision(plan["target"]) != plan["target_revision"]:
             raise ValueError("Target moved before retirement")
         provider.guarded_ref(plan["source"], plan["revision"], None)
+        remote_deleted = True
+    if plan["local"]:
+        try:
+            if provider.branch_revision(plan["target"]) != plan["target_revision"]:
+                raise ValueError("Target moved before local retirement")
+            if "branch refs/heads/" + plan["source"] in git(
+                root, "worktree", "list", "--porcelain", "-z"
+            ).split("\0"):
+                raise ValueError("Source became checked out")
+            delete_local(plan)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            if not remote_deleted:
+                raise
+            return dict(
+                plan,
+                state="partial",
+                remote_deleted=True,
+                local_deleted=False,
+                maintenance_warning=f"{exc}. Review forge-release retire --dry-run",
+            )
     return dict(plan, state="retired")
+
+
+def delete_local(plan: Record) -> None:
+    """Delete only the approved local revision."""
+    subprocess.run(
+        [
+            "git",
+            "update-ref",
+            "--no-deref",
+            "-d",
+            "refs/heads/" + plan["source"],
+            plan["revision"],
+        ],
+        capture_output=True,
+        check=True,
+        timeout=15,
+    )
 
 
 def automatic_cleanup(
@@ -127,6 +178,8 @@ def automatic_cleanup(
     ):
         try:
             result["retirement"] = retire(provider, context, args, automatic=True)
+            if result["retirement"].get("maintenance_warning"):
+                result["maintenance_warning"] = result["retirement"]["maintenance_warning"]
         except (
             OSError,
             ValueError,

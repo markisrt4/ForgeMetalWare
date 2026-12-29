@@ -135,3 +135,48 @@ def test_guarded_push_uses_exact_lease(monkeypatch: pytest.MonkeyPatch, deleting
     with pytest.raises(ValueError, match="moved"):
         provider.guarded_ref("stable", SHA, revision)
     run.assert_not_called()
+
+
+def test_remote_failure_preserves_local(candidate):
+    context, provider, _cert = candidate
+    provider.guarded_ref.side_effect = ValueError("remote moved")
+    with pytest.raises(ValueError, match="remote moved"):
+        retirement.retire(provider, context, options(["retire"]), automatic=True)
+    retirement.subprocess.run.assert_not_called()
+
+
+def test_partial_retirement_can_resume(candidate):
+    context, provider, _cert = candidate
+    retirement.subprocess.run.side_effect = OSError("local deletion failed")
+    result = retirement.retire(provider, context, options(["retire"]), automatic=True)
+    assert result["state"] == "partial"
+    assert result["remote_deleted"] and not result["local_deleted"]
+    provider.branches.return_value = []
+    retirement.subprocess.run.side_effect = None
+    result = retirement.retire(provider, context, options(["retire"]), automatic=True)
+    assert result["state"] == "retired"
+    provider.guarded_ref.assert_called_once()
+
+
+def test_automatic_switch(candidate, monkeypatch):
+    context, provider, _cert = candidate
+    switched = False
+
+    def query(root, cmd, *args, **kwargs):
+        if cmd == "symbolic-ref":
+            return "refs/heads/stable" if switched else "refs/heads/candidate"
+        if cmd == "worktree":
+            return "branch refs/heads/stable\0" if switched else "branch refs/heads/candidate\0"
+        return SHA if cmd == "show-ref" else ""
+
+    def run(command, **kwargs):
+        nonlocal switched
+        if command[1] == "switch":
+            switched = True
+
+    retirement.git.side_effect = query
+    retirement.subprocess.run.side_effect = run
+    monkeypatch.setattr(retirement, "resolve", Mock(return_value=context))
+    result = retirement.retire(provider, context, options(["retire"]), automatic=True)
+    assert switched and result["state"] == "retired"
+    provider.guarded_ref.assert_called_once()
