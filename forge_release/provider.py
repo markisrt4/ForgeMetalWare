@@ -297,6 +297,54 @@ class GitHub:
         suffix = {"cancel": "cancel", "rerun": "rerun-failed-jobs"}[action]
         request(f"{self.base}/actions/runs/{number}/{suffix}", {})
 
+    def guarded_ref(self, branch: str, before: str, revision: str | None) -> None:
+        """Compare and swap one exact ref. Updates must additionally prove ancestry."""
+        from forge_release.contracts import branch as validate_branch
+
+        validate_branch(branch)
+        if not re.fullmatch("[a-f0-9]{40}", before) or self.branch_revision(branch) != before:
+            raise ValueError("Remote branch moved")
+        if revision is not None:
+            if not re.fullmatch("[a-f0-9]{40}", revision):
+                raise ValueError("Expected a full candidate revision")
+            subprocess.run(
+                ["git", "--no-replace-objects", "merge-base", "--is-ancestor", before, revision],
+                check=True,
+                timeout=30,
+                capture_output=True,
+            )
+        ref = "refs/heads/" + branch
+        url = f"https://github.com/{self.repository}.git"
+        command = [
+            "git",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.helper=!gh auth git-credential",
+        ]
+        if (
+            subprocess.check_output(
+                [*command, "ls-remote", "--get-url", url], text=True, timeout=10
+            ).strip()
+            != url
+        ):
+            raise ValueError("Refusing rewritten push destination")
+        subprocess.run(
+            [
+                *command,
+                "push",
+                "--porcelain",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                f"--force-with-lease={ref}:{before}",
+                url,
+                f"{revision or ''}:{ref}",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+
     def integrate(self, branch: str, revision: str) -> None:
         result = request(
             f"{self.base}/git/refs/heads/{quote(branch, safe='')}",

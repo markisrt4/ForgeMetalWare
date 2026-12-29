@@ -126,9 +126,11 @@ def preflight(
             )
     return dict(
         plan,
-        state="verified" if builtin else "planning-only",
-        execution_supported=builtin,
-        steps=release_steps(context, publication_available),
+        state="verified"
+        if builtin or (certification_ready and publication_available)
+        else "planning-only",
+        execution_supported=builtin or (certification_ready and publication_available),
+        steps=release_steps(context, publication_available, certification_ready),
         publication_supported=publication_available,
         certification_ready=certification_ready,
         default_branch=identity["default_branch"],
@@ -145,7 +147,7 @@ def revalidate(
     provider: GitHub, context: ReleaseContext, approved: Record, *, integrated: bool = False
 ) -> None:
     """Permit only the exact approved target transition after integration."""
-    if context.contract_source != BUILTIN or not approved["execution_supported"]:
+    if not approved["execution_supported"]:
         raise ValueError("Independent execution is unavailable")
     current = preflight(provider, context.policy, context.source, context.revision, context=context)
     expected = dict(approved, target_revision=context.revision, ahead=0) if integrated else approved

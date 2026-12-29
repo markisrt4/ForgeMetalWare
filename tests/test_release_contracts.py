@@ -883,3 +883,98 @@ def test_certification_preflight_capability(
     assert {"step": "independent certification", "supported": False} in plan["steps"]
     provider.dispatch.assert_not_called()
     provider.integrate.assert_not_called()
+
+
+@pytest.mark.parametrize("interruption", ["none", "lost", "failed", "drift"])
+def test_independent_lifecycle(
+    product: Path, monkeypatch: pytest.MonkeyPatch, interruption: str
+) -> None:
+    """Use the real orchestrator and SQLite reservations with a simulated host."""
+    (product / FILENAME).write_text(certification_contract())
+    commit_product(product)
+    provider, definitions = hosted_product(product, monkeypatch)
+    definitions["publish.yml"]["run_name"] = "Forge publication / $" + "{{ inputs.correlation }}"
+    context = resolve(product)
+    heads = {context.source: context.revision, "main": TARGET}
+    provider.branch_revision.side_effect = heads.__getitem__
+
+    def integrate(branch, before, after):
+        assert heads[branch] == before
+        heads[branch] = after
+
+    provider.guarded_ref.side_effect = integrate
+    provider.jobs.return_value = [
+        {
+            "run_id": 13,
+            "name": "install",
+            "status": "completed",
+            "conclusion": "failure" if interruption == "failed" else "success",
+        }
+    ]
+    repo = provider.identity.return_value
+    runs = {}
+
+    def dispatch(workflow, branch, inputs):
+        publishing = workflow == "publish.yml"
+        number = 12 if publishing else 13
+        role = "publication" if publishing else "certification"
+        path = ".github/workflows/" + workflow
+        workflow_id = next(w["id"] for w in provider.workflows.return_value if w["path"] == path)
+        runs[number] = {
+            "repository": repo,
+            "head_repository": repo,
+            "id": number,
+            "workflow_id": workflow_id,
+            "path": path,
+            "head_branch": branch,
+            "head_sha": context.revision,
+            "event": "workflow_dispatch",
+            "run_attempt": 1,
+            "status": "completed",
+            "conclusion": "success",
+            "display_title": f"Forge {role} / " + inputs["correlation"],
+        }
+        if not publishing:
+            assert inputs["publication_run_id"] == "12"
+            assert inputs["provenance_sha256"] == "e" * 64
+            if interruption == "lost":
+                raise OSError("uncertain dispatch")
+        return number
+
+    provider.run.side_effect = runs.__getitem__
+    provider.dispatch.side_effect = dispatch
+    monkeypatch.setattr("forge_release.product_publication.GitHub", Mock(return_value=provider))
+    monkeypatch.setattr("forge_release.product_publication.request", Mock(return_value=[]))
+    verified = {"release_id": 44, "assets": [{"id": "wheel"}], "provenance": {"sha256": "e" * 64}}
+    for module in ("product_publication", "product_certification"):
+        monkeypatch.setattr(f"forge_release.{module}.verify_assets", Mock(return_value=verified))
+    for module in ("orchestrate", "product_publication"):
+        monkeypatch.setattr(f"forge_release.{module}.require_local", Mock())
+        monkeypatch.setattr(f"forge_release.{module}.gate", Mock())
+        monkeypatch.setattr(
+            f"forge_release.{module}.qualification_plan",
+            Mock(
+                return_value={
+                    "local": "verified",
+                    "hosted": [{"workflow": "quality.yml", "run_id": 7, "state": "verified"}],
+                }
+            ),
+        )
+    args = console.options(["release", "--json"])
+    with pytest.raises(ApprovalRequired) as challenge:
+        console.execute(args)
+    args.approve = challenge.value.token
+    if interruption == "drift":
+        heads["main"] = "d" * 40
+        with pytest.raises(ApprovalRequired):
+            console.execute(args)
+        provider.guarded_ref.assert_not_called()
+        return
+    report = console.execute(args)
+    if interruption == "lost":
+        assert report["certification"] == "unresolved"
+        provider.runs.return_value = [runs[13]]
+    report = console.execute(console.options(["release", "--json"]))
+    assert report["certification"] == ("failed" if interruption == "failed" else "verified")
+    provider.guarded_ref.assert_called_once_with("main", TARGET, context.revision)
+    assert provider.dispatch.call_count == 2

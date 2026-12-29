@@ -117,7 +117,9 @@ def workflow_plan(
     return receipts
 
 
-def release_steps(context: ReleaseContext, publication_available: bool) -> list[Record]:
+def release_steps(
+    context: ReleaseContext, publication_available: bool, certification_ready: bool
+) -> list[Record]:
     """Describe capabilities independently of qualification progress or approval."""
     builtin = context.contract_source == BUILTIN
     steps = {
@@ -141,6 +143,9 @@ def release_steps(context: ReleaseContext, publication_available: bool) -> list[
                 "independent certification",
             )
         }
+    )
+    steps["integration"] = steps["independent certification"] = (
+        publication_available and certification_ready
     )
     steps["publication"] = publication_available
     steps["artifact verification"] = publication_available

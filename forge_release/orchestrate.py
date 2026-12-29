@@ -7,6 +7,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import checkout, require_local, validate
+from forge_release.milestones import save_phase
 from forge_release.operations import ApprovalRequired, approval, gate, monitor, submit_workflow
 from forge_release.preflight import ExistingTag, preflight, revalidate
 from forge_release.provider import GitHub
@@ -26,21 +27,31 @@ def qualify_and_integrate(
     if checkout(Path.cwd()) != sha:
         raise ValueError("Checkout differs from release revision")
     context = context or resolve(Path.cwd(), getattr(args, "profile", None), repo)
-    if context.contract_source != BUILTIN:
-        raise ValueError("Independent products support preparation and planning only")
+    independent = context.contract_source != BUILTIN
+    if independent:
+        from forge_release.product_certification import certify_product, resume_product
+        from forge_release.product_publication import publish_product
+
+        if args.action != "release" or "inputs" not in context.contract["certification"]:
+            raise ValueError("Independent integration requires full release and certification")
+        resumed = resume_product(provider, args, context)
+        if resumed is not None:
+            return resumed
     publishing = args.action == "release"
     version = context.version
     try:
         plan = preflight(provider, policy, branch, sha, context=context)
     except ExistingTag:
-        if not publishing:
+        if independent or not publishing:
             raise
         from forge_release.publication import observe_publication
 
         return observe_publication(provider, sha, version, args.timeout, args.json)
+    if independent and not plan["execution_supported"]:
+        raise ValueError("Independent publication and certification must both be ready")
     target, previous = plan["target"], plan["target_revision"]
     evidence = qualification_plan(provider, policy, repo, branch, sha, context=context)
-    approval(args, dict(plan, operation=args.action, version=version, publish=publishing))
+    token = approval(args, dict(plan, operation=args.action, version=version, publish=publishing))
     context.recheck(Path.cwd())
     display = ReleaseStatus.create(args.json, repo, sha, version)
     if display:
@@ -54,7 +65,7 @@ def qualify_and_integrate(
             )
         display.mark(f"{target} integration", "WAIT")
         if publishing:
-            display.mark("package-release.yml", "WAIT")
+            display.mark(plan["publication"]["workflow"], "WAIT")
     with display.lifecycle() if display else nullcontext():
         if evidence["local"] != "verified":
             if display:
@@ -130,16 +141,35 @@ def qualify_and_integrate(
             raise ValueError("Checkout changed during qualification")
         for workflow, number in zip(plan["qualification"], numbers, strict=True):
             gate(provider, number, repo, sha, branch, workflow)
+        save_phase("qualification", plan, approval=token, runs=numbers)
         revalidate(provider, context, plan)
         if display:
             display.mark(f"{target} integration", "RUN")
             display.announce()
         if previous != sha:
-            provider.integrate(target, sha)
-        if provider.revision(target) != sha:
+            if independent:
+                provider.guarded_ref(target, previous, sha)
+            else:
+                provider.integrate(target, sha)
+        if provider.branch_revision(target) != sha:
             raise ValueError("Integration not confirmed")
+        save_phase("integration", plan, approval=token, runs=numbers)
         if display:
             display.mark(f"{target} integration", "PASS")
+        if independent:
+            revalidate(provider, context, plan, integrated=True)
+            if display:
+                display.mark(plan["publication"]["workflow"], "RUN")
+            published = publish_product(args, release=plan, display=display)
+            if display and published.get("publication") == "publication-verified":
+                display.mark(plan["publication"]["workflow"], "PASS")
+                display.mark(plan["certification"]["workflow"], "RUN")
+            final = certify_product(
+                provider, args, context, published, release=plan, display=display
+            )
+            if display:
+                display.mark(plan["certification"]["workflow"], str(final["certification"]).upper())
+            return dict(final, qualification_runs=numbers, integrated=target)
         if publishing:
             from forge_release.publication import publish_hosted
 

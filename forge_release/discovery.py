@@ -283,7 +283,9 @@ def diagnostics(root: Path, context: ReleaseContext) -> Record:
         enrolled=enrolled(context.policy, context.repository),
         execution="DevCore"
         if context.contract_source == BUILTIN
-        else "candidate preparation and planning only",
+        else "contract-driven release"
+        if "inputs" in context.contract["certification"]
+        else "publication only",
     )
 
 
@@ -301,9 +303,12 @@ def command_policy(
             raise ValueError("Requested revision differs from the checkout")
         if args.version and args.version != context.version:
             raise ValueError("Requested version differs from canonical product metadata")
-        if args.action in {"release", "prepare-release"} and context.contract_source != BUILTIN:
+        if context.contract_source != BUILTIN and (
+            args.action == "prepare-release"
+            or (args.action == "release" and "inputs" not in context.contract["certification"])
+        ):
             raise ValueError(
-                "Independent release execution is unavailable; use contract or preflight"
+                "Independent release requires mapped certification and the full release operation"
             )
         args.repository = context.repository
         args.branch = context.source

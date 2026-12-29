@@ -39,7 +39,13 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 *request.get("qualification", []),
                 f"Fast-forward {request.get('target')} from {request.get('target_revision')}",
             ]
-            if request.get("publish"):
+            if request.get("certification", {}).get("inputs"):
+                if request.get("operation") == "certify-existing":
+                    steps = ["Verify existing publication assets"]
+                else:
+                    steps.append("Publish and verify " + request["tag"])
+                steps.append("Certify via " + request["certification"]["workflow"])
+            elif request.get("publish"):
                 steps.extend(
                     [
                         "Publish immutable package",
@@ -141,7 +147,9 @@ def submit_workflow(
     ):
         raise ValueError("Supply the exact current --branch and --revision")
     schema = workflow_schema(provider, args.workflow, sha, approved=approved_workflow)
-    if str(schema.get("run_name", "")).startswith("Forge publication / "):
+    if str(schema.get("run_name", "")).startswith(
+        ("Forge publication / ", "Forge certification / ")
+    ):
         raise ValueError("Use publish-only for product publication")
     inputs = {}
     for pair in args.input:

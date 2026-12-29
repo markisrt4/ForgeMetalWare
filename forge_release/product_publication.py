@@ -19,6 +19,7 @@ from forge_release.operations import approval, gate, monitor, workflow_schema
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
 from forge_release.qualification import qualification_plan
+from forge_release.release_status import ReleaseStatus
 from forge_release.release_assets import positive, verify_assets
 
 
@@ -52,9 +53,11 @@ def outcome(receipt: Record, phase: str, **details: object) -> Record:
     return result
 
 
-def verify_run(plan: Record, row: Record, number: int, correlation: str) -> None:
+def verify_run(
+    plan: Record, row: Record, number: int, correlation: str, role: str = "publication"
+) -> None:
     """Bind the exact workflow, tenant, branch, commit, first attempt and request."""
-    workflow = plan["publication"]["workflow"]
+    workflow = plan[role]["workflow"]
     if (
         positive(row["id"]) != number
         or row["event"] != "workflow_dispatch"
@@ -63,7 +66,7 @@ def verify_run(plan: Record, row: Record, number: int, correlation: str) -> None
         or row["path"] != ".github/workflows/" + workflow
         or positive(row["workflow_id"]) != plan["workflows"][workflow]["id"]
         or positive(row["run_attempt"]) != 1
-        or row["display_title"] != "Forge publication / " + correlation
+        or row["display_title"] != f"Forge {role} / " + correlation
     ):
         raise ValueError("Publication run identity mismatch")
     for key in ("repository", "head_repository"):
@@ -76,7 +79,14 @@ def verify_run(plan: Record, row: Record, number: int, correlation: str) -> None
             raise ValueError("Publication run tenant mismatch")
 
 
-def observe_product(provider: GitHub, version: str, timeout: int, plain: bool) -> Record:
+def observe_product(
+    provider: GitHub,
+    version: str,
+    timeout: int,
+    plain: bool,
+    *,
+    display: ReleaseStatus | None = None,
+) -> Record:
     """Reconcile only an existing approval and reservation. Never dispatch here."""
     scope = publication_scope(provider.repository, version)
     receipt = latest("product-approval", scope)
@@ -133,7 +143,15 @@ def observe_product(provider: GitHub, version: str, timeout: int, plain: bool) -
     row = observation()
     if row["status"] != "completed":
         outcome(receipt, "publication-running")
-        monitor(provider, provider.repository, [number], plan["revision"], timeout, plain)
+        monitor(
+            provider,
+            provider.repository,
+            [number],
+            plan["revision"],
+            timeout,
+            plain,
+            display=display,
+        )
         row = observation()
     if row["status"] != "completed":
         return outcome(receipt, "publication-running")
@@ -202,9 +220,14 @@ def publication_plan(provider: GitHub, context: ReleaseContext) -> Record:
     )
 
 
-def publish_product(args: argparse.Namespace) -> Record:
+def publish_product(
+    args: argparse.Namespace, *, release: Record | None = None, display: ReleaseStatus | None = None
+) -> Record:
     """Dispatch only the approved repository workflow, never integrate or certify."""
-    if args.action != "publish-only" or not 1 <= args.timeout <= 86400:
+    if (
+        args.action != ("publish-only" if release is None else "release")
+        or not 1 <= args.timeout <= 86400
+    ):
         raise ValueError("Use publish-only with a timeout in 1–86400 seconds")
     context = resolve(Path.cwd(), args.profile, args.repository)
     if (
@@ -226,9 +249,22 @@ def publish_product(args: argparse.Namespace) -> Record:
         prior = existing["plan"]
         if any(prior[k] != v for k, v in context.describe().items()):
             raise ValueError("Changed publication candidate. Inspect with observe-publication.")
-        return observe_product(provider, context.version, args.timeout, args.json)
+        return observe_product(provider, context.version, args.timeout, args.json, display=display)
     plan = publication_plan(provider, context)
-    token = approval(args, plan)
+    if release is not None:
+        approval(args, dict(release, operation="release", publish=True))
+        expected = dict(
+            release,
+            target_revision=context.revision,
+            ahead=0,
+            operation="publish-only",
+            qualification_runs=plan["qualification_runs"],
+        )
+        if plan != expected:
+            raise ValueError("Publication differs from approved integration")
+        token = f"publish-only:{context.repository}:{fingerprint(plan)}"
+    else:
+        token = approval(args, plan)
     if publication_plan(provider, context) != plan:
         raise ValueError("Publication inputs changed after approval")
     key = publication_key(plan)
@@ -237,6 +273,8 @@ def publish_product(args: argparse.Namespace) -> Record:
 
     def send(correlation: str) -> int:
         receipt = {"plan": plan, "approval": token, "request": correlation}
+        if release is not None:
+            receipt["release_approval"] = args.approve
         record("product-approval", scope, receipt)
         outcome(receipt, "publication-reserved")
         require_local(context.repository, context.revision)
@@ -275,4 +313,4 @@ def publish_product(args: argparse.Namespace) -> Record:
     receipt = latest("product-approval", scope)
     if not receipt or receipt["approval"] != token or receipt["request"] != result.correlation:
         raise ValueError("Unresolved prior reservation. Inspect publication history.")
-    return observe_product(provider, context.version, args.timeout, args.json)
+    return observe_product(provider, context.version, args.timeout, args.json, display=display)

@@ -372,7 +372,9 @@ def hosted(provider: GitHub, args: argparse.Namespace, policy: Record) -> Record
         run = provider.run(number)
         if action == "rerun" and (
             run["conclusion"] != "failure"
-            or str(run.get("display_title", "")).startswith("Forge publication / ")
+            or str(run.get("display_title", "")).startswith(
+                ("Forge publication / ", "Forge certification / ")
+            )
             or run["path"].endswith(("package-release.yml", "resume-release.yml"))
         ):
             raise ValueError("Only failed non-publication runs can be retried")
