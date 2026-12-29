@@ -48,7 +48,7 @@ def snapshot(context: ReleaseContext, provider: GitHub, releases: list[Record]) 
         or verified.get("tag_revision")
         or publication.get("revision")
     )
-    if historical_plan:
+    if historical_plan and released:
         result["historical qualification"] = "VERIFIED @ " + released[:12]
     if not released and publication:
         released = publication.get("plan", {}).get("revision")

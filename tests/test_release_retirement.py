@@ -59,7 +59,7 @@ def candidate(monkeypatch):
 
 
 def test_dry_run_and_exact_retirement(candidate):
-    context, provider, cert = candidate
+    context, provider, _cert = candidate
     args = options(["retire"])
     assert retirement.retire(provider, context, args)["state"] == "dry-run"
     args.apply = True
@@ -107,3 +107,31 @@ def test_retirement_guards(candidate, risk, monkeypatch):
     assert result["state"] == "verified" and "maintenance_warning" in result
     provider.guarded_ref.assert_not_called()
     retirement.subprocess.run.assert_not_called()
+
+
+@pytest.mark.parametrize("deleting", [False, True])
+def test_guarded_push_uses_exact_lease(monkeypatch: pytest.MonkeyPatch, deleting: bool) -> None:
+    """An update proves ancestry and both operations bind the prior SHA."""
+    from forge_release.provider import GitHub
+
+    provider = GitHub("team/sdk")
+    head = Mock(return_value=SHA)
+    monkeypatch.setattr(provider, "branch_revision", head)
+    monkeypatch.setattr(
+        retirement.subprocess, "check_output", Mock(return_value="https://github.com/team/sdk.git")
+    )
+    run = Mock()
+    monkeypatch.setattr(retirement.subprocess, "run", run)
+    revision = None if deleting else "c" * 40
+    provider.guarded_ref("stable", SHA, revision)
+    if not deleting:
+        assert run.call_args_list[0].args[0][-3:] == ["--is-ancestor", SHA, revision]
+    command = run.call_args.args[0]
+    assert f"--force-with-lease=refs/heads/stable:{SHA}" in command
+    assert command[-1] == (revision or "") + ":refs/heads/stable"
+    assert "--force" not in command
+    run.reset_mock()
+    head.return_value = "b" * 40
+    with pytest.raises(ValueError, match="moved"):
+        provider.guarded_ref("stable", SHA, revision)
+    run.assert_not_called()

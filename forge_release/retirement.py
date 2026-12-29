@@ -70,17 +70,17 @@ def retirement_plan(provider: GitHub, context: ReleaseContext) -> Record:
     head = provider.branch_revision(target)
     if head != sha and request(f"{provider.base}/compare/{sha}...{head}")["status"] != "ahead":
         raise ValueError("Source has unmerged commits")
-    return dict(
-        repository=context.repository,
-        source=source,
-        revision=sha,
-        target=target,
-        target_revision=head,
-        policy=context.policy_fingerprint,
-        certification_run=cert["run_id"],
-        local=bool(local and plan["cleanup"]["local"]),
-        remote=bool(rows and plan["cleanup"]["remote"]),
-    )
+    return {
+        "repository": context.repository,
+        "source": source,
+        "revision": sha,
+        "target": target,
+        "target_revision": head,
+        "policy": context.policy_fingerprint,
+        "certification_run": cert["run_id"],
+        "local": bool(local and plan["cleanup"]["local"]),
+        "remote": bool(rows and plan["cleanup"]["remote"]),
+    }
 
 
 def retire(

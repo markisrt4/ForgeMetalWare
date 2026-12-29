@@ -982,8 +982,8 @@ def test_independent_lifecycle(
 
 def test_terminal_reopen_and_refresh(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A new checkout cannot renew or erase a signed historical gate."""
-    from forge_release.milestones import save_phase
     from forge_release.evidence import record
+    from forge_release.milestones import save_phase
     from forge_release.terminal_state import snapshot
 
     provider, _ = hosted_product(product, monkeypatch)

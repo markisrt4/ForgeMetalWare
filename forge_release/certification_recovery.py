@@ -119,14 +119,14 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         record(
             "publication",
             args.repository,
-            dict(
-                version=args.version,
-                revision=published,
-                run_id=number,
-                recovery_run=submission["run_id"],
-                state="verified",
-                publish="verified",
-                certify="verified",
-            ),
+            {
+                "version": args.version,
+                "revision": published,
+                "run_id": number,
+                "recovery_run": submission["run_id"],
+                "state": "verified",
+                "publish": "verified",
+                "certify": "verified",
+            },
         )
     return {**result, **observed, "certification": observed["state"]}

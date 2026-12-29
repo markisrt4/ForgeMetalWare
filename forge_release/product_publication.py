@@ -19,8 +19,8 @@ from forge_release.operations import approval, gate, monitor, workflow_schema
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
 from forge_release.qualification import qualification_plan
-from forge_release.release_status import ReleaseStatus
 from forge_release.release_assets import positive, verify_assets
+from forge_release.release_status import ReleaseStatus
 
 
 def publication_scope(repository: str, version: str) -> str:

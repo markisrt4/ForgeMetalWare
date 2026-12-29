@@ -59,9 +59,12 @@ def workflow_plan(
             raise ValueError(f"Missing workflow definition or jobs for {name}")
         if not definition["triggers"]:
             raise ValueError(f"No workflow triggers for {name}")
-        if context.contract_source == BUILTIN:
-            if name == recovery["workflow"] and "rollout" not in definition["jobs"]:
-                raise ValueError("Missing DevCore rollout job")
+        if (
+            context.contract_source == BUILTIN
+            and name == recovery["workflow"]
+            and "rollout" not in definition["jobs"]
+        ):
+            raise ValueError("Missing DevCore rollout job")
         for spec in dispatched:
             if name == spec["workflow"]:
                 if not definition["dispatchable"]:

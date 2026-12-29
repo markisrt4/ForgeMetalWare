@@ -14,13 +14,13 @@ from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute
 from forge_release.contracts import FILENAME
-from forge_release.terminal_state import snapshot
 from forge_release.dashboard import git_context, report_lines
 from forge_release.discovery import resolve
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
 from forge_release.release_status import label, safe
+from forge_release.terminal_state import snapshot
 
 
 def start_release(args: argparse.Namespace, console: Console) -> None:

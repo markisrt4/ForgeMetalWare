@@ -20,7 +20,12 @@ BUILTIN = "builtin:devcore/v1"
 def git(root: Path, *args: str, optional: bool = False) -> str:
     """Run a local Git query without optional index updates."""
     result = subprocess.run(
-        ["git", "--no-optional-locks", *args], cwd=root, capture_output=True, text=True, timeout=10
+        ["git", "--no-optional-locks", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
     )
     if result.returncode:
         if optional:
@@ -208,6 +213,7 @@ class ReleaseContext:
                 cwd=root,
                 capture_output=True,
                 timeout=10,
+                check=False,
             )
             if blob.returncode or blob.stdout != local_file(root, path).read_bytes():
                 raise ValueError(f"{path} must match the committed candidate revision")

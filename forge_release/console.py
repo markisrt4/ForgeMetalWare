@@ -471,7 +471,6 @@ def execute(args: argparse.Namespace) -> Record:
             raise ValueError("Checkout differs from requested release revision")
         if args.action in {"prepare-release", "release"}:
             from forge_release.orchestrate import qualify_and_integrate
-
             from forge_release.retirement import automatic_cleanup
 
             return automatic_cleanup(
