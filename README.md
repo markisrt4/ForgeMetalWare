@@ -20,7 +20,7 @@ Forge DevCore provides development, validation, security auditing and release au
 - [Release management](docs/forge-release.md) and [release contracts](docs/release-contracts.md).
 - [Dependency revision verification](docs/dependency-revisions.md).
 
-## Develop Forge DevCore itself
+## Forge DevCore source development
 
 From a trusted source checkout on Linux or Termux, with Python 3.11 or newer and venv/pip available (install the Termux Ruff package first on Termux):
 
