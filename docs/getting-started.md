@@ -15,7 +15,7 @@ For native-only projects use `forge-ci setup-tools` for tool provisioning. Setup
 
 ## New repository
 
-Follow [consumer onboarding](centralized-ci.md#onboard-a-new-python-consumer) for Python or [native configuration](developer-guide.md#native-c-and-c-validation) for C/C++. Use the pinned distribution and repository policy. For native tests see [native testing](native-testing.md).
+Follow [consumer onboarding](centralized-ci.md#onboard-a-new-python-consumer) for Python or [native configuration](native.md) for C/C++. Use the pinned distribution and repository policy. For native tests see [native testing](native-testing.md).
 
 ## Everyday work
 
@@ -23,4 +23,4 @@ See the [command quick reference](commands.md). Run interactive commands directl
 
 ## Developing Forge DevCore
 
-See [source development](developer-guide.md#forge-devcore-source-development).
+See [source development](source-development.md).
