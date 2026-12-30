@@ -27,7 +27,7 @@ from forge_ci.aggregate import (
 from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import session, submit
-from forge_ci.command_dispatch import dispatch
+from forge_ci.command_dispatch import dispatch, setup_options
 from forge_ci.environment import (
     activated_environment,
     baseline_path,
@@ -83,6 +83,10 @@ def main(
     _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
+    if options := setup_options(sys.argv[1:]):
+        from forge_ci.consumer import parse_setup
+
+        parse_setup(options)
     os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     from forge_core.terminal import dashboard, enabled
 

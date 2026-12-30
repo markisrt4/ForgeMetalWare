@@ -5,6 +5,16 @@ from pathlib import Path
 from forge_ci.github_tools import main as github_main
 
 
+def setup_options(arguments: list[str]) -> list[str] | None:
+    """Recognize setup before dashboard, environment or shared runtime selection."""
+    index = 2 if arguments[:1] == ["--repo"] else 0
+    if arguments and arguments[0].startswith("--repo="):
+        index = 1
+    if arguments[index : index + 1] == ["consumer-setup"]:
+        return arguments[index + 1 :]
+    return None
+
+
 def dispatch(arguments: list[str]) -> int | None:
     """Return a specialized command result, or defer to quality parsing."""
     action_index = 2 if arguments[:1] == ["--repo"] else 0
@@ -20,7 +30,7 @@ def dispatch(arguments: list[str]) -> int | None:
 
         root = Path(arguments[1]).absolute() if action_index else Path.cwd()
         if arguments[action_index] == "consumer-setup":
-            return consumer.setup(root)
+            return consumer.setup_command(root, arguments[action_index + 1 :])
         return consumer.main(root, arguments[action_index + 1 :])
     if arguments[action_index : action_index + 1] == ["metrics"]:
         from forge_ci.metrics import main as metrics_main

@@ -160,3 +160,10 @@ Set language to mixed and combine the Python and native tables above, with only 
 - [Dependency revisions](dependency-revisions.md): pinned dependencies.
 
 Use the installed CLI's help and `forge-ci policy-preflight` to check configuration before qualification. This is a manually maintained core reference, not a generated exhaustive schema.
+
+## Consumer setup
+
+Run `forge-ci --repo PATH consumer-setup` to provision the configured project
+and execute its setup hooks. Use `consumer-setup --help` without a checkout.
+Unsupported arguments exit with status 2 before setup. For a setup failure,
+check the reported checkout, configuration, interpreter and hook output.

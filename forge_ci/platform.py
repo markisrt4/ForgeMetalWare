@@ -198,6 +198,13 @@ def provision(root: Path, runtime: Path) -> None:
 
 def launch(name: str, args: list[str]) -> int:
     """Select once, then execute the absolute script for the entire session."""
+    if name == "forge-ci":
+        from forge_ci.command_dispatch import setup_options
+
+        if options := setup_options(args):
+            from forge_ci.consumer import parse_setup
+
+            parse_setup(options)
     root = Path.cwd()
     if "--repo" in args and args.index("--repo") + 1 < len(args):
         root = Path(args[args.index("--repo") + 1]).resolve()

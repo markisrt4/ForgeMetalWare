@@ -169,8 +169,39 @@ def main(root: Path, arguments: list[str]) -> int:
     )
 
 
+def parse_setup(arguments: list[str]) -> None:
+    """Validate setup options before reading any checkout files."""
+    parser = argparse.ArgumentParser(
+        prog="forge-ci consumer-setup",
+        description="Provision dependencies and run setup hooks declared in forge-ci.toml.",
+        allow_abbrev=False,
+    )
+    parser.parse_args(arguments)
+
+
+def setup_command(root: Path, arguments: list[str]) -> int:
+    """Report setup failures without exposing arbitrary hook arguments."""
+    parse_setup(arguments)
+    try:
+        return setup(root)
+    except subprocess.CalledProcessError as exc:
+        message = f"setup command exited {exc.returncode}. Review the provisioner or setup hook output"
+    except subprocess.SubprocessError:
+        message = "setup subprocess failed. Check the project interpreter and hook output"
+    except OSError as exc:
+        message = (
+            f"{exc.filename or root}: {exc.strerror or exc}. Check forge-ci.toml, "
+            "the quality environment and setup executables"
+        )
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        message = f"check forge-ci.toml and pyproject.toml: {exc}"
+    print(f"consumer-setup ({root}): {message}", file=sys.stderr)
+    return 1
+
+
 def setup(root: Path) -> int:
     """Provision configured extras and project-specific prerequisites."""
+    safe_inputs(root, "forge-ci.toml", "pyproject.toml")
     config = tomllib.loads((root / "forge-ci.toml").read_text())
     extras = validate_settings(root, config)
     if "schema_version" in config:
