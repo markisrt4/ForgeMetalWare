@@ -111,3 +111,15 @@ run alone cannot prove the absence of publication side effects.
 
 The forge-platform 0.2.0 example in the tests is hypothetical. Its repository
 still needs its own publication, certification and recovery workflows.
+
+### Producing schema v1 metadata
+
+After checking the build revision and project version, call
+`forge_release.artifact_metadata.generate(directory, plan, run_id, request_id)`
+on the directory containing exactly the declared payloads. It returns bytes
+keyed by `SHA256SUMS` and `forge-provenance.json`. Preserve these exact bytes
+in the release and use the same provenance bytes for the run evidence.
+The plan supplies repository, revision, version, tag, publication workflow
+and ordered artifact IDs and filenames. Generation grants no authorization.
+Local Forge CI package candidates retain their two-line checksum format
+and separate REVISION file.

@@ -569,3 +569,25 @@ def test_correlated_observation(
         assert provider.run.call_count == 2
         sleep.assert_called_once_with(1)
     provider.dispatch.assert_not_called()
+
+
+def test_generate_product_metadata(hosted, tmp_path: Path) -> None:
+    """Preserve platform schema and declaration order without accepting extras."""
+    from forge_release.artifact_metadata import generate
+
+    _, plan, _ = hosted
+    root = tmp_path / "payload"
+    root.mkdir()
+    for key, file in FILES.items():
+        (root / file).write_bytes(key.encode())
+    output = generate(root, plan, 17, "token")
+    assert output == generate(root, plan, 17, "token")
+    data = json.loads(output[assets.MANIFEST])
+    assert data["tag"] == TAG and data["request_id"] == "token"
+    assert data["run_id"] == 17 and data["workflow"] == WORKFLOW
+    assert assets.checksums(output[assets.CHECKSUMS], set(FILES.values())) == {
+        file: digest(key.encode()) for key, file in FILES.items()
+    }
+    (root / "extra").touch()
+    with pytest.raises(ValueError, match="inventory"):
+        generate(root, plan, 17, "token")

@@ -39,9 +39,9 @@ python -m venv "$work/installed"
 test "$(git rev-parse HEAD)" = "$revision"
 test -z "$(git status --porcelain --untracked-files=no)"
 cp scripts/bootstrap_quality.sh "$out/"
+python -m forge_release.artifact_metadata "$out" "$revision"
 (
     cd "$out"
-    sha256sum *.whl bootstrap_quality.sh > SHA256SUMS
     sha256sum -c SHA256SUMS
 )
 printf '%s\n' "$revision" > "$out/REVISION"

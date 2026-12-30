@@ -12,21 +12,19 @@ import zipfile
 from urllib.parse import quote
 
 from forge_core.ecosystem import Record
+from forge_release.artifact_metadata import (
+    ASSET_LIMIT,
+    CHECKSUMS,
+    MANIFEST,
+    METADATA_LIMIT,
+    declarations,
+    identity,
+    positive as positive,
+)
 from forge_release.contracts import name
 from forge_release.provider import GitHub, pages, request
 
-MANIFEST = "forge-provenance.json"
-CHECKSUMS = "SHA256SUMS"
-METADATA_LIMIT = 1024 * 1024
-ASSET_LIMIT = 8 * 1024**3
 DIGEST = r"[0-9a-f]{64}"
-
-
-def positive(value: object) -> int:
-    """Require a positive integer, excluding booleans."""
-    if type(value) is not int or value <= 0:
-        raise ValueError("Invalid publication ID or size")
-    return value
 
 
 def tag_commit(provider: GitHub, tag: str) -> str:
@@ -78,11 +76,8 @@ def inventory(provider: GitHub, plan: Record) -> tuple[int, dict[str, Record]]:
             "name": filename,
             "digest": row.get("digest"),
         }
-    expected = {a["file"] for a in plan["artifacts"]} | {MANIFEST, CHECKSUMS}
-    if (
-        set(assets) != expected
-        or len({n.casefold() for n in expected}) != len(plan["artifacts"]) + 2
-    ):
+    expected = set(declarations(plan).values()) | {MANIFEST, CHECKSUMS}
+    if set(assets) != expected:
         raise ValueError("Missing or unexpected release assets")
     return number, assets
 
@@ -205,20 +200,14 @@ def verify_assets(provider: GitHub, plan: Record, run: int, correlation: str) ->
     manifest_digest, body = stream_asset(provider, assets[MANIFEST], metadata=True)
     anchor = anchored(provider, run, correlation, body)
     data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_fields)
-    identity = {key: plan[key] for key in ("repository", "version", "tag", "revision")}
-    identity.update(
-        schema_version=1,
-        workflow=plan["publication"]["workflow"],
-        run_id=run,
-        request_id=correlation,
-    )
+    expected = identity(plan, run, correlation)
     if (
         not isinstance(data, dict)
-        or set(data) != set(identity) | {"artifacts"}
-        or any(type(data[k]) is not type(v) or data[k] != v for k, v in identity.items())
+        or set(data) != set(expected) | {"artifacts"}
+        or any(type(data[k]) is not type(v) or data[k] != v for k, v in expected.items())
     ):
         raise ValueError("Provenance identity mismatch")
-    declared = {a["id"]: a["file"] for a in plan["artifacts"]}
+    declared = declarations(plan)
     entries = data["artifacts"]
     if not isinstance(entries, list) or len(entries) != len(declared):
         raise ValueError("Incomplete artifact provenance")
