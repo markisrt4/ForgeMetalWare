@@ -235,6 +235,22 @@ def dashboard(self: LiveReport) -> Any:
             short_activity(line, self.advanced), style=style, no_wrap=True, overflow="ellipsis"
         )
 
+    metrics = self.performance_latest
+    performance = []
+    if metrics:
+        parts = []
+        for key, label, scale, unit in (
+            ("tree_cpu_percent", "Tree CPU", 1, "%"),
+            ("available_bytes", "RAM avail", 1024**2, " MiB"),
+            ("tree_rss_bytes", "Tree RSS", 1024**2, " MiB"),
+            ("temperature_c", "Temp", 1, " C"),
+        ):
+            value = metrics.get(key)
+            if isinstance(value, (int, float)):
+                parts.append(f"{label} {value / scale:.1f}{unit}")
+        if parts:
+            performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
+
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
         active = events[active_index] if events else None
@@ -272,6 +288,7 @@ def dashboard(self: LiveReport) -> Any:
             stats,
         ]
         if height >= 12:
+            rows.extend(performance)
             rows.append(grid)
         if height >= 9 and self.planned and progress_total:
             rows.insert(
@@ -310,10 +327,12 @@ def dashboard(self: LiveReport) -> Any:
     )
     pytest_progress = [
         rich_text(
-            self.pytest_status() if self.pytest_active else "Waiting for test progress",
+            self.pytest_status() if self.pytest_active else " ",
             style=theme.SECONDARY,
         ),
-        bar(total=100, completed=0, complete_style=progress_style),
+        bar(total=100, completed=0, complete_style=progress_style)
+        if self.pytest_active
+        else rich_text(" "),
     ]
     if self.pytest_active and self.pytest_percent is not None:
         pytest_progress = [
@@ -330,6 +349,16 @@ def dashboard(self: LiveReport) -> Any:
                 finished_style=progress_style,
             ),
         ]
+    # Reserve the same viewport for active and inactive progress renderables.
+    frame_height = (
+        5
+        + grid.row_count
+        + activity_height
+        + len(performance)
+        + int(bool(self.planned and progress_total))
+        + int(bool(self.native_progress))
+        + (2 if self.show_pytest else 0)
+    )
     return panel(
         group(
             heading,
@@ -345,6 +374,7 @@ def dashboard(self: LiveReport) -> Any:
                 else []
             ),
             stats,
+            *performance,
             grid,
             *(
                 [rich_text(self.native_progress, style=theme.PRIMARY)]
@@ -368,4 +398,5 @@ def dashboard(self: LiveReport) -> Any:
         ),
         title=rich_text("Forge CI", style=theme.TITLE),
         border_style=theme.BORDER,
+        height=frame_height,
     )

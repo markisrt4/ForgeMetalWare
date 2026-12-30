@@ -179,9 +179,9 @@ def test_child_registry_authorization(name):
 def test_empty_extras_provisioning():
     """Avoid constructing an empty editable extras selector."""
     action = (WORKFLOW.parents[2] / ".github/actions/provision-quality/action.yml").read_text()
-    assert "project=." in action
-    assert 'if [[ -n "$requested_extras" ]]; then' in action
-    assert 'pip install -e "$project"' in action
+    assert 'or ["--no-extras"]' in action
+    assert "pip install -e" not in action
+    assert 'str(verifier), "check", *flags' in action
 
 
 def test_release_preflight_precedes_publication():

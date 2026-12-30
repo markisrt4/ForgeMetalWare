@@ -3,7 +3,7 @@ policy_version = 1
 language = "python"
 
 [consumer]
-extras = []
+extras = ["incremental", "parallel"]
 
 [quality]
 stages = ["check", "types", "docs", "size", "test", "build"]
@@ -12,8 +12,8 @@ module_exceptions = "module-limits.toml"
 
 [testing]
 parallel = true
-max_workers = 8
-distribution = "loadfile"
+worker_mib = 256
+distribution = "worksteal"
 
 [diagnostics]
 persist_logs = true

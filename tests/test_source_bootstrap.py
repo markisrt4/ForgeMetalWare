@@ -139,3 +139,31 @@ def test_prerequisite_failure_stops_fresh_install(
     assert calls[-1][-2:] == ["setuptools>=77", "wheel>=0.43"]
     assert not directory.exists()
     assert not (source / ".venv-quality.setup.lock").exists()
+
+
+def test_local_launcher_ignores_host(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    python = environment.quality_python(source)
+    monkeypatch.setenv("FORGE_RUNTIME", "/stale")
+    monkeypatch.setenv("PYTHONPATH", "/global")
+    verify = Mock()
+    monkeypatch.setattr(bootstrap, "verify_local", verify)
+    call = Mock(return_value=7)
+    monkeypatch.setattr(subprocess, "call", call)
+    assert bootstrap.local_command(source, ["forge-release", "contract"]) == 7
+    verify.assert_called_once()
+    assert call.call_args.args[0] == [str(python), "-I", "-m", "forge_ci.release", "contract"]
+    env = call.call_args.kwargs["env"]
+    assert "FORGE_RUNTIME" not in env and "PYTHONPATH" not in env
+    assert env["PATH"].split(":")[0] == str(python.parent)
+
+
+def test_foreign_editable_rejected(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci import source_identity
+
+    (source / "pyproject.toml").write_text('[project]\nname="forge-ci"\nversion="0.12.9"\n')
+    monkeypatch.setattr(source_identity.sys, "prefix", str(source / ".venv-quality"))
+    dist = Mock(version="0.12.9")
+    dist.read_text.return_value = '{"url":"file:///foreign","dir_info":{"editable":true}}'
+    monkeypatch.setattr(source_identity.metadata, "distribution", Mock(return_value=dist))
+    with pytest.raises(ValueError, match="editable"):
+        source_identity.verify_source(source)

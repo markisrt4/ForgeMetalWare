@@ -1,9 +1,7 @@
 """Release-first terminal interface with no repository or workflow administration."""
 
 import argparse
-import os
 import sys
-import tomllib
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 from pathlib import Path
@@ -13,35 +11,32 @@ from rich.panel import Panel
 from rich.text import Text
 
 from forge_core import theme
-from forge_core.ecosystem import profile
 from forge_core.redaction import sanitize
 from forge_release.console import execute
-from forge_release.dashboard import git_context
+from forge_release.contracts import FILENAME
+from forge_release.dashboard import git_context, report_lines
+from forge_release.discovery import resolve
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
 from forge_release.release_status import label, safe
+from forge_release.terminal_state import snapshot
 
 
 def start_release(args: argparse.Namespace, console: Console) -> None:
     """Present one approval and delegate all execution to the release engine."""
-    policy = profile(args.profile)
-    rules = policy.get("policy", {})
-    if policy.get("distribution") != args.repository or not rules.get("branch"):
-        raise ValueError(
-            "Release requires a matching distribution and target policy; "
-            "select a configured hosted profile with --profile NAME or FORGE_PROFILE"
-        )
+    context = resolve(Path.cwd(), args.profile, args.repository)
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
-        execute(request)
+        show_result(console, execute(request))
     except ApprovalRequired as exc:
         if not exc.token:
             raise
-        selected = args.profile or os.environ.get("FORGE_PROFILE") or "standalone"
-        console.print(Text(f"Profile: {selected}"))
-        console.print(Text(f"Distribution: {policy['distribution']}"))
-        console.print(Text(f"Target: {rules['branch']}"))
+        if exc.plan:
+            console.print(Text(sanitize(exc.plan)))
+        console.print(Text(f"Profile: {context.profile_name}"))
+        console.print(Text(f"Engine distribution: {context.policy['distribution']}"))
+        console.print(Text(f"Target: {context.contract['target']}"))
         console.print(Text(f"Release {args.repository} at {args.revision[:12]}?"))
         answer = console.input(Text("Confirm release [y/N]: ", style=theme.PROMPT))
         if answer.strip().lower() != "y":
@@ -59,10 +54,14 @@ def start_candidate(args: argparse.Namespace, console: Console) -> None:
     if choice not in {"patch", "minor", "major", "custom"}:
         raise ValueError("Unknown version selection")
     explicit = console.input("Version: ").strip() if choice == "custom" else None
+    destination = getattr(args, "candidate_branch", None)
+    if Path(FILENAME).is_file() and not destination:
+        destination = console.input("Candidate branch [automatic]: ").strip() or None
     request = argparse.Namespace(
         **dict(
             vars(args),
             action="prepare-candidate",
+            candidate_branch=destination,
             approve=None,
             branch="",
             revision="",
@@ -98,6 +97,20 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         body.append(f"\nStage: {safe(label(str(stage)))}", style=theme.BODY)
     if error := result.get("error"):
         body.append(f"\nError: {safe(error)}", style=theme.ERROR)
+    for field in (
+        "version",
+        "revision",
+        "integrated",
+        "publish",
+        "certify",
+        "publication",
+        "certification",
+        "request",
+        "recovery",
+        "maintenance_warning",
+    ):
+        if value := result.get(field):
+            body.append(f"\n{field.capitalize()}: {safe(value)}")
     runs = result.get("runs")
     if isinstance(runs, list):
         for run in runs:
@@ -125,7 +138,10 @@ def simple_dashboard(args: argparse.Namespace) -> int:
     console = Console()
     provider = GitHub(args.repository)
     while True:
-        version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+        context = resolve(Path.cwd(), args.profile, args.repository)
+        args.branch, args.revision = context.source, context.revision
+        selected, policy = context.profile_name, context.policy
+        version = context.version
         try:
             installed = installed_version("forge-ci")
         except PackageNotFoundError:
@@ -139,20 +155,40 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             published = tags[0] if tags else "None"
         except (OSError, ValueError, KeyError):
             releases = []
+        status = snapshot(context, provider, releases)
         content = Text(style=theme.BODY)
-        content.append(args.repository + "\n", style=f"bold {theme.BODY}")
+        content.append(f"Product: {args.repository}\n", style=f"bold {theme.BODY}")
+        content.append(f"Profile: {selected} | Engine: {policy.get('distribution', 'local')}\n")
+        content.append(f"{context.contract_source} | {context.contract['target']}\n")
+        content.append(
+            "Artifacts: "
+            + ", ".join(item["file"] for item in context.describe()["artifacts"])
+            + "\n"
+        )
+        for key in (
+            "workflow readiness",
+            "checkout qualification",
+            "historical qualification",
+            "hosted qualification",
+            "integration",
+            "publication",
+            "certification",
+            "recovery",
+        ):
+            if status.get(key):
+                content.append(f"{key.capitalize()}: {safe(status[key])}\n")
         content.append("Branch: ", style=theme.SECONDARY)
         content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
         content.append("Published: ", style=theme.SECONDARY)
         content.append(
             published, style=theme.PUBLISHED if published.startswith("v") else theme.WARNING
         )
-        content.append(f"\nInstalled: {installed}\n", style=theme.SECONDARY)
-        content.append("Candidate metadata: ", style=theme.SECONDARY)
+        content.append(f"\nInstalled Forge DevCore: {installed}\n", style=theme.SECONDARY)
+        content.append("Candidate product version: ", style=theme.SECONDARY)
         content.append(str(version) + "\n\n", style=theme.PRIMARY)
         for number, menu_label in enumerate(
             (
-                f"Release {version}",
+                status["action"],
                 "Monitor existing release",
                 "Release history",
                 "Prepare candidate",
@@ -175,7 +211,10 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             choice = console.input(Text("Select [1-5]: ", style=theme.PROMPT)).strip().lower()
             if choice in {"5", "q", ""}:
                 return 0
-            if choice == "1":
+            if choice == "1" and (status["completed"] or status["action"] == "Inspect release"):
+                data = {**context.describe(), **status}
+                console.print(Text(sanitize("\n".join(report_lines(data)))))
+            elif choice == "1":
                 if not args.branch:
                     raise ValueError("Switch to a named source branch before releasing")
                 start_release(args, console)
@@ -186,7 +225,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                 request = argparse.Namespace(
                     **dict(
                         vars(args),
-                        action="watch",
+                        action="resume",
                         run=saved["runs"],
                         revision=saved["revision"],
                     )

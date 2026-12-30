@@ -4,15 +4,18 @@ import argparse
 import os
 from pathlib import Path
 
-from forge_ci.capabilities import QUALITY_ACTIONS
+from forge_ci.capabilities import PROFILES, QUALITY_ACTIONS
 
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
     parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
-    parser.add_argument("--profile", choices=["quick", "smart", "full", "release"])
+    parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")
+    parser.add_argument("--list-tests", action="store_true", help="List native CTest tests")
+    for selector in ("name", "suite", "label", "executable"):
+        parser.add_argument(f"--test-{selector}", help=f"Exact native CTest {selector}")
     parser.add_argument("--changed-tests", action="store_true")
     parser.add_argument(
         "--with-build",
@@ -77,7 +80,7 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-cache-results",
         action="store_true",
-        help="Run Python stages without cached results",
+        help="Bypass local result reuse for Python and native validation",
     )
     parser.add_argument("--check", action="store_true", help="Read-only quality validation")
     parser.add_argument(
@@ -162,3 +165,33 @@ def validation_profile(
         args.skip_tests = True
         print("SKIP unit tests: development only, not certification")
     return complete
+
+
+def native_selection(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, restricted: bool
+) -> tuple[dict[str, str], bool]:
+    """Validate development selections before maintenance or evidence dispatch."""
+    filters = {
+        key: value
+        for key in ("name", "suite", "label", "executable")
+        if (value := getattr(args, f"test_{key}")) is not None
+    }
+    targeted = bool(filters or args.list_tests or args.changed_tests)
+    if targeted and (
+        args.action not in {"test", "validate"}
+        or restricted
+        or args.suite
+        or args.push
+        or args.extra
+        or args.profile in {"full", "release"}
+        or args.static_only
+        or args.skip_tests
+        or args.cache
+        or args.autonomous
+        or args.sync
+        or not all(filters.values())
+        or (args.list_tests and args.action != "test")
+        or (args.changed_tests and (filters or args.list_tests))
+    ):
+        parser.error("Select tests only in local development without conflicting selections")
+    return filters, targeted

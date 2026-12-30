@@ -231,6 +231,8 @@ def test_provision_start_interrupt_restores_display(monkeypatch: pytest.MonkeyPa
     """Stop a partially started Rich session even before the caller owns it."""
     from unittest.mock import Mock
 
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    monkeypatch.delenv("FORGE_STAGE_STREAM", raising=False)
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("TERM", "xterm")

@@ -3,16 +3,27 @@
 import json
 import shlex
 from pathlib import Path
+from typing import Any
+
+Commands = dict[Path, list[dict[str, Any]]]
 
 
-def compilation_context(database: Path, source: Path) -> tuple[Path, list[str]]:
-    """Return working directory and conservative flags for one translation unit."""
-    entries = json.loads(database.read_text(encoding="utf-8"))
-    matches = []
+def command_index(entries: list[dict[str, Any]]) -> Commands:
+    """Keep ambiguous commands visible to the conservative flag parser."""
+    commands: Commands = {}
     for entry in entries:
-        directory = Path(entry["directory"]).resolve()
-        if (directory / entry["file"]).resolve() == source.resolve():
-            matches.append(entry)
+        source = (Path(entry["directory"]) / entry["file"]).resolve()
+        commands.setdefault(source, []).append(entry)
+    return commands
+
+
+def compilation_context(
+    database: Path, source: Path, commands: Commands | None = None
+) -> tuple[Path, list[str]]:
+    """Return working directory and conservative flags for one translation unit."""
+    if commands is None:
+        commands = command_index(json.loads(database.read_text(encoding="utf-8")))
+    matches = commands.get(source.resolve(), [])
     if len(matches) != 1:
         raise ValueError("Expected exactly one compilation command for selected source")
     entry = matches[0]

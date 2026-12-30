@@ -53,7 +53,7 @@ def declarations(node: Node, scope: str = "") -> Iterator[tuple[Node, Node, str]
             prefix = wrapper.get("name", "")
             yield from declarations(wrapper, scope + (prefix + "::" if prefix else ""))
             continue
-        declaration = wrapper
+        declaration: Node = wrapper
         if kind in TEMPLATES:
             declaration = next(
                 (
@@ -63,7 +63,7 @@ def declarations(node: Node, scope: str = "") -> Iterator[tuple[Node, Node, str]
                 ),
                 {},
             )
-            kind = declaration.get("kind", "")
+            kind = str(declaration.get("kind", ""))
         if kind not in FUNCTIONS | RECORDS | MEMBERS:
             continue
         if kind == "CXXRecordDecl" and not declaration.get("completeDefinition"):

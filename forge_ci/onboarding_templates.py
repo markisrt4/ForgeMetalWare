@@ -7,6 +7,11 @@ from forge_ci.consumer_policy import defaults, render_policy
 from forge_ci.registry import valid_repository
 
 
+def render_lock(distribution: str, version: str, manifest: str) -> str:
+    """Serialize the three trusted release pins in canonical order."""
+    return f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
+
+
 def consumer_files(
     module_root: str,
     docs: str,
@@ -53,7 +58,8 @@ def consumer_files(
     if manifest and not re.fullmatch("[0-9a-f]{64}", manifest):
         raise ValueError("Invalid release manifest digest")
     shell = '#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "${BASH_SOURCE[0]}")/.."\n'
-    extras = ["dev", "quality"] if quality_extras is None else quality_extras
+    defaults_extras = ["dev", "quality"] if language in {"python", "mixed"} else []
+    extras = defaults_extras if quality_extras is None else quality_extras
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in extras):
         raise ValueError("Unsupported automatic quality extra")
     settings = defaults(
@@ -73,7 +79,12 @@ def consumer_files(
     setup = (
         'exec forge init --provision "$@"\n'
         if shared
-        else ('bash scripts/install_forge_ci.sh\nexec ci/forge consumer-setup "$@"\n')
+        else (
+            'if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then\n'
+            '    echo "Usage: bash ci/setup_quality_env.sh"\n    exit 0\nfi\n'
+            'if (( $# )); then echo "Unexpected setup arguments" >&2; exit 2; fi\n'
+            "exec bash scripts/install_forge_ci.sh --consumer\n"
+        )
     )
     files = {
         "forge-ci.toml": config,
@@ -96,7 +107,11 @@ def consumer_files(
         return files
     installer = (
         shell
-        + r"""pin=$(python -I - <<'PYTHON'
+        + r"""if (( $# )) && [[ $# != 1 || ( "$1" != --consumer && "$1" != --host-only ) ]]; then
+    echo "Expected --consumer, --host-only or no arguments" >&2
+    exit 2
+fi
+pin=$(python -I - <<'PYTHON'
 import re, tomllib
 with open("ci/forge.lock", "rb") as stream:
     pin = tomllib.load(stream)
@@ -105,16 +120,19 @@ for key, pattern in (("version", r"\d+\.\d+\.\d+"),
                      ("manifest", "[0-9a-f]{64}")):
     if not re.fullmatch(pattern, pin[key]):
         raise SystemExit("Invalid ci/forge.lock " + key)
-print(pin["version"], pin["repository"], pin["manifest"])
+modern = int(tuple(map(int, pin["version"].split("."))) >= (0, 12, 11))
+print(pin["version"], pin["repository"], pin["manifest"], modern)
 PYTHON
 )
-read -r version FORGE_CI_DIST_REPOSITORY FORGE_CI_MANIFEST_SHA256 <<< "$pin"
+read -r version FORGE_CI_DIST_REPOSITORY FORGE_CI_MANIFEST_SHA256 modern <<< "$pin"
 export FORGE_CI_DIST_REPOSITORY FORGE_CI_MANIFEST_SHA256
 base="https://github.com/$FORGE_CI_DIST_REPOSITORY/releases/download/v$version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 for file in bootstrap_quality.sh SHA256SUMS; do
     if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+        [[ -d "$FORGE_CI_OFFLINE" && ! -L "$FORGE_CI_OFFLINE" ]]
+        [[ -f "$FORGE_CI_OFFLINE/$file" && ! -L "$FORGE_CI_OFFLINE/$file" ]]
         cp -- "$FORGE_CI_OFFLINE/$file" "$work/$file"
         continue
     fi
@@ -125,7 +143,12 @@ done
     echo "$FORGE_CI_MANIFEST_SHA256  SHA256SUMS" | sha256sum -c -
     grep -E '^[0-9a-f]{64}  bootstrap_quality[.]sh$' SHA256SUMS | sha256sum -c -
 )
-bash "$work/bootstrap_quality.sh" "$version" "$PWD"
+if [[ "$modern" == 0 && "${1:-}" == --consumer && $# == 1 ]]; then
+    bash "$work/bootstrap_quality.sh" "$version" "$PWD"
+    ci/forge consumer-setup
+else
+    bash "$work/bootstrap_quality.sh" "$version" "$PWD" "$@"
+fi
 """
     )
     workflow = """name: Forge CI quality
@@ -166,9 +189,7 @@ jobs:
         )
     files.update(
         {
-            "ci/forge.lock": (
-                f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
-            ),
+            "ci/forge.lock": render_lock(distribution, version, manifest),
             "forge-ci-exceptions.toml": "# Reviewed module exceptions\n",
             "scripts/install_forge_ci.sh": installer,
             ".github/workflows/forge-quality.yml": workflow,

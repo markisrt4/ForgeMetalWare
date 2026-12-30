@@ -66,8 +66,10 @@ jobs:
           token=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$token"
           status=0
-          forge-ci --repo consumer setup-tools &&
-            forge-ci --repo consumer setup &&
+          export FORGE_CI_REGISTER_COMMANDS=0
+          export FORGE_PROJECT_PYTHON="$RUNNER_TEMP/forge-quality/bin/python"
+          export FORGE_CI_PYTHON="$FORGE_PROJECT_PYTHON"
+          forge-ci --repo consumer consumer-setup &&
             forge-ci --repo consumer quality --check --plain || status=$?
           echo "::$token::"
           exit "$status"

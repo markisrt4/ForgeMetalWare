@@ -1,6 +1,7 @@
 """Report aggregate pytest timings without storing test identities or environment values."""
 
 import json
+import os
 import time
 from typing import Any
 
@@ -44,10 +45,15 @@ class Measurements:
         self.executed = 0
         self.native_skipped = False
         self.duration = 0.0
+        self.phases: dict[str, float] = {}
+        self.worker_time: dict[str, float] = {}
+        self.last_ready: float | None = None
+        self.last_report: float | None = None
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_testnodeready(self) -> None:
         self.workers += 1
+        self.last_ready = time.perf_counter()
         if self.ready is None:
             self.ready = time.perf_counter()
 
@@ -72,6 +78,11 @@ class Measurements:
         if report.when == "call":
             self.executed += 1
         self.duration += report.duration
+        self.last_report = time.perf_counter()
+        phase = report.when
+        self.phases[phase] = self.phases.get(phase, 0.0) + report.duration
+        worker = getattr(report, "worker_id", "controller")
+        self.worker_time[worker] = self.worker_time.get(worker, 0.0) + report.duration
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         if (
@@ -89,6 +100,18 @@ class Measurements:
         elapsed = time.perf_counter() - self.start
         data = {
             "workers": max(self.workers, 1),
+            "profile": os.getenv("FORGE_PYTEST_PROFILE"),
+            "requested": os.getenv("FORGE_PYTEST_REQUESTED"),
+            "allocated": session.config.getoption("numprocesses", default=None) or 1,
+            "distribution": session.config.getoption("dist", default="no"),
+            "phase_s": {k: round(v, 4) for k, v in self.phases.items()},
+            "worker_s": {k: round(v, 4) for k, v in self.worker_time.items()},
+            "last_worker_ready_s": round(self.last_ready - self.start, 4)
+            if self.last_ready
+            else None,
+            "shutdown_s": round(elapsed - (self.last_report - self.start), 4)
+            if self.last_report
+            else None,
             "worker_failures": self.failures,
             "available_mib": self.available,
             "selected": session.testscollected,

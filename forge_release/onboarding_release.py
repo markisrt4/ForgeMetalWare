@@ -9,11 +9,14 @@ from pathlib import Path
 from forge_release.registry import valid_repository
 
 
-def verify_checksums(directory: Path, version: str) -> None:
+def verify_checksums(directory: Path, version: str, *, manifest: str | None = None) -> None:
     """Require one matching SHA256 entry for each expected release asset."""
     expected = {"bootstrap_quality.sh", f"forge_ci-{version}-py3-none-any.whl"}
     entries: dict[str, str] = {}
-    for line in (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    content = (directory / "SHA256SUMS").read_bytes()
+    if manifest is not None and hashlib.sha256(content).hexdigest() != manifest:
+        raise ValueError("Release manifest differs from trusted digest")
+    for line in content.decode("utf-8").splitlines():
         match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
         if match is None:
             raise ValueError("Invalid release checksum manifest")
@@ -28,10 +31,24 @@ def verify_checksums(directory: Path, version: str) -> None:
             raise ValueError(f"Release checksum mismatch: {name}")
 
 
-def verify_release(distribution: str, version: str, *, manifest: str | None = None) -> None:
+def verify_release(
+    distribution: str, version: str, *, manifest: str | None = None, offline: Path | None = None
+) -> None:
     """Download public release assets and verify integrity before provisioning."""
     if not valid_repository(distribution) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid release identity")
+    if offline is not None:
+        if not manifest or not re.fullmatch("[a-f0-9]{64}", manifest):
+            raise ValueError("Offline verification requires a trusted release manifest")
+        directory = offline.absolute()
+        if directory.resolve() != directory or not directory.is_dir():
+            raise ValueError("Unsafe offline release directory")
+        for name in ("SHA256SUMS", "bootstrap_quality.sh", f"forge_ci-{version}-py3-none-any.whl"):
+            asset = directory / name
+            if asset.is_symlink() or not asset.is_file():
+                raise ValueError(f"Unsafe or missing release asset: {name}")
+        verify_checksums(directory, version, manifest=manifest)
+        return
     with tempfile.TemporaryDirectory(prefix="forge-release-") as work:
         directory = Path(work)
         for name in (
@@ -65,8 +82,4 @@ def verify_release(distribution: str, version: str, *, manifest: str | None = No
                 check=True,
                 timeout=130,
             )
-        if manifest is not None:
-            digest = hashlib.sha256((directory / "SHA256SUMS").read_bytes()).hexdigest()
-            if digest != manifest:
-                raise ValueError("Release manifest differs from trusted digest")
-        verify_checksums(directory, version)
+        verify_checksums(directory, version, manifest=manifest)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "forge-ci"
-version = "0.12.7"
+version = "0.13.0"
 requires-python = ">=3.11"
 description = "ForgeMetalWare development and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
@@ -15,6 +15,7 @@ incremental = ["pytest-testmon==2.4.2"]
 terminal = ["rich>=13"]
 parallel = ["pytest-xdist>=3.6,<4"]
 metrics = ["pygount==3.1.0"]
+performance = ["forge-platform @ https://github.com/markisrt4/forge-platform/releases/download/v0.1.0/forge_platform-0.1.0-py3-none-any.whl#sha256=165928b18cc36ae59e9a83fce341d0edc4a17bf924bf02ae0a263bab5298e5b3"]
 
 [project.scripts]
 forge = "forge_ci.platform:main"

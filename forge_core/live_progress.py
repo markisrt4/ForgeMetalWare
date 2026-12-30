@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from forge_core import theme
-from forge_core.diagnostics import passed_test
+from forge_core.diagnostics import hidden_activity, passed_test
 from forge_core.provision_activity import ProvisionActivity
 from forge_core.redaction import sanitize
 
@@ -70,7 +70,8 @@ class LiveProgress:
                     self.observe_test_completion(self.partial)
                     self.observe_native(self.partial)
                     self.observe_error(self.partial)
-                    self.activity.append(sanitize(self.partial))
+                    if not hidden_activity(self.partial):
+                        self.activity.append(sanitize(self.partial))
                 self.partial = ""
             elif not self.pending_cr:
                 if self.provision is None:
@@ -102,14 +103,20 @@ class LiveProgress:
         ):
             return
         clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
-        if match := re.match(r"\[\s*(\d{1,3})%\]\s+.+", clean):
+        if match := re.match(
+            r"CTest passed=(\d+) failures=(\d+) skipped=(\d+) disabled=(\d+)", clean
+        ):
+            self.native_progress = (
+                f"CTest {match[1]} pass {match[2]} fail {match[3]} skip {match[4]} off"
+            )
+        elif match := re.match(r"\[\s*(\d{1,3})%\]\s+.+", clean):
             percent = int(match[1])
             if percent <= 100:
                 self.native_progress = f"Build {percent}%"
         elif match := re.match(r"(\d+)/(\d+)\s+Test\s+#\d+:.*", clean):
             done, total = int(match[1]), int(match[2])
             if 0 < done <= total and re.search(
-                r"(?:Passed|Failed|Timeout|Not Run|Exception)", clean
+                r"(?:Passed|Failed|Timeout|Not Run|Exception|Skipped|Disabled)", clean
             ):
                 self.native_progress = f"CTest {done}/{total}"
 
@@ -220,6 +227,11 @@ class LiveProgress:
     def recent_lines(self) -> list[str]:
         """Include the unfinished line without treating chunks as new lines."""
         lines = list(self.activity)
-        if self.partial and not self.test_record(self.partial) and "\x1e" not in self.partial:
+        if (
+            self.partial
+            and not hidden_activity(self.partial)
+            and not self.test_record(self.partial)
+            and "\x1e" not in self.partial
+        ):
             lines.append(sanitize(self.partial)[-160:])
         return lines[-12:]

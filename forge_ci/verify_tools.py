@@ -7,6 +7,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
+from packaging.requirements import Requirement
 from packaging.version import InvalidVersion, Version
 
 from forge_ci.environment import is_termux, ruff_executable
@@ -200,15 +201,33 @@ def sync_tools(*, check_environment: bool = True) -> int:
     return 0
 
 
+def missing_requirements(pins: list[str]) -> list[str]:
+    """Check setup requirements in the interpreter that will run the tools."""
+    missing = []
+    for pin in pins:
+        requirement = Requirement(pin)
+        try:
+            installed = metadata.version(requirement.name)
+        except metadata.PackageNotFoundError:
+            installed = None
+        if installed is None or installed not in requirement.specifier:
+            missing.append(pin)
+    return missing
+
+
 def main() -> int:
     """Reject missing or mismatched quality tools."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-build", action="store_true")
+    parser.add_argument("--require", action="append", default=[])
     parser.add_argument("--sync-for-setup", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.sync_for_setup:
         return sync_tools(check_environment=False)
     status = verify()
+    for pin in missing_requirements(args.require):
+        print(f"Missing or incompatible setup dependency: {pin}", file=sys.stderr)
+        status = 1
     if args.require_build:
         try:
             subprocess.run(

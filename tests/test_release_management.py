@@ -179,7 +179,7 @@ def test_integration_requires_distinct_gates(
 ) -> None:
     """Reject incomplete or duplicated qualification before any branch mutation."""
     provider = Mock()
-    monkeypatch.setattr("forge_release.console.require_local", Mock(return_value={}))
+    monkeypatch.setattr("forge_release.hosted_console.require_local", Mock(return_value={}))
     args = options(
         ["integrate", "--repository", REPO, "--branch", "candidate", "--revision", SHA, *numbers]
     )
@@ -198,9 +198,9 @@ def test_integration_requires_distinct_gates(
 def test_integration_requires_every_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     """A failed second qualification must prevent integration."""
     provider = Mock()
-    monkeypatch.setattr("forge_release.console.require_local", Mock(return_value={}))
+    monkeypatch.setattr("forge_release.hosted_console.require_local", Mock(return_value={}))
     verify = Mock(side_effect=[{"id": 1}, ValueError("Native qualification failed")])
-    monkeypatch.setattr("forge_release.console.gate", verify)
+    monkeypatch.setattr("forge_release.hosted_console.gate", verify)
     args = options(
         [
             "integrate",

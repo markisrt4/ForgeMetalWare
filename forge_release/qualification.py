@@ -1,17 +1,30 @@
 """Discover reusable release qualification evidence without dispatching work."""
 
 from forge_core.ecosystem import Record
+from forge_release.discovery import ReleaseContext
 from forge_release.evidence import require_local
 from forge_release.operations import gate, workflow_schema
-from forge_release.provider import Provider
+from forge_release.provider import Provider, dispatch_inputs
 
 
 def qualification_plan(
-    provider: Provider, policy: Record, repository: str, branch: str, revision: str
+    provider: Provider,
+    policy: Record,
+    repository: str,
+    branch: str,
+    revision: str,
+    *,
+    context: ReleaseContext | None = None,
 ) -> Record:
     """Identify verified, running and missing gates in policy order."""
-    required = policy.get("policy", {}).get("qualification", [])
-    if policy.get("distribution") != repository or not required:
+    if context is not None:
+        context.require_match(repository, branch, revision, policy)
+        required = context.contract["qualification"]
+    else:
+        required = policy.get("policy", {}).get("qualification", [])
+        if policy.get("distribution") != repository:
+            raise ValueError("Independent qualification requires a resolved contract")
+    if not required:
         raise ValueError("Release requires an explicit qualification policy")
     if len(set(required)) != len(required):
         raise ValueError("Duplicate qualification workflows")
@@ -44,6 +57,9 @@ def qualification_plan(
             if stage["state"] == "required":
                 stage.update(state="running", run_id=row["id"])
         if stage["state"] == "required":
-            workflow_schema(provider, workflow, revision)
+            schema = workflow_schema(provider, workflow, revision)
+            rules = schema["inputs"]
+            supplied = {"request_id": "reserved", "expected_sha": revision}
+            dispatch_inputs(rules, {k: v for k, v in supplied.items() if k in rules})
         stages.append(stage)
     return {"local": local, "local_reason": reason, "hosted": stages}

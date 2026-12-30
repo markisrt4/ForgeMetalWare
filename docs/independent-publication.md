@@ -1,0 +1,113 @@
+# Independent publication in Forge CI 0.12.9
+
+Use the [v1 release contract](release-contracts.md). DevCore retains its
+combined package, consumer synchronization and certification adapter.
+Use `forge-release release` for products with a complete certification contract.
+The narrower command below stops at publication verification.
+
+## Publication only
+
+1. Run `forge-release preflight --json` in the clean product checkout.
+   Register the publication and recovery workflows on the default branch
+   with dispatch enabled before proposing a release. The candidate must
+   contain all required workflows, jobs and input mappings. A new or renamed
+   workflow present only on the candidate cannot be dispatched safely.
+2. The target must already equal the approved candidate SHA. Keep the source
+   branch available. Authenticated local qualification and every required
+   hosted gate must have passed for that revision. Products requiring
+   downstream synchronization cannot use this operation yet.
+3. Run `forge-release publish-only`. Review the product, revision, workflow,
+   files and policy. Confirm interactively or repeat with the exact
+   `--approve` token. Approval covers the target, contract, policy, repository
+   IDs, workflow ID and definition, gates, version, tag and artifact policy.
+   The command cannot integrate, retire branches or dispatch certification.
+
+The product owns packaging and publication. Forge maps the approved SHA and
+reserved correlation to the contract's revision and request_id inputs.
+Mapped version, publish and hosted_candidate receive the product version and
+two true booleans respectively. For a request_id mapped to `ticket`, use this
+exact workflow title template, substituting the actual input name.
+
+```yaml
+run-name: Forge publication / ${{ inputs.ticket }}
+```
+
+The workflow must reject an unexpected GitHub SHA, actor or ref before writing,
+serialize publication per product version and refuse existing tags or releases.
+Use immutable assets and a stable published release. The host can move a branch
+between a read and a dispatch. Forge checks the target again and validates
+the actual run, but cannot atomically lock GitHub refs or guarantee the
+repository workflow's behavior. Workflow availability alone proves no such
+behavior. The SQLite reservation protects callers sharing that execution store.
+Separate machines need shared coordination or equivalent hosted protections.
+
+## Artifact provenance v1
+
+In addition to exactly the declared product files, publish `SHA256SUMS` and
+`forge-provenance.json`. Reserve these two names for metadata. Each checksum
+line contains 64 lowercase hexadecimal SHA-256 digits, a space, a space or
+asterisk and a safe declared basename. Use ASCII and LF. Include each product
+exactly once and no metadata or extra entries.
+
+The JSON below illustrates the complete schema for a single native artifact.
+Values are synthetic. Use the full SHA, actual request and run, and measured
+sizes and hashes. The JSON object and each entry have closed field sets.
+Every contract artifact ID and expanded filename must occur exactly once.
+
+```json
+{
+  "schema_version": 1,
+  "repository": "example/sdk",
+  "version": "1.2.3",
+  "tag": "sdk/1.2.3",
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "workflow": "ship-sdk.yml",
+  "run_id": 12345,
+  "request_id": "fa494800-2575-41ab-b85c-985279e523e3",
+  "artifacts": [
+    {
+      "id": "linux",
+      "file": "sdk-1.2.3-linux.tar.gz",
+      "size": 1048576,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}
+```
+
+Upload the identical JSON bytes as the only root file in an Actions artifact
+named `forge-provenance-<request_id>` during the publication run. Retain this
+artifact for the required observation period. Forge checks the provider's
+archive digest, matches the manifest byte for byte, then checks every release
+asset against both metadata sources. It peels annotated tags, checks the exact
+commit and compares inventories before and after downloading. The evidence
+anchor trusts GitHub and the approved workflow and its dependencies. It cannot
+detect a compromised builder producing consistent false evidence. An expired
+or missing anchor prevents fresh verification.
+
+Product bytes stream in 128 KiB chunks without extraction, execution or
+temporary files. Limits are 8 GiB per product, 1 MiB per metadata file and
+2 MiB for the provenance ZIP. Each release download has a 90 second idle
+limit and a 30 minute deadline.
+
+## Observation and recovery
+
+Run `forge-release observe-publication --repository OWNER/PRODUCT --version X.Y.Z`
+with the original local execution store. No checkout is needed. Observation
+makes read-only hosted requests and appends local evidence. It matches the
+original tenant, workflow, first run attempt, correlation, source SHA and
+target. An uncertain dispatch can be reconciled only to one exact matching
+run. If the run is outside the bounded history window, inspect it manually.
+
+The release database stores approval and lifecycle records by
+`OWNER/PRODUCT@VERSION`. The `publication` field distinguishes reserved,
+submitted, unresolved, running, failed, release-unverified, verification-failed
+and publication-verified outcomes. The last outcome always carries
+`certification=pending`. The first verified release and asset identities are
+retained for comparison. Changes to the contract or revision cannot open a
+second reservation. Missing receipts, ambiguous runs and failed workflows
+require inspection. There is no automatic independent retry because a failed
+run alone cannot prove the absence of publication side effects.
+
+The forge-platform 0.2.0 example in the tests is hypothetical. Its repository
+still needs its own publication, certification and recovery workflows.

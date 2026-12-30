@@ -138,6 +138,8 @@ def validate_part(root: Path, part: str) -> int:
     previous = sys.argv
     try:
         sys.argv = ["forge-ci", "--repo", str(root), "validate"]
+        if part == "native":
+            sys.argv.extend(["--profile", "full"])
         return main(_config=selected)
     finally:
         sys.argv = previous
@@ -229,6 +231,12 @@ def main() -> int:
     engine = args.engine.resolve()
     runtime, image = execution_policy(engine / "repositories.toml", args.repository)
     if runtime == "host":
+        from forge_ci.native_dependencies import dependencies, testing_policy
+
+        with (root / "forge-ci.toml").open("rb") as stream:
+            native = tomllib.load(stream)["native"]
+        if dependencies(testing_policy(native.get("testing", {})), install=True, hosted=True):
+            return 1
         return validate_part(root, "native")
     return run_container(root, engine, args.output.absolute(), runtime, image)
 

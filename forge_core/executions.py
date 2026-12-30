@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
 import subprocess
@@ -9,7 +10,7 @@ import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from forge_core.clipboard import sanitize_report
 from forge_core.diagnostic_store import DiagnosticStore
@@ -39,6 +40,96 @@ def revision(root: Path) -> tuple[str | None, bool]:
         return None, True
 
 
+def performance_summary(commands: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate sampled extrema, not simultaneous memory or CPU totals."""
+    peaks: dict[str, int | float] = {}
+    count = 0
+    partial = 0
+    measured = 0
+    sample_intervals = 0
+    utilization: dict[str, list[float]] = {}
+    for command in commands:
+        report = command.get("report")
+        if not isinstance(report, dict) or report.get("schema_version") != 1:
+            continue
+        samples = report.get("count")
+        if type(samples) is not int or samples <= 0:
+            continue
+        measured += 1
+        count += samples
+        sample_intervals += samples - 1
+        intervals = report.get("partial_tree_intervals")
+        if type(intervals) is int and intervals >= 0:
+            partial += intervals
+        for key in ("host_cpu", "process_cpu", "tree_cpu"):
+            metric = report.get(key)
+            if not isinstance(metric, dict):
+                continue
+            average = metric.get("average_percent")
+            duration = metric.get("observed_seconds")
+            peak = metric.get("peak_percent")
+            if (
+                not isinstance(average, (int, float))
+                or not isinstance(duration, (int, float))
+                or not isinstance(peak, (int, float))
+                or any(isinstance(value, bool) for value in (average, duration, peak))
+                or not all(math.isfinite(value) for value in (average, duration, peak))
+                or duration <= 0
+            ):
+                continue
+            totals = utilization.setdefault(key, [0.0, 0.0, 0.0])
+            totals[0] += average * duration
+            totals[1] += duration
+            totals[2] = max(totals[2], peak)
+        extrema = report.get("peaks")
+        if not isinstance(extrema, dict):
+            continue
+        for key, value in extrema.items():
+            if type(value) not in (int, float) or not math.isfinite(value):
+                continue
+            if key not in peaks:
+                peaks[key] = value
+            elif key == "minimum_available_bytes":
+                peaks[key] = min(peaks[key], value)
+            else:
+                peaks[key] = max(peaks[key], value)
+    return {
+        "measured_commands": measured,
+        "samples": count,
+        "partial_tree_intervals": partial,
+        "sample_intervals": sample_intervals,
+        "sampled_extrema": peaks,
+        "utilization": {
+            key: {
+                "average_percent": totals[0] / totals[1],
+                "observed_seconds": totals[1],
+                "peak_percent": totals[2],
+            }
+            for key, totals in utilization.items()
+        },
+    }
+
+
+def performance_line(commands: list[dict[str, Any]]) -> str:
+    """Summarize sampled commands for the text report without repeating snapshots."""
+    metrics = performance_summary(commands)
+    if not metrics["samples"]:
+        return ""
+    fields = [f"{metrics['samples']} samples", f"{metrics['measured_commands']} commands"]
+    fields.extend(f"{key}={value}" for key, value in metrics["sampled_extrema"].items())
+    return "\nForge performance: " + ", ".join(fields)
+
+
+def performance_by_stage(commands: list[dict[str, Any]]) -> dict[str, Any]:
+    """Group command observations by their owning validation stage."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for command in commands:
+        stage = command.get("stage")
+        if isinstance(stage, str) and stage:
+            groups.setdefault(stage, []).append(command)
+    return {stage: performance_summary(group) for stage, group in groups.items()}
+
+
 def record(
     root: Path,
     adapter: str,
@@ -49,6 +140,11 @@ def record(
     scope: str,
     before: tuple[str | None, bool] | None = None,
     profile: str = "smart",
+    *,
+    performance: list[dict[str, Any]] | None = None,
+    native_tests: list[dict[str, Any]] | None = None,
+    observations: list[dict[str, Any]] | None = None,
+    native_allocations: list[dict[str, Any]] | None = None,
 ) -> int:
     """Resolve only gates rerun successfully with the same invocation and configuration."""
     after = revision(root)
@@ -91,12 +187,21 @@ def record(
             payload = json.dumps(
                 {
                     "adapter": adapter,
+                    **({"native_tests": native_tests} if native_tests else {}),
+                    **({"native_allocations": native_allocations} if native_allocations else {}),
                     "profile": profile,
                     "revision": initial,
                     "final_revision": after[0],
                     "clean_revision": exact,
                     "scope": identity,
                     "status": status,
+                    "performance": {
+                        "schema": 1,
+                        "commands": performance or [],
+                        **({"observations": observations} if observations else {}),
+                        "summary": performance_summary(performance or []),
+                        "stages": performance_by_stage(performance or []),
+                    },
                     "stages": [
                         {"name": n, "outcome": o, "seconds": t, "code": c} for n, o, t, c in stages
                     ],

@@ -4,9 +4,18 @@ import os
 import re
 import sys
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from threading import Lock
+from types import ModuleType
 
 MIB = 1024**2
+THREAD_LIMITS = (
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
 
 
 def read(path: Path) -> str:
@@ -37,28 +46,64 @@ class Capacity:
     peak_millicelsius: int | None = None
     peak_zone: str | None = None
     excluded_trip: str | None = None
+    source: str = "standalone"
 
-    def workers(self, maximum: int = 8, memory: int = 768) -> int:
-        """Reserve memory for the controller and avoid parallelism under pressure."""
-        if self.mobile and self.peak_millicelsius is None:
-            return 1
-        if self.hot or self.pressure or self.restricted or self.available_mib is None:
-            return 1
-        if self.mobile:
-            maximum = min(maximum, 2)
-            memory = max(memory, 768)
-        cpu = min(self.logical, self.affinity, self.physical or self.logical)
+    def workers(self, maximum: int | None = None, memory: int = 768) -> int:
+        """Bound a caller's requested fan-out by the observed capacity."""
+        return self.allocate(maximum, memory).allocated
+
+    def allocate(
+        self,
+        configured: int | None,
+        memory_mib: int,
+        requested: int | None = None,
+        *,
+        work_items: int | None = None,
+    ) -> "Allocation":
+        """Apply all safety bounds to one workload and explain the tightest limits."""
+        reserve = reserve_mib()
+        limits = {"logical": self.logical, "affinity": self.affinity}
+        if requested is not None:
+            limits["requested"] = requested
+        if configured is not None:
+            limits["configured"] = configured
+        if work_items is not None:
+            limits["work_items"] = work_items
+        if self.physical:
+            limits["physical"] = self.physical
+        if self.quota is not None:
+            limits["quota"] = max(1, int(self.quota))
         if self.load >= min(self.logical, self.affinity):
-            cpu = max(1, cpu // 2)
-        return max(
-            1,
-            min(
-                maximum,
-                cpu,
-                int(self.quota) if self.quota is not None else cpu,
-                (self.available_mib - 512) // memory,
-            ),
-        )
+            cpu = min(self.logical, self.affinity, self.physical or self.logical)
+            limits["load"] = max(1, cpu // 2)
+        if self.available_mib is None:
+            limits["unknown_memory"] = 1
+        else:
+            limits["memory"] = max(1, (self.available_mib - reserve) // memory_mib)
+        if self.mobile and (self.peak_millicelsius is None or self.peak_millicelsius <= 0):
+            limits["unknown_thermal"] = 1
+        if self.hot:
+            limits["thermal"] = 1
+        if self.pressure:
+            limits["pressure"] = 1
+        if self.restricted:
+            limits["restricted"] = 1
+        allocated = max(1, min(limits.values()))
+        factors = tuple(key for key, bound in limits.items() if bound <= allocated)
+        return Allocation(requested, configured, allocated, memory_mib, reserve, self, factors)
+
+
+@dataclass(frozen=True)
+class Allocation:
+    """A serializable scheduling decision bound to its capacity snapshot."""
+
+    requested: int | None
+    configured: int | None
+    allocated: int
+    memory_mib: int
+    reserve_mib: int
+    capacity: Capacity
+    limiting_factors: tuple[str, ...]
 
 
 def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
@@ -78,6 +123,15 @@ def _paired_trips(readings: list[tuple[str, str, int]]) -> set[str]:
 
 def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
     """Read Linux telemetry without requiring privileged access."""
+    if (
+        proc == Path("/proc")
+        and sysfs == Path("/sys")
+        and "FORGE_FIXED_THERMAL_READING" not in os.environ
+    ):
+        try:
+            return platform_capacity()
+        except (ImportError, AttributeError, OSError, ValueError, TypeError, RuntimeError):
+            pass
     logical = os.cpu_count() or 1
     try:
         affinity = len(os.sched_getaffinity(0))
@@ -129,11 +183,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         pressure = float(read(proc / "pressure/memory").split("avg10=")[1].split()[0]) >= 10
     except (ValueError, IndexError):
         pressure = False
-    mobile = (
-        sys.platform == "android"
-        or bool(os.getenv("TERMUX_VERSION"))
-        or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
-    )
+    mobile = is_mobile()
     # Retain the conservative cutoff across all readable thermal zones.
     peak: int | None = None
     peak_zone: str | None = None
@@ -166,7 +216,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         peak = value
         kind = kind[:48]
         peak_zone = f"{zone} ({kind or 'unknown'})"
-    hot = peak is not None and peak >= 85000
+    hot = peak is not None and peak >= thermal_limit()
     return Capacity(
         logical,
         affinity,
@@ -177,9 +227,112 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         load,
         pressure,
         hot,
-        sys.platform in {"emscripten", "wasi"} or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        restricted_worker(),
         mobile,
         peak,
         peak_zone,
         ", ".join(excluded) or None,
+    )
+
+
+def limit(name: str, default: int) -> int:
+    value = os.getenv(name, "")
+    if len(value) <= 8 and value.isascii() and value.isdecimal():
+        return int(value) or default
+    return default
+
+
+def reserve_mib() -> int:
+    return limit("FORGE_MEMORY_RESERVE_MIB", 512)
+
+
+def thermal_limit() -> int:
+    return limit("FORGE_THERMAL_LIMIT_C", 85) * 1000
+
+
+_probe_lock = Lock()
+
+
+@cache
+def _probe_performance() -> ModuleType | str:
+    """Cache capability discovery, including absence, for this interpreter."""
+    from importlib import import_module
+
+    try:
+        api = import_module("forge_platform.performance")
+        required = (
+            "LinuxPerformanceBackend",
+            "resource_bounds",
+            "difference",
+            "SamplingConfig",
+            "sample_periodically",
+        )
+        missing = [name for name in required if not callable(getattr(api, name, None))]
+        if missing or not hasattr(api, "ALL_CATEGORIES"):
+            return "Incompatible forge-platform performance API"
+        return api
+    except ImportError as exc:
+        return f"{type(exc).__name__}: {exc.name or 'forge_platform.performance'}"
+
+
+def performance_api() -> ModuleType:
+    """Share the optional backend between resource discovery and stage samplers."""
+    with _probe_lock:
+        result = _probe_performance()
+    if isinstance(result, str):
+        raise ImportError(result)  # noqa: TRY004 - cached backend import failure
+    return result
+
+
+def platform_capacity() -> Capacity:
+    api = performance_api()
+    sample = api.LinuxPerformanceBackend().snapshot()
+    bounds = api.resource_bounds(sample)
+    logical = sample.cpu.logical_count or os.cpu_count() or 1
+    sensor = max(sample.thermal.sensors, key=lambda s: s.temperature_celsius, default=None)
+    peak = round(sensor.temperature_celsius * 1000) if sensor else None
+    available = bounds.available_bytes
+    return Capacity(
+        logical,
+        sample.cpu.affinity_count or logical,
+        bounds.physical_cores,
+        bounds.effective_cpus,
+        available // MIB if available is not None else None,
+        (bounds.swap_free_bytes or 0) // MIB,
+        sample.load.one if sample.load else 0.0,
+        (bounds.memory_pressure_avg10 or 0) >= 10,
+        peak is not None and peak >= thermal_limit(),
+        restricted_worker(),
+        is_mobile(),
+        peak,
+        sensor.zone if sensor else None,
+        source="forge-platform",
+    )
+
+
+def restricted_worker() -> bool:
+    return sys.platform in {"emscripten", "wasi"} or bool(
+        os.getenv("PYTEST_XDIST_WORKER") or os.getenv("FORGE_NESTED_WORKER")
+    )
+
+
+def limit_nested(environment: dict[str, str], workers: int, *, pytest: bool = False) -> None:
+    """Give each concurrent child one slot. xdist already marks its own workers."""
+    if workers <= 1:
+        return
+    if not pytest:
+        environment["FORGE_NESTED_WORKER"] = "1"
+    for key in (
+        *THREAD_LIMITS,
+        "CMAKE_BUILD_PARALLEL_LEVEL",
+        "CTEST_PARALLEL_LEVEL",
+    ):
+        environment[key] = "1"
+
+
+def is_mobile() -> bool:
+    return (
+        sys.platform == "android"
+        or bool(os.getenv("TERMUX_VERSION"))
+        or os.getenv("PREFIX", "").endswith("/com.termux/files/usr")
     )

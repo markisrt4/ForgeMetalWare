@@ -28,6 +28,20 @@ podman_as_service() {
 }
 report() {
     df -h / "$base"
+    df -i / "$base"
+    free -h
+    printf 'Available CPUs: %s\n' "$(nproc)"
+    for resource in cpu memory io; do
+        if [[ -r /proc/pressure/$resource ]]; then
+            echo "$resource pressure"
+            cat "/proc/pressure/$resource"
+        fi
+    done
+    for marker in /var/lib/forge-ci-locks/admission/{runner,independent}.pending; do
+        if [[ -e $marker || -L $marker ]]; then
+            echo "Admission blocked: $marker. Inspect active units before offline reconciliation."
+        fi
+    done
     local path usage
     for path in / "$base"; do
         usage=$(df -P "$path" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')
@@ -40,13 +54,30 @@ report() {
     done
     systemctl list-units --all 'actions.runner.*.service' 'forge-ci-worker.service' 'forge-ci-webhook.service' --no-pager
     podman_as_service system df
-    podman_as_service images
+    podman_as_service images --digests --no-trunc
     journalctl --disk-usage
 }
 report
 [[ $mode != --report ]] || exit 0
-echo "Dangling image candidates (tagged images and volumes are protected):"
-podman_as_service images --filter dangling=true --filter until=24h
+# Only aged, untagged validation images are owned by this cleanup policy.
+# All named references (including rollback), containers and parent layers survive.
+candidates() {
+    local ids id references containers
+    ids=$(podman_as_service images -q --no-trunc --filter dangling=true \
+        --filter label=org.forge.managed=validation --filter until=24h) || return 1
+    while read -r id; do
+        [[ -n $id ]] || continue
+        [[ $id =~ ^(sha256:)?[a-f0-9]{64}$ ]] || return 1
+        references=$(podman_as_service image inspect --format '{{len .RepoTags}}' "$id") || return 1
+        containers=$(podman_as_service ps -aq --filter "ancestor=$id") || return 1
+        if [[ $references == 0 && -z $containers ]]; then
+            echo "$id"
+        fi
+    done <<< "$ids"
+}
+echo "Unreferenced Forge validation images older than 24h:"
+planned=$(candidates)
+echo "$planned"
 [[ $mode == --apply ]] || exit 0
 # An idle snapshot is not a lock. Require an administrator-controlled offline
 # window; never stop services automatically or run cleanup from the timer.
@@ -67,5 +98,10 @@ forge_workload_lock try-exclusive || { echo "Workload busy; refusing cleanup" >&
 forge_storage_lock try-exclusive || { echo "Storage busy; refusing cleanup" >&2; exit 1; }
 running=$(podman_as_service ps -q)
 [[ -z $running ]] || { echo "Containers running; refusing cleanup" >&2; exit 1; }
-podman_as_service image prune -f --filter until=24h
+current=$(candidates)
+[[ $current == "$planned" ]] || { echo "Inventory changed. Repeat dry run." >&2; exit 1; }
+while read -r id; do
+    [[ -n $id ]] || continue
+    podman_as_service image rm --no-prune "$id"
+done <<< "$current"
 report

@@ -160,11 +160,17 @@ def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             ("mypy", "PASS", 1, 0),
             ("Dependency revisions", "PASS", 1, 0),
         ]
-        stages["native"] = [("Native formatting", "PASS", 1, 0), ("Native matrix", "PASS", 1, 0)]
+        stages["native"] = [
+            ("Native formatting", "PASS", 1, 0),
+            ("Native matrix", "PASS", 1, 0),
+            ("Native tests", "PASS", 1, 0),
+        ]
         return 0
 
     assert evidence.qualify(repo, name, run) == 0
-    assert evidence.qualify(repo, name, lambda: 1) == 0
+    rerun = Mock(side_effect=run)
+    assert evidence.qualify(repo, name, rerun) == 0
+    rerun.assert_called_once()
     key = tmp_path / "key"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -172,7 +178,7 @@ def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     evidence.transfer(repo, name, path, key, receive=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "other"))
     evidence.transfer(repo, name, path, key, receive=True)
-    assert evidence.qualify(repo, name, lambda: 1) == 0
+    evidence.require_local(name, evidence.checkout(repo), root=repo)
     path.write_text(path.read_text().replace("pytest", "missing"))
     with pytest.raises(ValueError, match="Untrusted"):
         evidence.transfer(repo, name, path, key, receive=True)
@@ -434,6 +440,146 @@ def test_interactive_repair_uses_owner(repo: Path, monkeypatch: pytest.MonkeyPat
         owner.close()
 
 
+def commit_maintenance_fixture(repo: Path) -> None:
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "scope")
+
+
+@pytest.mark.parametrize("initialized", [True, False])
+def test_opaque_maintenance_entries(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, initialized: bool
+) -> None:
+    """Exercise real Gitlinks without a network, including failed qualification."""
+    upstream = repo.parent / "upstream"
+    upstream.mkdir()
+    git(upstream, "init", "-q")
+    (upstream / "Old.py").write_text("untouched\n")
+    commit_maintenance_fixture(upstream)
+    module = "sources/vendor"
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(upstream), module)
+    deploy = repo / "deploy"
+    deploy.mkdir()
+    script = deploy / "install.sh"
+    script.write_text("cat Src/file.cpp\n")
+    outside = repo.parent / "external"
+    outside.write_text("Old.py  \n")
+    link = repo / "linked.md"
+    link.symlink_to(outside)
+    (repo / "dangling").symlink_to("absent")
+    (repo / "forge-ci.toml").write_text('[scope]\nexclude=["deploy","sources"]\n')
+    commit_maintenance_fixture(repo)
+    if not initialized:
+        git(repo, "submodule", "deinit", "-f", "--", module)
+    index = git(repo, "ls-files", "--stage", "-z")
+    assert b"160000 " + git(upstream, "rev-parse", "HEAD").strip() in index
+
+    def correct(candidate: Path) -> int:
+        assert not os.path.lexists(candidate / "linked.md")
+        assert not (candidate / module / "Old.py").exists()
+        assert (candidate / "deploy/install.sh").read_text() == "cat Src/file.cpp\n"
+        return 0
+
+    monkeypatch.setattr(maintenance, "correct", correct)
+    qualify = Mock(side_effect=[1, 0])
+    monkeypatch.setattr(maintenance, "revalidate", qualify)
+    assert maintenance.maintain(repo, dry=True, push=False, plain=True) == 0
+    qualify.assert_not_called()
+    assert not status(repo)
+    with pytest.raises(maintenance.QualificationFailure):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert not status(repo)
+    assert (repo / "Old.py").read_text() == "x = 1\n"
+    assert maintenance.maintain(repo, dry=False, push=False, plain=True) == 0
+    assert (repo / "old.py").read_text() == "x = 1\n"
+    assert script.read_text() == "cat Src/file.cpp\n"
+    assert git(repo, "ls-files", "--stage", "-z") == index
+    assert link.readlink() == outside and outside.read_text() == "Old.py  \n"
+    assert (repo / "dangling").readlink() == Path("absent")
+    if initialized:
+        assert (repo / module / "Old.py").read_text() == "untouched\n"
+        assert not status(repo / module)
+    else:
+        assert not list((repo / module).iterdir())
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_delegated_fixer_cannot_change_deployment(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, dry: bool
+) -> None:
+    (repo / "forge-ci.toml").write_text('[scope]\nexclude=["deploy"]\n')
+    (repo / "deploy").mkdir()
+    target = repo / "deploy/service"
+    target.write_text("original")
+    commit_maintenance_fixture(repo)
+
+    def unsafe(candidate: Path) -> int:
+        (candidate / "deploy/service").write_text("unexpected")
+        return 0
+
+    monkeypatch.setattr(maintenance, "correct", unsafe)
+    with pytest.raises(ValueError, match=r"deploy/service .*regular file"):
+        maintenance.maintain(repo, dry=dry, push=False, plain=True)
+    assert target.read_text() == "original"
+    assert not status(repo)
+
+
+def test_explicit_maintenance_targets(repo: Path) -> None:
+    from forge_ci.maintenance_paths import regular
+
+    (repo / "deploy").mkdir()
+    (repo / "deploy/script").write_text("original")
+    (repo / "external").symlink_to(repo.parent)
+    (repo / "forge-ci.toml").write_text('[scope]\nexclude=["deploy"]\n')
+    commit_maintenance_fixture(repo)
+    with pytest.raises(ValueError, match=r"deploy .*directory"):
+        regular(repo, "deploy")
+    with pytest.raises(ValueError, match=r"external/anything .*symbolic link"):
+        regular(repo, "external/anything")
+    with pytest.raises(ValueError, match=r"deploy/script .*regular file"):
+        rename(repo, {"deploy": "other"})
+    config = maintenance.policy(repo)
+    config["documents"] = ["external"]
+    with pytest.raises(ValueError, match=r"external .*symbolic link"):
+        reconcile(repo, config)
+    assert not status(repo)
+
+
+def test_maintenance_error_without_usage(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from forge_ci import cli
+
+    monkeypatch.setattr(
+        sys, "argv", ["forge-ci", "--repo", str(repo), "fix", "--dry-run", "--plain"]
+    )
+    monkeypatch.setattr(cli, "qualify_environment", Mock(return_value=None))
+    failure = ValueError("Protected path changed: vendor/lib (Git submodule)")
+    monkeypatch.setattr(maintenance, "maintain", Mock(side_effect=failure))
+    assert cli.main() == 2
+    captured = capsys.readouterr()
+    assert str(failure) in captured.err
+    assert "usage:" not in (captured.out + captured.err).lower()
+
+
+def test_gitlink_identity_cannot_be_replaced(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Protect even a Gitlink outside configured exclusions."""
+    original = git(repo, "rev-parse", "HEAD").strip().decode()
+    (repo / "vendor").mkdir()
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{original},vendor")
+    git(repo, "-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-qm", "link")
+
+    def replace_pointer(candidate: Path) -> int:
+        other = git(candidate, "rev-parse", "HEAD").strip().decode()
+        git(candidate, "update-index", "--cacheinfo", f"160000,{other},vendor")
+        return 0
+
+    monkeypatch.setattr(maintenance, "correct", replace_pointer)
+    with pytest.raises(ValueError, match=r"vendor .*Git submodule"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    assert git(repo, "rev-parse", ":vendor").strip().decode() == original
+    assert not status(repo)
+
+
 @pytest.mark.parametrize("action", ["fix", "quality"])
 def test_local_retention(
     repo: Path, monkeypatch: pytest.MonkeyPatch, action: str, capsys: pytest.CaptureFixture[str]
@@ -481,7 +627,9 @@ def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -
         return 0
 
     monkeypatch.setattr(maintenance, "correct", change)
-    with pytest.raises(ValueError, match="outside managed scope"):
+    with pytest.raises(
+        ValueError, match=r"Protected path changed: private/data\.py \(regular file\)"
+    ):
         maintenance.maintain(repo, dry=False, push=False, plain=True, local_action="fix")
     assert path.read_text() == "original\n"
     assert not status(repo)
@@ -493,6 +641,8 @@ def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -
         (["fix"], "fix"),
         (["quality"], "quality"),
         (["quality", "--check"], "read-only"),
+        (["validate", "--test-label", "unit"], "read-only"),
+        (["validate", "--changed-tests"], "read-only"),
         (["fix", "--transactional", "--no-push"], None),
         (["quality", "--autonomous", "--no-push"], None),
     ],
@@ -518,3 +668,49 @@ def test_local_cli_modes(
         transaction.assert_called_once()
         assert transaction.call_args.kwargs["local_action"] == local_action
         assert transaction.call_args.kwargs["push"] is False
+
+
+@pytest.mark.parametrize("language", ["c", "cpp", "mixed"])
+def test_native_validate_transaction(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    """Exercise candidate-only formatting, full revalidation and rollback through the CLI."""
+    from forge_ci import cli, native_adapter
+    from forge_ci.cli_arguments import quality_parser
+
+    (repo / "forge-maintenance.toml").unlink()
+    (repo / ".clang-format").write_text("BasedOnStyle: LLVM\n")
+    (repo / "forge-ci.toml").write_text(
+        f'schema_version=1\nlanguage="{language}"\n[native]\nsource_roots=["Src"]\n'
+    )
+    source = Path("Src/file.c" if language == "c" else "Src/file.cpp")
+    (repo / source).write_text("int  x;\n")
+    commit_maintenance_fixture(repo)
+    monkeypatch.setattr(cli, "qualify_environment", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sys, "argv", ["forge-ci", "--repo", str(repo), "validate", "--plain"])
+    publication = Mock()
+    monkeypatch.setattr(maintenance, "Publication", publication)
+
+    def format_candidate(root: Path, roots: list[str], *, fix: bool) -> int:
+        assert root != repo and roots == ["Src"] and fix
+        (root / source).write_text("int x;\n")
+        return 0
+
+    monkeypatch.setattr(native_adapter, "format_sources", format_candidate)
+    for result in (1, 0):
+        qualification = Mock(return_value=result)
+        monkeypatch.setattr(maintenance, "revalidate", qualification)
+        assert cli.main() == result
+        assert qualification.call_args.args[1]["FORGE_MAINTENANCE_PROFILE"] == "full"
+        assert (repo / source).read_text() == ("int  x;\n" if result else "int x;\n")
+    publication.assert_not_called()
+    args = quality_parser().parse_args(["--repo", str(repo), "validate"])
+    assert not maintenance.correction_mode(args, hosted=False, forwarded=False)
+    commit_maintenance_fixture(repo)
+    for option in ("--no-fix", "--static-only", "--skip-tests"):
+        args = quality_parser().parse_args(["--repo", str(repo), "validate", option])
+        assert not maintenance.correction_mode(args, hosted=False, forwarded=False)
+    (repo / "forge-maintenance.toml").write_text("apply=false\n")
+    commit_maintenance_fixture(repo)
+    args = quality_parser().parse_args(["--repo", str(repo), "validate"])
+    assert not maintenance.correction_mode(args, hosted=False, forwarded=False)

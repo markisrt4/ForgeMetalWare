@@ -6,6 +6,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+from forge_ci.native_dependencies import testing_policy
 from forge_ci.policy import POLICY_VERSION
 
 
@@ -26,14 +27,19 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         "configuration",
         "compiler",
         "jobs",
+        "analysis_jobs",
+        "analysis_memory_mib",
+        "_requested_jobs",
+        "memory_mib",
         "warnings_as_errors",
         "sanitizer",
+        "testing",
     }:
         raise ValueError("Unknown native build settings")
+    testing_policy(settings.get("testing", {}))
     directory = settings.get("directory", "build/forge-ci")
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 8)
     warnings = settings.get("warnings_as_errors", True)
     if not isinstance(directory, str) or not directory or Path(directory).is_absolute():
         raise ValueError("Build directory must be repository-relative")
@@ -44,8 +50,14 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         raise ValueError("Invalid CMake configuration")
     if compiler not in ("default", "gcc", "clang"):
         raise ValueError("Invalid compiler selection")
-    if type(jobs) is not int or jobs < 1 or type(warnings) is not bool:
-        raise ValueError("Invalid build jobs or warnings_as_errors")
+    if type(warnings) is not bool:
+        raise ValueError("native.build.warnings_as_errors requires a boolean")
+    for key in ("jobs", "analysis_jobs", "analysis_memory_mib"):
+        if type(settings.get(key, 1)) is not int or settings.get(key, 1) < 1:
+            raise ValueError(f"native.build.{key} requires a positive integer")
+    memory = settings.get("memory_mib", 512)
+    if type(memory) is not int or memory < 1:
+        raise ValueError("native.build.memory_mib requires a positive integer")
     sanitizer = settings.get("sanitizer", "none")
     if sanitizer not in ("none", "address", "undefined", "thread", "address,undefined"):
         raise ValueError("Invalid or incompatible sanitizer profile")
@@ -146,7 +158,7 @@ def parse_native_policy(
     if (
         not isinstance(native, dict)
         or "source_roots" not in native
-        or native.keys() - {"source_roots", "build", "matrix", "documentation"}
+        or native.keys() - {"source_roots", "build", "matrix", "documentation", "testing"}
     ):
         parser.error("Native configuration requires source_roots")
     roots = native["source_roots"]
@@ -156,13 +168,16 @@ def parse_native_policy(
     settings = native.get("build", {})
     if not isinstance(settings, dict):
         parser.error("Native build settings must be a table")
+    if "_requested_jobs" in settings:
+        parser.error("Use --workers to request native workers")
+    if "testing" in settings:
+        parser.error("Use native.testing instead of native.build.testing")
+    if "testing" in native:
+        settings = {**settings, "testing": testing_policy(native["testing"])}
     if workers is not None and workers != "auto":
         if not workers.isdecimal() or int(workers) < 1:
             parser.error("workers must be auto or a positive integer")
-        jobs = settings.get("jobs", int(workers))
-        if type(jobs) is not int or jobs < 1:
-            parser.error("Invalid native build jobs")
-        settings = {**settings, "jobs": min(jobs, int(workers))}
+        settings = {**settings, "_requested_jobs": int(workers)}
     build_directory(root, settings)
     matrix = native.get("matrix")
     if matrix is not None and not isinstance(matrix, dict):
@@ -172,10 +187,12 @@ def parse_native_policy(
     if native_docs is not None:
         if (
             not isinstance(native_docs, dict)
-            or native_docs.keys() != {"config"}
+            or native_docs.keys() - {"config", "profile"}
+            or native_docs.get("profile", "development") not in ("development", "release")
+            or "config" not in native_docs
             or not isinstance(native_docs["config"], str)
         ):
-            parser.error("Native documentation requires a config path")
+            parser.error("Native documentation requires a config path and optional development/release profile")
         path = root / native_docs["config"]
         if (
             Path(native_docs["config"]).is_absolute()

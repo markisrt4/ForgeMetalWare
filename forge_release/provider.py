@@ -146,6 +146,46 @@ def dispatch_inputs(schema: Record, supplied: Record) -> Record:
     return values
 
 
+def _validate_push_destination(command: list[str], url: str) -> None:
+    """Resolve the literal push argument locally, without creating a named remote."""
+    # Some Git versions require a repository-local remote for remote get-url.
+    # ls-remote --get-url expands insteadOf without connecting to the server.
+    destination = url.encode("ascii")
+    resolved = subprocess.run(
+        [*command, "ls-remote", "--get-url", "--", url],
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    if resolved.stdout != destination + b"\n":
+        raise ValueError("Refusing rewritten push destination")
+
+    # Fetch resolution ignores pushInsteadOf. Reject every matching prefix,
+    # and any named remote shadowing the literal URL (including pushurl lists).
+    rules = subprocess.run(
+        [
+            *command,
+            "config",
+            "--null",
+            "--get-regexp",
+            r"^(url\..*\.pushinsteadof|remote\.https://github\.com/.*\..*)$",
+        ],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if rules.returncode == 1 and not rules.stdout and not rules.stderr:
+        return  # No matching configuration.
+    if rules.returncode or not rules.stdout.endswith(b"\0"):
+        raise ValueError("Cannot verify Git push destination")
+    for entry in rules.stdout[:-1].split(b"\0"):
+        key, _, value = entry.partition(b"\n")
+        if key.startswith(b"remote." + destination + b".") or (
+            key.startswith(b"url.") and destination.startswith(value)
+        ):
+            raise ValueError("Refusing rewritten push destination")
+
+
 class GitHub:
     """Bind all operations to a validated repository."""
 
@@ -171,6 +211,13 @@ class GitHub:
     def revision(self, branch: str) -> str:
         return str(request(f"{self.base}/commits/{quote(branch, safe='')}")["sha"])
 
+    def branch_revision(self, branch: str) -> str:
+        """Resolve only a branch head, even when an identically named tag exists."""
+        ref = request(f"{self.base}/git/ref/heads/{quote(branch, safe='/')}")
+        if ref["ref"] != "refs/heads/" + branch or ref["object"]["type"] != "commit":
+            raise ValueError("Unexpected branch reference")
+        return str(ref["object"]["sha"])
+
     def workflows(self) -> list[Record]:
         return pages(self.base + "/actions/workflows", "workflows")
 
@@ -188,10 +235,22 @@ class GitHub:
         triggers = document.get("on", {})
         if isinstance(triggers, str):
             triggers = [triggers]
+        jobs = document.get("jobs", {})
+        if not isinstance(jobs, dict) or not isinstance(triggers, (dict, list)):
+            raise ValueError("Invalid workflow jobs or triggers")  # noqa: TRY004 - invalid workflow
         trigger = triggers.get("workflow_dispatch") if isinstance(triggers, dict) else {}
+        if trigger and not isinstance(trigger, dict):
+            raise ValueError("Invalid workflow_dispatch declaration")
+        inputs = (trigger or {}).get("inputs") or {}
+        if not isinstance(inputs, dict) or not all(
+            isinstance(rule, dict) for rule in inputs.values()
+        ):
+            raise ValueError("Invalid workflow_dispatch inputs")
         return {
+            "jobs": list(jobs),
+            "run_name": document.get("run-name", ""),
             "dispatchable": "workflow_dispatch" in triggers,
-            "inputs": (trigger or {}).get("inputs") or {},
+            "inputs": inputs,
             "triggers": list(triggers),
             "definition_sha": data["sha"],
         }
@@ -277,6 +336,48 @@ class GitHub:
     def control(self, number: int, action: str) -> None:
         suffix = {"cancel": "cancel", "rerun": "rerun-failed-jobs"}[action]
         request(f"{self.base}/actions/runs/{number}/{suffix}", {})
+
+    def guarded_ref(self, branch: str, before: str, revision: str | None) -> None:
+        """Compare and swap one exact ref. Updates must additionally prove ancestry."""
+        from forge_release.contracts import branch as validate_branch
+
+        validate_branch(branch)
+        if not re.fullmatch("[a-f0-9]{40}", before) or self.branch_revision(branch) != before:
+            raise ValueError("Remote branch moved")
+        if revision is not None:
+            if not re.fullmatch("[a-f0-9]{40}", revision):
+                raise ValueError("Expected a full candidate revision")
+            subprocess.run(
+                ["git", "--no-replace-objects", "merge-base", "--is-ancestor", before, revision],
+                check=True,
+                timeout=30,
+                capture_output=True,
+            )
+        ref = "refs/heads/" + branch
+        url = f"https://github.com/{self.repository}.git"
+        command = [
+            "git",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.helper=!gh auth git-credential",
+        ]
+        _validate_push_destination(command, url)
+        subprocess.run(
+            [
+                *command,
+                "push",
+                "--porcelain",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                f"--force-with-lease={ref}:{before}",
+                url,
+                f"{revision or ''}:{ref}",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
 
     def integrate(self, branch: str, revision: str) -> None:
         result = request(

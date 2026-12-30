@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from forge_audit.secrets import scan_secrets
+from forge_core.secrets import scan_secrets
 
 
 def run(root: Path, arguments: list[str]) -> int:

@@ -13,10 +13,25 @@ from importlib.machinery import PathFinder
 from pathlib import Path
 
 from forge_ci.environment import baseline_path, in_host_runtime, is_termux
-from forge_ci_engine.environment import fingerprint
+from forge_ci_engine.environment import fingerprint as environment_fingerprint
 from forge_core.clipboard import clipboard_command
-from forge_core.qualification import provisioned_extras as provisioned_extras
+from forge_core.qualification import provisioned_extras as provisioned_extras  # noqa: PLC0414
+from forge_core.quality_environment import setup_action
 from forge_core.toolchain import tool_versions
+
+
+def fingerprint(
+    root: Path,
+    *,
+    tools: dict[str, str] | None = None,
+    selection: tuple[str, ...] | None = None,
+) -> str:
+    """Bind local receipts and editable-install reuse to the same setup requirements."""
+    from forge_ci.consumer_policy import provisioning_inputs
+
+    return environment_fingerprint(
+        root, tools=tools, selection=selection, provisioning=provisioning_inputs
+    )
 
 
 def host_readiness() -> int:
@@ -231,6 +246,7 @@ def main() -> int:
     if status:
         return status
     tools = tool_versions()
+    action = setup_action(root)
     from forge_ci.revisions import check, selected_extras
 
     try:
@@ -244,8 +260,10 @@ def main() -> int:
             print("Project dependencies: " + (", ".join(extras) or "base only"))
             if not check(root, context="quality", extras=extras):
                 return 1
-        else:
+        elif action == "setup":
             print("Tool-only environment. Run forge-ci setup for project dependencies.")
+        else:
+            print(f"Tool-only environment. Refresh with forge-ci {action}.")
         digest = (
             fingerprint(root, tools=tools)
             if extras is None
@@ -253,7 +271,7 @@ def main() -> int:
         )
     except (OSError, ValueError, AttributeError, TypeError) as error:
         print(
-            f"Cannot qualify dependency selection: {error}. Review forge-ci.toml and rerun setup."
+            f"Cannot qualify dependency selection: {error}. Review forge-ci.toml and run forge-ci {action}."
         )
         return 1
     baseline = baseline_path(root, Path(sys.prefix))
@@ -285,18 +303,21 @@ def main() -> int:
         print("Environment baseline recorded.")
     elif baseline.is_file():
         if required and extras is None:
-            print("Incomplete project provisioning. Run forge-ci setup or forge init --provision.")
+            print(
+                f"Incomplete project provisioning. Run forge-ci {action} or forge init --provision."
+            )
             drifted = True
         elif baseline.read_text().partition("\n")[0] != digest:
             drifted = True
             print(
-                "Environment drift detected. Review dependencies, constraints and tools, then rerun setup."
+                "Environment drift detected. Review dependencies, constraints and tools, "
+                f"then run forge-ci {action}."
             )
         else:
             print("Environment matches provisioning baseline.")
     else:
         drifted = True
-        print("No provisioning baseline. Run forge-ci setup or forge init --provision.")
+        print(f"No provisioning baseline. Run forge-ci {action} or forge init --provision.")
     print(f"Python: {sys.executable}")
     for name, version in tools.items():
         print(f"Tool {name}: {version}")

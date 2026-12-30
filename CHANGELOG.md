@@ -2,12 +2,49 @@
 
 ## 0.13.0 (unreleased)
 
-- Integrate the 0.12.1 recovery, consumer lock, publication and native build work.
+- Integrate the 0.12.12 foundation, consumer lock, publication and native build work.
 - Add capability discovery, mixed source metrics, native graphs and advisory responsibility reports.
 - Distinguish contract records and shared abstract bases in CPP006 diagnostics.
 - Capture CMake target metadata, expose cache decisions and scope local CTest runs.
 - Verify offline dependencies, upgrade consumer locks atomically and report security scanner results.
 - See [migration, limitations and local qualification](docs/releases/0.13.0.md).
+
+## 0.12.11 (unreleased)
+
+- Accelerate native builds through persistent build trees, compiler
+  equivalence detection and incremental analysis.
+- Parallelize clang-tidy with bounded resource allocation and cancellation.
+- Coordinate Python, native and nested workloads using observed host capacity.
+- Improve test scheduling, fixture reuse and performance instrumentation.
+- Validate consumer setup arguments before provisioning.
+- Support explicit, verified consumer release-pin upgrades.
+- Isolate repository provisioning from recoverable host installation.
+- Share consumer provisioning policy across local and hosted environments.
+- Separate provisioning receipts from execution and release fingerprints.
+- Validate literal approved GitHub publication destinations.
+- Consolidate developer documentation and configuration guidance.
+- See [release notes](docs/releases/0.12.11.md).
+
+
+## 0.12.10 (unreleased)
+
+- Add optional GoogleTest and GoogleMock policy, CTest discovery and targeted native execution.
+- Reconcile JUnit results with fresh native builds and require complete qualification evidence.
+- See [native testing and onboarding](docs/releases/0.12.10.md).
+
+## 0.12.9 (unreleased)
+
+- Share terminal output and stage progress across provisioning, validation and release.
+- Review and approve releases in place, resume publication monitoring and preserve evidence.
+- Qualify VPS images before activation and restrict offline cleanup to unused managed images.
+- See [release notes](docs/releases/0.12.9.md).
+
+## 0.12.8 (unreleased)
+
+- Preserve Gitlinks, symlinks and excluded files across maintenance previews, corrections and rollback.
+- Preserve worker selection through fresh release qualification and identify cached receipts.
+- Use optional forge-platform capacity, live pytest telemetry and sampled peaks.
+- Add configurable resource limits and [pytest timing diagnostics](docs/performance-0.12.8.md).
 
 ## 0.12.7 (unreleased)
 

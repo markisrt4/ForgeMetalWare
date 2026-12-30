@@ -21,3 +21,23 @@ def test_release_checksums(tmp_path: Path) -> None:
     (tmp_path / names[0]).write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_checksums(tmp_path, "0.10.2")
+
+
+def test_offline_requires_regular_pinned_assets(tmp_path: Path) -> None:
+    from forge_release.onboarding_release import verify_release
+
+    wheel = tmp_path / "forge_ci-0.13.0-py3-none-any.whl"
+    bootstrap = tmp_path / "bootstrap_quality.sh"
+    manifest = tmp_path / "SHA256SUMS"
+    for asset in (bootstrap, wheel):
+        asset.write_bytes(b"example")
+    digest = hashlib.sha256(b"example").hexdigest()
+    manifest.write_text(f"{digest}  {bootstrap.name}\n{digest}  {wheel.name}\n")
+    pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    for invalid in (None, "b" * 64):
+        with pytest.raises(ValueError):
+            verify_release("example/tool", "0.13.0", manifest=invalid, offline=tmp_path)
+    wheel.unlink()
+    wheel.symlink_to(bootstrap)
+    with pytest.raises(ValueError, match="Unsafe"):
+        verify_release("example/tool", "0.13.0", manifest=pin, offline=tmp_path)

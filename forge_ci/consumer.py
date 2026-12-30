@@ -16,11 +16,92 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci.agent_policy import reconcile
-from forge_ci.onboarding_templates import consumer_files
+from forge_ci.consumer_filesystem import replace_checked
+from forge_ci.consumer_filesystem import safe_inputs as safe_inputs  # noqa: PLC0414
+from forge_ci.consumer_filesystem import write_missing as write_missing  # noqa: PLC0414
+from forge_ci.onboarding_templates import consumer_files, render_lock
 from forge_ci.policy import POLICY_VERSION, validation_stages
+from forge_ci.publish import redact
 from forge_ci.registry import valid_repository
 from forge_core.ecosystem import compatible, contract, profile
 from forge_core.platform import tool_version
+
+# Exact canonical installers from the two pre-merge templates and the prior migration.
+PREVIOUS_INSTALLERS = {
+    "cbdfc760d59dbb20ab7b66fc72ec8fc4297883d05dda3a2a9174148e5ca16b0f",
+    "db15fd63d5a2d77445ca38f9e8ca20317d38bcc5dfd1d8c230f0a1135466fd6f",
+    "fd415f27bf1f1b25aa6461cba0172f1b84963504e7ee973fd27cf3b8fe75b282",
+}
+
+
+def _validate_pin(pin: dict[str, Any]) -> None:
+    """Require a complete, unambiguous release identity."""
+    if set(pin) != {"version", "repository", "manifest"} or not all(
+        isinstance(value, str) for value in pin.values()
+    ):
+        raise ValueError("Incomplete or unsupported consumer lock")
+    if (
+        not valid_repository(pin["repository"])
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pin["version"])
+        or not re.fullmatch("[0-9a-f]{64}", pin["manifest"])
+    ):
+        raise ValueError("Invalid distribution, version or manifest pin")
+
+
+def _verify(pin: dict[str, str], offline: Path | None) -> None:
+    """Use the same trusted identity for remote and local release assets."""
+    from forge_release.onboarding_release import verify_release
+
+    _validate_pin(pin)
+    if offline is None:
+        verify_release(pin["repository"], pin["version"], manifest=pin["manifest"])
+    else:
+        verify_release(pin["repository"], pin["version"], manifest=pin["manifest"], offline=offline)
+
+
+def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
+    """Verify an explicit release before changing only the existing lock."""
+    from forge_release.cli import version_tuple
+
+    name = "ci/forge.lock"
+    safe_inputs(root, name, "forge.toml")
+    lock = root / name
+    if (root / "forge.toml").exists() or not lock.is_file() or lock.stat().st_mode & 0o111:
+        raise ValueError("Upgrade requires an existing non-executable locked consumer pin")
+    original = lock.read_bytes()
+    old = tomllib.loads(original.decode())
+    _validate_pin(old)
+    repository = old["repository"]
+    if args.distribution is not None and args.distribution != repository:
+        raise ValueError("Cannot change the locked distribution")
+    target = dict(repository=repository, version=args.version, manifest=args.manifest_sha256)
+    _validate_pin(target)
+    previous = old["version"]
+    if version_tuple(args.version) < version_tuple(previous):
+        raise ValueError("Refusing consumer lock downgrade")
+    if args.version == previous and old != target:
+        raise ValueError("Manifest changed for the same version")
+    _verify(target, args.offline)
+    safe_inputs(root, name, "forge.toml")
+    if (
+        (root / "forge.toml").exists()
+        or lock.read_bytes() != original
+        or lock.stat().st_mode & 0o111
+    ):
+        raise ValueError("Consumer lock changed during verification; retry")
+    if old == target:
+        return {name: "verified"}
+    backup = f"{name}.{previous}.bak"
+    safe_inputs(root, backup)
+    if args.dry_run:
+        return {name: f"preview {repository} {previous} -> {args.version} ({args.manifest_sha256})"}
+    with ExitStack() as rollback:
+        with (root / backup).open("xb") as stream:
+            rollback.callback((root / backup).unlink, missing_ok=True)
+            stream.write(original)
+        replace_checked(lock, original, render_lock(repository, args.version, args.manifest_sha256))
+        rollback.pop_all()
+    return {name: "updated", backup: "recovery copy"}
 
 
 def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
@@ -29,7 +110,8 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     config = root / "forge-ci.toml"
     settings = tomllib.loads(config.read_text()) if config.exists() else {}
     lock = root / "ci/forge.lock"
-    pin = tomllib.loads(lock.read_text()) if lock.exists() else {}
+    original = lock.read_bytes() if lock.exists() else None
+    pin = tomllib.loads(original.decode()) if original is not None else {}
     version = pin.get("version", args.version)
     repository = pin.get("repository", args.distribution)
     manifest = pin.get("manifest", args.manifest_sha256)
@@ -49,8 +131,19 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         raise ValueError("Lock differs from supplied trusted pins")
     if lock.exists() and not pinned:
         raise ValueError("Incomplete lock")
-    if lock.exists() and set(pin) != {"version", "repository", "manifest"}:
-        raise ValueError("Incomplete or unsupported consumer lock")
+    if lock.exists():
+        _validate_pin(pin)
+
+    if args.action in {"verify", "certify"} and original is None:
+        raise ValueError("Verification requires a complete existing lock")
+    if args.action == "certify":
+        check_policy(settings)
+        _validate_setup(root, settings)
+        if settings["language"] in ("python", "mixed"):
+            validation_stages(
+                settings.get("quality", {}), strict=True,
+                application=settings.get("profile") == "application",
+            )
 
     language = settings.get("language", "python")
     files = consumer_files(
@@ -67,6 +160,22 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     diff = args.action == "diff"
     changes = compare(root, files, shared=False, apply=False, diff=diff, pinned=pinned)
     agents = reconcile(root, diff=diff)
+    installer = "scripts/install_forge_ci.sh"
+    if (
+        args.action == "sync" and original is not None and not agents
+        and set(changes) == {installer} and (root / installer).is_file()
+        and stat.S_IMODE((root / installer).stat().st_mode) == 0o755
+    ):
+        old = (root / installer).read_bytes()
+        if hashlib.sha256(old).hexdigest() in PREVIOUS_INSTALLERS:
+            if args.dry_run:
+                changes[installer] = "would update canonical installer"
+            else:
+                safe_inputs(root, installer, "ci/forge.lock")
+                if lock.read_bytes() != original:
+                    raise ValueError("Consumer lock changed during migration")
+                replace_checked(root / installer, old, files[installer])
+                changes[installer] = "updated"
     if (
         args.action == "sync"
         and not args.dry_run
@@ -79,17 +188,24 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
             agents = reconcile(root, apply=True)
             rollback.pop_all()
     changes.update(agents)
-    if args.action == "verify" and pinned and lock.exists():
-        from forge_release.onboarding_release import verify_release
-
-        verify_release(repository, version, manifest=manifest)
+    if args.action in {"verify", "certify"}:
+        _verify(pin, args.offline)
+        safe_inputs(root, "ci/forge.lock")
+        if lock.read_bytes() != original:
+            raise ValueError("Lock changed during verification")
+    if args.action == "inventory":
+        changes.update({"pin." + key: value for key, value in pin.items()})
     return changes
 
 
 def main(root: Path, arguments: list[str]) -> int:
     """Audit a checkout or registered local siblings and report drift."""
     parser = argparse.ArgumentParser(prog="forge-ci consumer")
-    parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
+    parser.add_argument(
+        "action",
+        choices=["audit", "inventory", "status", "diff", "verify", "sync", "upgrade", "certify"],
+        help="certify checks local configuration, managed files and pinned release integrity only",
+    )
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--locked", action="store_true")
     modes.add_argument(
@@ -102,9 +218,16 @@ def main(root: Path, arguments: list[str]) -> int:
     parser.add_argument("--version")
     parser.add_argument("--distribution")
     parser.add_argument("--manifest-sha256")
+    parser.add_argument("--offline", type=Path, help="Local directory of pinned release assets")
     args = parser.parse_args(arguments)
-    if args.ecosystem and args.action != "audit":
-        parser.error("--ecosystem only supports audit")
+    if args.action == "upgrade" and not (args.locked and args.version and args.manifest_sha256):
+        parser.error("upgrade requires --locked --version VERSION --manifest-sha256 DIGEST")
+    if args.offline and args.action not in {"verify", "certify", "upgrade"}:
+        parser.error("--offline requires verify, certify or upgrade")
+    if args.ecosystem and args.action not in {"audit", "inventory", "status", "diff"}:
+        parser.error("--ecosystem requires a read-only inspection command")
+    if args.agents_only and args.action in {"verify", "certify"}:
+        parser.error("Agent policy alone cannot verify a release")
     roots = [root]
     if args.ecosystem:
         try:
@@ -113,7 +236,7 @@ def main(root: Path, arguments: list[str]) -> int:
             if not isinstance(registry.get("repositories"), dict):
                 raise TypeError("Missing repositories table")
         except (OSError, ValueError, TypeError) as error:
-            parser.error(str(error))
+            parser.error(redact(str(error)))
         roots = [
             root.parent / name
             for name in registry["repositories"]
@@ -124,7 +247,13 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            if args.agents_only:
+            if (args.offline or args.action == "certify") and (
+                args.shared or (checkout / "forge.toml").exists()
+            ):
+                raise ValueError("This action requires a locked consumer")
+            if args.action == "upgrade":
+                changes = upgrade(checkout, args)
+            elif args.agents_only:
                 changes = reconcile(
                     checkout,
                     apply=args.action == "sync" and not args.dry_run,
@@ -143,7 +272,7 @@ def main(root: Path, arguments: list[str]) -> int:
                 )
             else:
                 changes = review(checkout, args)
-            report[checkout.name] = changes
+            report[checkout.name] = {name: redact(value) for name, value in changes.items()}
         except (
             OSError,
             ValueError,
@@ -152,7 +281,7 @@ def main(root: Path, arguments: list[str]) -> int:
             AttributeError,
             subprocess.SubprocessError,
         ) as exc:
-            report[checkout.name] = {"error": str(exc)}
+            report[checkout.name] = {"error": redact(str(exc))}
     if args.json:
         print(json.dumps(report, indent=2))
     else:
@@ -160,43 +289,177 @@ def main(root: Path, arguments: list[str]) -> int:
             print(repo, "OK" if not changes else "")
             for path, detail in changes.items():
                 print(f"  {path}  {detail}")
+    if args.action == "upgrade":
+        return int(any("error" in row for row in report.values()))
     return int(
         any(
-            value not in {"created", "updated"} for row in report.values() for value in row.values()
+            value not in {"created", "updated", "would update canonical installer"}
+            for row in report.values() for key, value in row.items() if not key.startswith("pin.")
         )
     )
 
 
-def setup(root: Path) -> int:
-    """Provision configured extras and project-specific prerequisites."""
-    config = tomllib.loads((root / "forge-ci.toml").read_text())
-    extras = validate_settings(root, config)
+def parse_setup(arguments: list[str]) -> None:
+    """Validate setup options before reading any checkout files."""
+    parser = argparse.ArgumentParser(
+        prog="forge-ci consumer-setup",
+        description="Provision dependencies and run setup hooks declared in forge-ci.toml.",
+        allow_abbrev=False,
+    )
+    parser.parse_args(arguments)
+
+
+def setup_command(root: Path, arguments: list[str]) -> int:
+    """Report setup failures without exposing arbitrary hook arguments."""
+    parse_setup(arguments)
+    try:
+        return setup(root)
+    except subprocess.CalledProcessError as exc:
+        message = (
+            f"setup command exited {exc.returncode}. Review the provisioner or setup hook output"
+        )
+    except subprocess.SubprocessError:
+        message = "setup subprocess failed. Check the project interpreter and hook output"
+    except OSError as exc:
+        message = (
+            f"{exc.filename or root}: {exc.strerror or exc}. Check forge-ci.toml, "
+            "the quality environment and setup executables"
+        )
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        message = f"check forge-ci.toml and pyproject.toml: {exc}"
+    print(redact(f"consumer-setup ({root}): {message}"), file=sys.stderr)
+    return 1
+
+
+def _setup_config(root: Path) -> dict[str, Any]:
+    safe_inputs(root, "forge-ci.toml", "pyproject.toml")
+    return tomllib.loads((root / "forge-ci.toml").read_text())
+
+
+def _validate_setup(root: Path, config: dict[str, Any]) -> None:
     if "schema_version" in config:
         from forge_ci.consumer_policy import preflight_policy
 
         preflight_policy(root, config)
+    else:
+        validate_settings(root, config)
+
+
+def setup(root: Path) -> int:
+    """Provision configured extras and project-specific prerequisites."""
+    config = _setup_config(root)
+    _validate_setup(root, config)
+    _provision(root, config)
+    return 0
+
+
+def _provision(root: Path, config: dict[str, Any]) -> None:
+    """Run the same validated consumer policy on local and hosted interpreters."""
+    from forge_ci.revisions import selected_extras
+
     consumer = config.get("consumer", {})
+    python_project = config["language"] in ("python", "mixed")
+    standard = (
+        python_project and config.get("profile") != "application" and "provision" not in consumer
+    )
+    commands = hooks(consumer, "setup")
+    python = os.environ.get("FORGE_PROJECT_PYTHON", str(root / ".venv-quality/bin/python"))
+    cli = [python, "-I", "-m", "forge_ci"]
+    extras = selected_extras(root, config=config) if python_project else ()
+    selection = [arg for extra in extras for arg in ("--extra", extra)] or ["--no-extras"]
+
+    if standard:
+        subprocess.run([*cli, "setup", *selection], cwd=root, check=True)
+    elif python_project:
+        subprocess.run([*cli, "setup-tools"], cwd=root, check=True)
     if "provision" in consumer:
         from forge_ci.provision import configured_setup
 
         configured_setup(
             root,
             consumer["provision"],
+            extras=extras,
             doxygen=config.get("documentation", {}).get("doxygen_generate", False),
         )
-    elif config["language"] in ("python", "mixed") and config.get("profile") != "application":
-        python = os.environ.get("FORGE_PROJECT_PYTHON")
-        command = (
-            [python, "-I", "-m", "forge_ci", "setup"]
-            if python
-            else [str(root / ".venv-quality/bin/forge-ci"), "setup"]
+    for command in commands:
+        subprocess.run(command, cwd=root, check=True)
+    # Hooks and custom installers can change the environment after setup.
+    if not python_project or commands or "provision" in consumer:
+        subprocess.run([*cli, "setup-tools"], cwd=root, check=True)
+    if python_project and (not standard or commands):
+        subprocess.run(
+            [
+                python,
+                "-I",
+                "-m",
+                "forge_ci.environment_health",
+                "--record",
+                "--project",
+                *selection,
+            ],
+            cwd=root,
+            check=True,
         )
-        for extra in extras:
-            command.extend(["--extra", extra])
-        subprocess.run(command, cwd=root, check=True)
-    for command in hooks(consumer, "setup"):
-        subprocess.run(command, cwd=root, check=True)
-    return 0
+    if config["language"] == "mixed":
+        subprocess.run([*cli, "doctor"], cwd=root, check=True)
+
+
+def hosted_setup(root: Path, registry: Path, repository: str) -> tuple[str, ...] | None:
+    """Apply trusted registry selections and return extras for independent verification."""
+    from forge_ci.registry import quality_extras, quality_setup, repository_entry
+    from forge_ci.revisions import selected_extras
+
+    config = _setup_config(root)
+    custom = quality_setup(registry, repository) != "standard"
+    if config.get("language") in {"c", "cpp"}:
+        if not custom:
+            _validate_setup(root, config)
+            _provision(root, config)
+        return None
+    if config.get("language") not in {"python", "mixed"}:
+        raise ValueError("Invalid consumer language")
+    requested = quality_extras(registry, repository).split(",")
+    consumer = config.setdefault("consumer", {})
+    selected = list(selected_extras(root, config=config))
+    explicit = "quality_extras" in repository_entry(registry, repository)
+    if custom or explicit or "extras" not in consumer:
+        manifest = tomllib.loads((root / "pyproject.toml").read_text())
+        declared = manifest.get("project", {}).get("optional-dependencies", {})
+        if not isinstance(declared, dict):
+            raise ValueError("Invalid optional-dependencies declaration")
+        for extra in filter(None, requested):
+            if extra in declared:
+                selected.append(extra)
+            elif custom:
+                print(f"Custom setup: extra not declared: {extra}", file=sys.stderr)
+            elif explicit:
+                raise ValueError(f"Unknown registry extra: {extra}")
+    consumer["extras"] = selected
+    extras = selected_extras(root, config=config)
+    # Older pinned bootstraps may not yet install policy-selected pytest plugins.
+    from forge_ci.provision import tool_requirements
+    from forge_ci.revisions import declarations
+    from forge_ci.verify_tools import missing_requirements
+
+    if custom:
+        declarations(root, extras)
+    else:
+        _validate_setup(root, config)
+    testing = config.get("testing", {})
+    if not isinstance(testing, dict):
+        raise ValueError("Invalid testing configuration")
+    pins = tool_requirements(testing, build=False)
+    if missing := missing_requirements(pins):
+        subprocess.run(
+            [sys.executable, "-I", "-m", "forge_ci.provision", "--install-only", "--", *missing],
+            cwd=root,
+            check=True,
+        )
+    if not custom:
+        _provision(root, config)
+    if missing_requirements(pins):
+        raise ValueError("Hosted setup did not satisfy testing requirements")
+    return extras
 
 
 def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
@@ -288,11 +551,9 @@ def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
         from forge_ci.provision import configured_arguments
 
         configured_arguments(consumer["provision"], termux=False)
-    extras = consumer.get("extras", [])
-    if not isinstance(extras, list) or any(
-        not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
-    ):
-        raise ValueError("Invalid consumer extras")
+    from forge_core.qualification import normalize_extras
+
+    extras = list(normalize_extras(consumer.get("extras", [])))
     if config["language"] in ("python", "mixed"):
         manifest = root / "pyproject.toml"
         if manifest.is_file():
@@ -371,25 +632,6 @@ def exceptions(root: Path, policy: dict[str, Any]) -> dict[str, str]:
     return allowed
 
 
-def write_missing(
-    root: Path, files: dict[str, str], changes: dict[str, str], rollback: ExitStack
-) -> None:
-    """Register rollback only for files and directories created by this invocation."""
-    for name in changes:
-        path = root / name
-        for parent in reversed(path.relative_to(root).parents):
-            directory = root / parent
-            if not directory.exists():
-                directory.mkdir()
-                rollback.callback(directory.rmdir)
-        with path.open("xb") as stream:
-            rollback.callback(path.unlink, missing_ok=True)
-            stream.write(files[name].encode())
-        executable = name.startswith(("ci/", "scripts/")) and name != "ci/forge.lock"
-        path.chmod(0o755 if executable else 0o644)
-        changes[name] = "created"
-
-
 def compare(
     root: Path,
     files: dict[str, str],
@@ -466,20 +708,6 @@ def compare(
             write_missing(root, files, changes, rollback)
             rollback.pop_all()
     return changes
-
-
-def safe_inputs(root: Path, *names: str) -> None:
-    """Check each directory before following a file path."""
-    if root.is_symlink():
-        raise ValueError("Unsafe checkout")
-    for name in names:
-        path = root / name
-        for parent in reversed(path.relative_to(root).parents):
-            directory = root / parent
-            if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-                raise ValueError(f"Unsafe directory {parent}")
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise ValueError(f"Unsafe file {name}")
 
 
 def check_policy(settings: dict[str, Any]) -> None:

@@ -2,8 +2,9 @@
 
 import argparse
 import subprocess
+from pathlib import Path
 
-from forge_core.ecosystem import Record, profile
+from forge_core.ecosystem import Record
 from forge_core.redaction import sanitize
 from forge_release.console import execute
 from forge_release.evidence import latest, require_local
@@ -23,6 +24,16 @@ def release_overview(args: argparse.Namespace) -> Record:
         "publication": "NOT VERIFIED",
         "consumer certification": "NOT VERIFIED",
     }
+    from forge_release.contracts import FILENAME
+    from forge_release.discovery import diagnostics, resolve, select_profile
+
+    root = Path.cwd()
+    if (root / FILENAME).exists() or (root / FILENAME).is_symlink():
+        context = resolve(root, args.profile, args.repository)
+        from forge_release.terminal_state import snapshot
+
+        host = GitHub(context.repository)
+        return {**diagnostics(root, context), **snapshot(context, host, host.releases())}
     candidate = argparse.Namespace(**vars(args))
     candidate.action = "candidate"
     try:
@@ -36,7 +47,7 @@ def release_overview(args: argparse.Namespace) -> Record:
         pass
     if not args.repository or not args.revision or not args.branch:
         return result
-    policy = profile(args.profile)
+    _, policy = select_profile(args.repository, args.profile)
     rules = policy.get("policy", {})
     workflows = rules.get("qualification", [])
     if args.repository.casefold() != str(policy.get("distribution", "")).casefold():
@@ -105,4 +116,16 @@ def release_overview(args: argparse.Namespace) -> Record:
             )
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             result["release observation error"] = sanitize(str(exc))
+    try:
+        from forge_release.terminal_state import snapshot
+
+        context = resolve(root, args.profile, args.repository)
+        terminal = snapshot(context, provider, provider.releases())
+        result.update(terminal)
+        if terminal["completed"]:
+            result["next action"] = "Release complete"
+            result["main integration"] = "VERIFIED"
+            result["hosted qualification"] = terminal["historical qualification"]
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError):
+        pass
     return result

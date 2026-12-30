@@ -116,7 +116,7 @@ def _exclusion_reason(
         return "independent subsystem"
     if _matches(path, patterns):
         return "configured exclusion"
-    for parent in ancestors:
+    for parent in reversed(ancestors):
         if parent == Path("."):
             continue
         candidate = root / parent

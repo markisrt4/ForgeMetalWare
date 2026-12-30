@@ -11,13 +11,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from forge_core.qualification import baseline_path as baseline_path
+from forge_core.qualification import baseline_path as baseline_path  # noqa: PLC0414
 from forge_core.quality_environment import (
     RelocatedEnvironment,
     check_environment_path,
     in_host_runtime,
     quality_python,
     selected_python,
+    setup_action,
 )
 from forge_core.toolchain import is_termux, platform_tool, ruff_executable
 
@@ -182,7 +183,7 @@ def require_baseline(root: Path, interpreter: Path | None = None) -> None:
     )
     if status:
         raise ValueError(
-            "Environment qualification failed; run forge-ci setup or forge init --provision"
+            f"Environment qualification failed. Run forge-ci {setup_action(root)} or forge init --provision"
         )
 
 

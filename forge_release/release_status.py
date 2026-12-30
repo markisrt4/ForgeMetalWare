@@ -70,6 +70,7 @@ class ReleaseStatus:
         """Leave JSON, CI and noninteractive modes untouched."""
         if (
             plain
+            or os.getenv("FORGE_TERMINAL_OWNER")
             or not sys.stdout.isatty()
             or os.getenv("TERM") == "dumb"
             or any(os.getenv(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS"))
@@ -282,6 +283,18 @@ class ReleaseStatus:
     @contextmanager
     def lifecycle(self) -> Iterator[None]:
         """Own a single terminal display across all release phases."""
+        from forge_core.terminal import dashboard, enabled
+
+        if enabled():
+            try:
+                with dashboard("Forge Release", self.render) as live:
+                    self.live = live
+                    yield
+            finally:
+                self.live = None
+                self.announce()
+                self.announce_failures()
+            return
         screen = bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android"
         with Live(
             get_renderable=self.render,

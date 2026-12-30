@@ -132,11 +132,6 @@ def provision(root: Path, runtime: Path) -> None:
 
     preflight_policy(root, settings)
     language = settings.get("language", "python")
-    setup_installs_tools = (
-        language in {"python", "mixed"}
-        and settings.get("profile", "library") == "library"
-        and "provision" not in settings.get("consumer", {})
-    )
     with recover_environment(target, runtime / "bin/python") as python:
         site = next(target.glob("lib/python*/site-packages"))
         shared = next(runtime.glob("lib/python*/site-packages"))
@@ -153,44 +148,24 @@ def provision(root: Path, runtime: Path) -> None:
         )
         verify_interpreter(python)
         baseline = baseline_path(root, target)
-        if not setup_installs_tools:
-            baseline.unlink(missing_ok=True)
-
-        def run(action: str) -> None:
+        baseline.unlink(missing_ok=True)
+        try:
             subprocess.run(
-                [str(python), "-I", "-m", "forge_ci", "--repo", str(root), action],
+                [str(python), "-I", "-m", "forge_ci", "--repo", str(root), "consumer-setup"],
                 cwd=root,
                 env=env,
                 stdout=sys.stderr,
                 check=True,
             )
-
-        try:
-            if language in {"mixed", "python"} and not setup_installs_tools:
-                run("setup-tools")
-            run("consumer-setup")
-            # Project provisioning can change dependencies after the initial tool setup.
-            if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
-                run("setup-tools")
             if language in {"python", "mixed"}:
                 verify_interpreter(python, tests=True)
-                if not setup_installs_tools or settings.get("consumer", {}).get("setup"):
-                    subprocess.run(
-                        [
-                            str(python),
-                            "-I",
-                            "-m",
-                            "forge_ci.environment_health",
-                            "--record",
-                            "--project",
-                        ],
-                        cwd=root,
-                        env=env,
-                        stdout=sys.stderr,
-                        check=True,
-                    )
-            if language == "mixed":
-                run("doctor")
+            subprocess.run(
+                [str(python), "-I", "-m", "forge_ci.environment_health", "--require-baseline"],
+                cwd=root,
+                env=env,
+                stdout=sys.stderr,
+                check=True,
+            )
         except BaseException:
             baseline.unlink(missing_ok=True)
             raise
@@ -198,6 +173,13 @@ def provision(root: Path, runtime: Path) -> None:
 
 def launch(name: str, args: list[str]) -> int:
     """Select once, then execute the absolute script for the entire session."""
+    if name == "forge-ci":
+        from forge_ci.command_dispatch import setup_options
+
+        if options := setup_options(args):
+            from forge_ci.consumer import parse_setup
+
+            parse_setup(options)
     root = Path.cwd()
     if "--repo" in args and args.index("--repo") + 1 < len(args):
         root = Path(args[args.index("--repo") + 1]).resolve()
@@ -299,6 +281,11 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(arguments)
+    from forge_core.terminal import dashboard, enabled
+
+    if args.action == "init" and args.provision and not args.json and enabled():
+        with dashboard("Provision environment"):
+            return main(arguments)
     root = args.repo.resolve()
     try:
         policy = profile(args.profile)

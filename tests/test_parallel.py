@@ -61,13 +61,24 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TERMUX_VERSION", "fixture")
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
     host = detect(tmp_path, tmp_path)
     assert host.mobile
     mobile = replace(host, logical=8, affinity=6, physical=None, available_mib=2425, load=0)
     assert mobile.workers() == 1
     mobile = replace(mobile, peak_millicelsius=42000)
     assert mobile.workers() == 2
-    assert replace(mobile, available_mib=1800).workers(memory=1) == 1
+    assert mobile.workers(memory=256) == 6
+    monkeypatch.setattr(parallel, "detect", lambda: mobile)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    settings = {"parallel": True, "worker_mib": 256}
+    assert parallel.allocation(settings, "auto", False)[0][1] == "6"
+    monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, available_mib=1800))
+    assert parallel.allocation(settings, "auto", False)[0][1] == "5"
+    assert parallel.allocation(settings, "8", False)[0][1] == "5"
+    monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, peak_millicelsius=None))
+    assert not parallel.allocation(settings, "8", False)[0]
     assert replace(mobile, pressure=True).workers() == 1
     assert replace(mobile, quota=1.5).workers() == 1
     sensor = tmp_path / "class/thermal/thermal_zone0/temp"
@@ -158,3 +169,129 @@ def test_mobile_paired_trip_signature(tmp_path, monkeypatch):
     (thermal / "thermal_zone4/temp").write_text("35000")
     (thermal / "thermal_zone1/temp").write_text("104999")
     assert detect(tmp_path, tmp_path).hot
+
+
+@pytest.mark.parametrize("workers", ["1", "8", "auto", None])
+def test_fresh_qualification_preserves_selection(tmp_path, workers):
+    from forge_ci.cli import qualification_argv
+
+    argv = qualification_argv(tmp_path, workers, True)
+    assert "--force" in argv and "--plain" in argv
+    assert "--evidence-repository" not in argv
+    if workers is None:
+        assert "--workers" not in argv
+    else:
+        assert argv[-2:] == ["--workers", workers]
+
+
+def test_platform_fallback(monkeypatch):
+    from forge_core import resources
+
+    def missing():
+        raise ImportError
+
+    monkeypatch.delenv("FORGE_FIXED_THERMAL_READING", raising=False)
+    monkeypatch.setattr(resources, "performance_api", missing)
+    monkeypatch.setattr(resources, "read", lambda path: "")
+    assert detect().source == "standalone"
+
+
+def test_explicit_workers_ignore_history_but_honor_limits(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    monkeypatch.setattr(parallel, "history", lambda *args: 1)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    host = Capacity(8, 8, 4, 8, 4096, 0, 20, False, False, False)
+    monkeypatch.setattr(parallel, "detect", lambda: host)
+    settings = {"parallel": True}
+    options, _, _ = parallel.schedule(tmp_path, settings, "8", False, True, "all", "root")
+    assert options[:2] == ["-n", "2"]
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "5000")
+    assert not parallel.allocation(settings, "8", False)[0]
+
+
+def test_live_thresholds_and_disabled_monitor(monkeypatch):
+    from forge_core.monitor import StageMonitor, warning
+
+    monkeypatch.setenv("FORGE_THERMAL_LIMIT_C", "75")
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "100")
+    assert warning(75, None) == "thermal limit"
+    assert warning(None, 99 * 1024**2) == "low memory"
+    assert not warning(None, None)
+    monkeypatch.setenv("FORGE_TELEMETRY", "0")
+    monitor = StageMonitor(42)
+    monitor.start()
+    assert monitor.finish() == "" and monitor.thread.ident is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "workers", "factor"),
+    [
+        ({"affinity": 4}, 4, "affinity"),
+        ({"physical": 3}, 3, "physical"),
+        ({"quota": 2.9}, 2, "quota"),
+        ({"load": 8}, 4, "load"),
+        ({"available_mib": None}, 1, "unknown_memory"),
+        ({"available_mib": 600}, 1, "memory"),
+        ({"peak_millicelsius": None}, 1, "unknown_thermal"),
+        ({"peak_millicelsius": 0}, 1, "unknown_thermal"),
+        ({"pressure": True}, 1, "pressure"),
+        ({"restricted": True}, 1, "restricted"),
+        ({"hot": True}, 1, "thermal"),
+    ],
+)
+def test_native_safety_bounds(changes, workers, factor, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    host = Capacity(8, 8, 8, None, 8192, 0, 0, False, False, False, True, 45000)
+    decision = replace(host, **changes).allocate(12, 256, requested=10)
+    assert decision.allocated == workers
+    assert factor in decision.limiting_factors
+
+
+def test_android_capacity_and_observed_throughput(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    host = Capacity(12, 12, 12, None, 9728, 0, 0, False, False, False, True, 42000)
+    monkeypatch.setattr(parallel, "detect", lambda: host)
+    settings = {"parallel": True}
+
+    def schedule(request):
+        return parallel.schedule(tmp_path, settings, request, False, True, "all", "root")
+
+    options, reason, observation = schedule("auto")
+    assert options[:2] == ["-n", "12"]
+    assert "mobile cap" not in reason
+    selection, count = observation
+    for _ in range(2):
+        parallel.history(tmp_path, selection, count, elapsed=18.0)
+        parallel.history(tmp_path, selection, 9, elapsed=14.0)
+    assert schedule("auto")[0][1] == "9"
+    assert schedule("11")[0][1] == "11"
+    assert schedule("24")[0][1] == "12"
+    settings["max_workers"] = 6
+    assert schedule("11")[0][1] == "6"
+
+
+def test_nested_native_pool_and_constrained_host(tmp_path, monkeypatch):
+    from forge_core.resources import limit_nested
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("FORGE_NESTED_WORKER", raising=False)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    environment = {"OMP_NUM_THREADS": "16"}
+    limit_nested(environment, 1)
+    assert environment == {"OMP_NUM_THREADS": "16"}
+    limit_nested(environment, 4)
+    assert set(environment.values()) == {"1"}
+    assert environment["CMAKE_BUILD_PARALLEL_LEVEL"] == "1"
+    assert environment["CTEST_PARALLEL_LEVEL"] == "1"
+    monkeypatch.setenv("FORGE_NESTED_WORKER", environment["FORGE_NESTED_WORKER"])
+    assert detect(tmp_path, tmp_path).restricted
+    host = Capacity(32, 16, 16, 6.5, 2048, 8192, 0, False, False, False)
+    assert host.allocate(None, 512, requested=24).allocated == 3
+    assert host.allocate(None, 256, requested=24).allocated == 6
+    assert host.allocate(None, 1024, requested=24).allocated == 1

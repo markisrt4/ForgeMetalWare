@@ -108,6 +108,36 @@ def test_monitor_plain_keeps_existing_report(monkeypatch: pytest.MonkeyPatch) ->
     provider.logs.assert_not_called()
 
 
+@pytest.mark.parametrize("include_recovery", [False, True])
+def test_plain_recovery_contract(monkeypatch: pytest.MonkeyPatch, include_recovery: bool) -> None:
+    """Persist the original run even when returning only legacy JSON fields."""
+    record = Mock()
+    monkeypatch.setattr("forge_release.operations.record", record)
+    provider = Mock()
+    provider.run.return_value = run("completed", "failure")
+    report = monitor(
+        provider,
+        REPO,
+        [42],
+        SHA,
+        1,
+        True,
+        original_run=17,
+        include_recovery=include_recovery,
+    )
+    watch, observation = record.call_args_list
+    assert watch.args[2]["original_run"] == 17
+    assert observation.args[2]["recovery"]
+    if include_recovery:
+        assert report["recovery"] == observation.args[2]["recovery"]
+        assert report["original_run"] == 17
+    else:
+        assert set(report) == {"state", "elapsed", "runs"}
+    provider.jobs.assert_not_called()
+    provider.logs.assert_not_called()
+    provider.history.assert_not_called()
+
+
 def test_monitor_checks_identity_before_details(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never look at supplemental diagnostics for a different revision."""
     monkeypatch.setattr("forge_release.operations.record", Mock())
@@ -144,6 +174,7 @@ def test_orchestration_does_not_integrate_failed_candidate(
     """A richer display never converts failed certification into a release approval."""
     from argparse import Namespace
 
+    from forge_release.discovery import BUILTIN
     from forge_release.orchestrate import qualify_and_integrate
 
     monkeypatch.setattr("forge_release.orchestrate.checkout", Mock(return_value=SHA))
@@ -177,7 +208,13 @@ def test_orchestration_does_not_integrate_failed_candidate(
         json=True,
         timeout=5,
     )
-    result = qualify_and_integrate(provider, args, {})
+    context = Mock(
+        contract_source=BUILTIN,
+        contract={"qualification": ["self-quality.yml", "native-certification.yml"]},
+        version="0.12.9",
+    )
+    result = qualify_and_integrate(provider, args, {}, context=context)
+    context.recheck.assert_called_once()
     assert result == {"state": "failed", "stage": "native-certification.yml"}
     verify.assert_called_once()
     provider.integrate.assert_not_called()

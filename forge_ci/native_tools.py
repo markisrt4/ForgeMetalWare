@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 
@@ -65,6 +66,14 @@ def doctor(language: str, *, full: bool = False, docs: bool = False) -> int:
         any(tools[name].version is None for name in required)
         or (full and not any(tools[name].version for name in compiler_names))
     )
+    if full:
+        for name, minimum in (("cmake", (3, 24)), ("ctest", (3, 21))):
+            version = re.search(r"(\d+)\.(\d+)", tools[name].version or "")
+            if not version or (int(version[1]), int(version[2])) < minimum:
+                print(f"Install {name} >= {minimum[0]}.{minimum[1]} for File API and CTest JUnit")
+                failed = 1
+        if not failed:
+            print("Native testing: CTest JSON v1, JUnit, --list-tests, --changed-tests")
     if failed and is_termux():
         print("Termux: check pkg policy clang clang-tools cmake make compiler-rt doxygen")
         print("CTest ships with cmake. Check clang --print-resource-dir for ABI runtime libraries.")

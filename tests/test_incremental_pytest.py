@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -70,13 +71,26 @@ def test_selection(repo: Path) -> None:
 def test_parallel_always_and_reset(repo: Path) -> None:
     pytest.importorskip("xdist")
     args = ("--workers", "2")
-    assert "evidence=saved" in run(repo, *args)
-    assert "executed=0 reused=2" in run(repo, *args)
+
+    def check_pair(total: int, always: int, skipped: int) -> None:
+        first = run(repo, *args)
+        second = run(repo, *args)
+        assert "evidence=saved" in first
+        allocations = [
+            re.findall(r"Pytest: profile=.*? allocated=([12]) ", output)
+            for output in (first, second)
+        ]
+        assert all(len(values) == 1 for values in allocations)
+        # A thermal transition requires fresh execution under the new command.
+        executed = always if allocations[0] == allocations[1] else total
+        expected = f"executed={executed} reused={total - executed} failed=0 skipped={skipped}"
+        assert expected in second, second
+
+    check_pair(2, 0, 0)
     (repo / "test_more.py").write_text(
         "import pytest\n@pytest.mark.forge_always\ndef test_live(): pass\ndef test_external(): pass\n@pytest.mark.skip\ndef test_optional(): pass\n"
     )
-    assert "evidence=saved" in run(repo, *args)
-    assert "executed=3 reused=2 failed=0 skipped=1" in run(repo, *args)
+    check_pair(5, 3, 1)
     run(repo, "--cache", "clear")
     assert "executed=5 reused=0" in run(repo, *args)
 

@@ -16,6 +16,12 @@ outstanding validation.
 Diagnostic clipboard recovery commands must be printed on a standalone line,
 without a label or prefix, ready to copy and execute directly.
 
+For noninteractive local or remote command diagnostics, prefer
+`forge-clipboard --run COMMAND ARG...` (including `ssh HOST 'bash -s'`
+with a heredoc). It streams combined output, retains a temporary log,
+copies after completion and preserves the command exit status. Keep
+interactive TUI operations outside this capture mode.
+
 For C++ use PascalCase interface names ending in If, snake_case _if.hpp
 headers and _if.cpp implementations. Keep concrete classes in separate
 .hpp and .cpp files without the If suffix. Preserve C naming conventions.

@@ -94,6 +94,14 @@ def test_cache_and_output(project: Path, capsys: pytest.CaptureFixture[str]) -> 
             assert validate() == 0
         assert runner.called
     assert "cached" in capsys.readouterr().out
+    with patch("forge_ci.native_docs.run_logged", wraps=run_logged) as runner:
+        assert documentation(project, ["src"], "Doxyfile", cache=False) == 0
+        assert runner.call_count == 2
+        runner.reset_mock()
+        with patch("forge_ci.native_docs.run_owned", side_effect=OSError("unknown version")):
+            assert validate() == 0
+            assert validate() == 0
+        assert runner.call_count == 4
     assert documentation(project, ["src"], "Doxyfile", html=True) == 0
     assert (project / "build/forge-ci/documentation/html/index.html").exists()
     (project / "src/api.hpp").write_text("struct Broken {};\n")
@@ -131,7 +139,7 @@ def test_cmake_target(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     subprocess.run([cmake, "-S", ".", "-B", "out"], cwd=project, check=True)
     build = [cmake, "--build", "out"]
     subprocess.run(build, cwd=project, check=True)
-    assert (project / "out/forge-documentation/release.sha256").exists()
+    assert not (project / "out/forge-documentation/release.sha256").exists()
     (project / "src/api.hpp").write_text("struct Broken {};\n")
     assert subprocess.run(build, cwd=project, check=False).returncode != 0
 
@@ -143,6 +151,9 @@ def test_cli_documentation(tmp_path: Path, action: str, html: bool) -> None:
 
     from forge_ci.cli import main
 
+    (tmp_path / "src").mkdir()
+    (tmp_path / "Doxyfile").touch()
+
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version = 1\nlanguage = "cpp"\n[native]\nsource_roots = ["src"]\n'
         '[native.documentation]\nconfig = "Doxyfile"\nprofile = "release"\n'
@@ -151,7 +162,64 @@ def test_cli_documentation(tmp_path: Path, action: str, html: bool) -> None:
         patch.object(sys, "argv", ["forge-ci", "--repo", str(tmp_path), action]),
         patch("forge_ci.native_docs.documentation", return_value=0) as validate,
     ):
-        assert main() == 0
+        assert main(_environment_checked=True) == 0
         validate.assert_called_once_with(
-            tmp_path, ["src"], "Doxyfile", profile="release", html=html, cache=True
+            tmp_path, ["src"], "Doxyfile", {}, profile="release", html=html, cache=True
         )
+
+
+def test_advisory_policy_cannot_hide_placeholders(project: Path) -> None:
+    """Keep annotation severity separate from unresolved scaffolding."""
+    from forge_ci.policy import DOCUMENTATION_WARNING
+
+    header = project / "src/api.hpp"
+    header.write_text("/** Public API. */\nstruct Api {\n/** Read. */\nint read(int index);\n};\n")
+    assert documentation(project, ["src"], "Doxyfile", {}) == DOCUMENTATION_WARNING
+    assert documentation(project, ["src"], "Doxyfile", {"annotations": "error"}) == 1
+    header.write_text("/** @brief FORGE_DOC_REQUIRED */\nstruct Api {};\n")
+    assert documentation(project, ["src"], "Doxyfile", {}) == 1
+
+
+@pytest.mark.parametrize(("profile", "scope"), [("full", "development"), ("release", "release")])
+def test_fresh_qualification(tmp_path: Path, profile: str, scope: str) -> None:
+    """Inspect the configured gate without running compilation or validation."""
+    import sys
+
+    from forge_ci.cli import main
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "Doxyfile").touch()
+    (tmp_path / "forge-ci.toml").write_text(
+        'schema_version = 1\nlanguage = "cpp"\n[severity]\nannotations = "error"\n'
+        '[native]\nsource_roots = ["src"]\n[native.documentation]\nconfig = "Doxyfile"\n'
+    )
+    with (
+        patch.object(sys, "argv", ["forge-ci", "--repo", str(tmp_path), "validate", "--profile", profile]),
+        patch("forge_ci.environment_health.host_readiness", return_value=0),
+        patch("forge_ci.native_diagnostics.validate_native", return_value=0) as stages,
+        patch("forge_ci.native_docs.documentation", return_value=0) as validate,
+    ):
+        assert main(_environment_checked=True) == 0
+        assert dict(stages.call_args.args[1])["Native documentation"]() == 0
+        validate.assert_called_once_with(
+            tmp_path, ["src"], "Doxyfile", {"annotations": "error"},
+            profile=scope, html=False, cache=False,
+        )
+
+
+def test_xml_and_output_boundaries(tmp_path: Path) -> None:
+    from forge_ci.native_docs import _inventory
+
+    xml = tmp_path / "xml"
+    xml.mkdir()
+    (xml / "index.xml").write_text('<index><compound kind="class" refid="../outside"/></index>')
+    with pytest.raises(ValueError, match="Unsafe"):
+        _inventory(xml, tmp_path, "release", [])
+    (tmp_path / "Doxyfile").touch()
+    (tmp_path / "out").symlink_to(xml, target_is_directory=True)
+    with (
+        patch("forge_ci.native_docs.platform_tool", return_value="/usr/bin/doxygen"),
+        patch("forge_ci.native_docs.sources", return_value=[]),
+        pytest.raises(ValueError, match="Unsafe"),
+    ):
+        documentation(tmp_path, ["src"], "Doxyfile", output=tmp_path / "out")

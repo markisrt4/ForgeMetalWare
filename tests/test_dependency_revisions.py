@@ -348,12 +348,12 @@ def test_hosted_provisioning_checks_with_consumer_interpreter():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / ".github/workflows/hosted-validation.yml").read_text()
     gate = "consumer quality --check --plain"
-    assert workflow.index("consumer setup &&") < workflow.index(gate)
+    assert workflow.index("consumer consumer-setup &&") < workflow.index(gate)
     assert workflow.count(gate) == 1 and "pip check" not in workflow
     action = (root / ".github/actions/provision-quality/action.yml").read_text()
-    assert '.venv-quality/bin/python -I "$verifier" check' in action
-    assert '--quality-extras "$TARGET_REPO"' in action
-    assert "steps.project.outputs.extras" in action
+    assert 'verifier = engine / "forge_ci/revisions.py"' in action
+    assert 'sys.executable, "-I", str(verifier), "check", *flags' in action
+    assert 'hosted_setup(Path.cwd(), engine / "repositories.toml", sys.argv[2])' in action
 
 
 def test_project_setup_guard_preserves_local_checkout(monkeypatch, tmp_path, capsys):

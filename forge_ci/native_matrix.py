@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 from forge_ci.environment import is_termux, platform_tool
 from forge_ci.native_build import build
-from forge_ci.native_policy import expand
+from forge_ci.native_diagnostics import observe, progress
+from forge_ci.native_policy import build_directory, expand
 from forge_ci.native_quality import analyze, test_native
 
 __all__ = ["expand", "run"]
@@ -18,7 +21,7 @@ __all__ = ["expand", "run"]
 
 def _normalize_driver_plan(plan: str) -> str:
     """Normalize only the random stdin intermediate object used by Clang."""
-    matches = re.findall(r'"-o" "([^"\n]*/--[0-9a-f]{6}\.o)"', plan)
+    matches = re.findall(r'"-o" "([^"\n]*/--[0-9a-f]{6}(?:[0-9a-f]{2})?\.o)"', plan)
     if len(matches) != 1:
         return plan
     token = f'"{matches[0]}"'
@@ -72,11 +75,19 @@ def run(
     smart: bool = False,
     clean: bool = False,
     changed: bool = False,
+    filters: dict[str, str] | None = None,
+    listing: bool = False,
+    mandatory: bool = False,
 ) -> int:
     """Run each variant sequentially and report its result."""
+    if mandatory and (changed or filters or listing or not variants or action != "validate"):
+        raise ValueError("Mandatory native matrix must build and run every variant")
+    clean = clean or mandatory
     failed = False
+    counts = observe("matrix", planned=len(variants), executed=0, equivalent=0, failed=0)
     aliases = (
-        any(v.get("compiler") == "gcc" for v in variants)
+        not mandatory
+        and any(v.get("compiler") == "gcc" for v in variants)
         and any(v.get("compiler") == "clang" for v in variants)
         and _equivalent_termux_compilers()
     )
@@ -87,35 +98,87 @@ def run(
             and any(
                 other.get("compiler") == "clang"
                 and all(
-                    settings.get(key) == other.get(key)
+                    key in settings and key in other and settings[key] == other[key]
                     for key in settings.keys() | other.keys()
                     if key not in {"compiler", "directory"}
                 )
                 for other in variants
             )
         ):
-            print(
-                f"Native variant: {settings.get('directory')} SKIP "
+            counts["equivalent"] += 1
+            progress(
+                f"Native variant: {settings.get('directory')} EQUIVALENT "
                 "(equivalent Termux Clang driver)",
-                flush=True,
             )
             continue
-        print(f"Native variant: {settings.get('directory', 'build/forge-ci')}", flush=True)
+        progress(f"Native variant: {settings.get('directory', 'build/forge-ci')}")
+        counts["executed"] += 1
+        started = time.monotonic()
         status = 0
+        if action in {"test", "validate"} and not listing:
+            report = build_directory(root, settings) / "forge-ci-tests.xml"
+            if report.is_symlink():
+                raise ValueError("Unsafe native test report path")
+            report.unlink(missing_ok=True)
         if action in {"build", "types", "test", "validate", "static"}:
             status = build(root, settings, clean=True) if clean else build(root, settings)
         if not status and action in {"types", "validate", "static"}:
             status = (
                 analyze(root, roots, settings, smart=True)
-                if smart
+                if smart and not mandatory
                 else analyze(root, roots, settings)
             )
         if not status and action in {"test", "validate"}:
-            status = (
-                test_native(root, settings, changed=True)
-                if changed and action == "test"
-                else test_native(root, settings)
+            status = test_native(
+                root,
+                settings,
+                changed=changed,
+                filters=filters,
+                listing=listing,
+                mandatory=mandatory,
             )
-        print(f"Native variant result: {'FAIL' if status else 'PASS'}", flush=True)
+        observe(
+            "variant",
+            directory=settings.get("directory", "build/forge-ci"),
+            seconds=time.monotonic() - started,
+            status=status,
+        )
+        if status == 130:
+            counts["cancelled"] = True
+            return 130
+        progress(f"Native variant result: {'FAIL' if status else 'PASS'}")
+        counts["failed"] += int(bool(status))
         failed = failed or bool(status)
     return int(failed)
+
+
+def standalone(
+    root: Path,
+    roots: list[str],
+    variants: list[dict[str, Any]],
+    args: argparse.Namespace,
+    filters: dict[str, str],
+    hosted: bool,
+) -> int:
+    """Give standalone tests the validation dashboard without qualification credit."""
+    from forge_ci.native_diagnostics import validate_native
+
+    def execute() -> int:
+        return run(
+            root,
+            roots,
+            variants,
+            "test",
+            clean=args.clean or hosted,
+            filters=filters,
+            listing=args.list_tests,
+            changed=args.changed_tests,
+        )
+
+    return validate_native(
+        root,
+        [("Native matrix", execute)],
+        fail_fast=True,
+        plain=args.plain or args.verbose or args.list_tests,
+        profile="smart",
+    )

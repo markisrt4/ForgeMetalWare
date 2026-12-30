@@ -13,12 +13,14 @@ import tomllib
 from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from forge_ci.environment import is_termux
 from forge_ci.native_packages import PACKAGES
+from forge_ci.revision_declarations import Dependency
 
 
 def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
@@ -37,6 +39,29 @@ def retained_constraints(lines: list[str], drop: list[str]) -> list[str]:
         if name not in excluded:
             retained.append(line)
     return retained
+
+
+def tool_requirements(testing: dict[str, Any], *, build: bool) -> list[str]:
+    """Use the same testing and packaging requirements for both setup modes."""
+    from forge_ci_engine.incremental import VERSION
+
+    pins = []
+    if testing.get("parallel") is True:
+        pins.append("pytest-xdist>=3.6,<4")
+    if testing.get("incremental") is True:
+        pins.append(f"pytest-testmon=={VERSION}")
+    if build:
+        pins.append("build>=1.2")
+    return pins
+
+
+def native_requirements(dependencies: dict[str, Dependency]) -> list[str]:
+    """Select supported Termux packages from the actual dependency graph."""
+    return sorted(
+        name
+        for name, dep in dependencies.items()
+        if name in PACKAGES and not dep.optional and not dep.source
+    )
 
 
 def configured_arguments(settings: object, *, termux: bool) -> list[str]:
@@ -84,15 +109,25 @@ def configured_arguments(settings: object, *, termux: bool) -> list[str]:
     return [*arguments, "--", *validated[int(termux)]]
 
 
-def configured_setup(root: Path, settings: dict[str, object], *, doxygen: bool) -> None:
+def configured_setup(
+    root: Path,
+    settings: dict[str, object],
+    *,
+    doxygen: bool,
+    extras: tuple[str, ...] | None = None,
+) -> None:
     """Run the existing provisioner in the selected project interpreter."""
     python = os.environ.get("FORGE_PROJECT_PYTHON", str(root / ".venv-quality/bin/python"))
-    arguments = configured_arguments(settings, termux=is_termux())
-    config = root / "forge-ci.toml"
-    if config.is_file():
-        testing = tomllib.loads(config.read_text(encoding="utf-8")).get("testing", {})
-        if testing.get("parallel") is True:
-            arguments.append("pytest-xdist")
+    termux = is_termux()
+    if termux:
+        from forge_ci.revisions import declarations, selected_extras
+
+        selection = selected_extras(root) if extras is None else extras
+        inferred = native_requirements(declarations(root, selection))
+        native = settings.get("native", [])
+        if isinstance(native, list):
+            settings = {**settings, "native": list(dict.fromkeys([*native, *inferred]))}
+    arguments = configured_arguments(settings, termux=termux)
     subprocess.run([python, "-I", "-m", "forge_ci.provision", *arguments], cwd=root, check=True)
     if module := settings.get("checkout_import"):
         subprocess.run(

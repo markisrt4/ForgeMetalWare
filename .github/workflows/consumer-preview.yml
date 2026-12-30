@@ -50,9 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/quality/bin/activate"
-          forge-ci setup-tools
-          case "$TARGET" in
-            libMusicForge) python -m pip install -e '.[dev,quality,analysis]' ;;
-            libNetworkForge) python -m pip install -e '.[dev]' ;;
-          esac
+          export FORGE_CI_REGISTER_COMMANDS=0
+          export FORGE_PROJECT_PYTHON="$RUNNER_TEMP/quality/bin/python"
+          export FORGE_CI_PYTHON="$FORGE_PROJECT_PYTHON"
+          forge-ci consumer-setup
           forge-ci quality --check --plain

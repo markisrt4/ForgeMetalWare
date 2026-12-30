@@ -11,15 +11,19 @@ def test_provisioning_defaults_to_full_project():
     """Install project dependencies before checking their revisions."""
     action = (ROOT / "actions/provision-quality/action.yml").read_text()
     assert "default: 'true'" in action
-    assert action.index("pip install -e") < action.index("Verify dependency revisions")
-    assert "steps.project.outputs.extras" in action
+    assert action.index("hosted_setup(Path.cwd()") < action.index('str(verifier), "check"')
+    assert "pip install -e" not in action
+    assert action.index("bootstrap_quality.sh") < action.index("hosted_setup(Path.cwd()")
 
 
 def test_tool_only_provisioning_skips_project_verification():
     """Do not require project dependencies in a tool-only environment."""
     action = (ROOT / "actions/provision-quality/action.yml").read_text()
     assert action.count("if: inputs.install-project == 'true'") == 2
-    assert "Verify dependency revisions\n      if: inputs.install-project == 'true'" in action
+    assert (
+        "Provision consumer and verify dependency revisions\n      if: inputs.install-project == 'true'"
+        in action
+    )
 
 
 @pytest.mark.parametrize("name", ["build", "types", "unit", "specialized"])
@@ -57,34 +61,34 @@ def test_consumer_jobs_use_full_provisioning(name):
         ),
     ],
 )
-def test_custom_setup_selects_only_declared_extras(tmp_path, manifest, selected, omitted):
+def test_custom_setup_selects_only_declared_extras(
+    tmp_path, manifest, selected, omitted, capsys, monkeypatch
+):
     """Custom requirements-based installers cannot invent PEP 621 extras."""
-    import subprocess
-    import sys
+    from unittest.mock import Mock
 
-    action = (ROOT / "actions/provision-quality/action.yml").read_text()
-    script = action.split("extras=$(python -I - \"$requested_extras\" <<'PY'\n", 1)[1].split(
-        "        PY\n", 1
-    )[0]
-    script = "\n".join(line[8:] for line in script.splitlines())
-    (tmp_path / "pyproject.toml").write_text(manifest)
-    proc = subprocess.run(
-        [sys.executable, "-I", "-c", script, "dev,quality"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=True,
+    from forge_ci import consumer
+
+    registry = tmp_path / "repositories.toml"
+    registry.write_text(
+        'schema_version=1\n[repositories.example]\nquality_setup="ci/setup_quality_env.sh"\n'
     )
-    assert proc.stdout.strip() == selected
-    assert ("not declared" in proc.stderr) is omitted
+    (tmp_path / "forge-ci.toml").write_text('language="python"\n')
+    (tmp_path / "pyproject.toml").write_text(manifest)
+    setup = Mock()
+    monkeypatch.setattr(consumer, "_provision", setup)
+    extras = consumer.hosted_setup(tmp_path, registry, "example")
+    assert ",".join(extras) == selected
+    assert ("not declared" in capsys.readouterr().err) is omitted
+    setup.assert_not_called()
 
 
 def test_custom_setup_selects_extras_after_installation():
     """Preserve full project provisioning and strict checks for declared extras."""
     action = (ROOT / "actions/provision-quality/action.yml").read_text()
-    assert action.index('bash "$setup"') < action.index("\n          extras=$(python -I")
+    assert action.index('bash "$setup"') < action.index("hosted_setup(Path.cwd()")
     assert "if: inputs.install-project == 'true'" in action
-    assert "Verify dependency revisions" in action
+    assert 'str(verifier), "check"' in action
 
 
 def test_redirected_provision_preserves_commands(monkeypatch, tmp_path):

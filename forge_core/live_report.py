@@ -8,10 +8,13 @@ import os
 import select
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from threading import Lock
 from typing import Any
 
+from forge_core.diagnostics import hidden_activity
 from forge_core.live_layout import STAGE_LABELS, dashboard, display_stage
 from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
@@ -19,6 +22,8 @@ from forge_core.redaction import sanitize
 __all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_stage"]
 
 active_report: ContextVar[LiveReport | None] = ContextVar("active_report", default=None)
+
+terminal_stream: ContextVar[bool] = ContextVar("terminal_stream", default=False)
 
 
 class LiveReport(LiveProgress):
@@ -32,9 +37,17 @@ class LiveReport(LiveProgress):
         title: str = "Validation",
         show_pytest: bool = True,
         provisioning: bool = False,
+        passive: bool = False,
     ) -> None:
         super().__init__(stages, provisioning)
-        self.parent = active_report.get()
+        self.performance_latest: dict[str, Any] = {}
+        self.performance_records: list[dict[str, Any]] = []
+        self.performance_stage = ""
+        self.performance_generation = 0
+        self.performance_lock = Lock()
+        self.passive = passive
+        self.forward_progress = not passive and terminal_stream.get()
+        self.parent = None if passive else active_report.get()
         self.live: Any = None
         self.protocol_tail = b""
         self.input_fd: int | None = None
@@ -49,15 +62,17 @@ class LiveReport(LiveProgress):
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
+        if passive:
+            return
         if self.parent is not None:
             self.live = self.parent.live
             self.parent.phase("Provisioning" if provisioning else title.split(" | ")[-1])
             if stages:
                 self.parent.plan(stages)
             return
-        if stages and os.getenv("FORGE_STAGE_STREAM") == "1":
+        if stages and (os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")):
             self.plan(stages)
-        if plain or os.getenv("FORGE_STAGE_STREAM") == "1":
+        if plain or os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
@@ -142,7 +157,7 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.parent.refresh()
             return
-        if self.live is not None:
+        if self.live is not None and not self.passive:
             try:
                 self.live.refresh()
             except (OSError, RuntimeError, ValueError):
@@ -162,7 +177,9 @@ class LiveReport(LiveProgress):
         if self.parent is not None:
             self.parent.plan(stages)
             return
-        if os.getenv("FORGE_STAGE_STREAM") == "1":
+        if not self.passive and (
+            os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")
+        ):
             print("FORGE_PLAN " + json.dumps(stages), flush=True)
         for name in stages:
             if self.revalidating:
@@ -175,11 +192,23 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
+        with self.performance_lock:
+            if event.outcome == "RUN":
+                self.performance_generation += 1
+                self.performance_stage = event.name
+                self.performance_latest = {}
+            elif event.name == self.performance_stage and event.outcome != "WAIT":
+                self.performance_generation += 1
+                self.performance_latest = {}
         if self.parent is not None:
             self.parent.stage(event)
             if self.provision is None:
                 return
-        if self.parent is None and os.getenv("FORGE_STAGE_STREAM") == "1":
+        if (
+            not self.passive
+            and self.parent is None
+            and (os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"))
+        ):
             print(
                 "FORGE_STAGE " + json.dumps([event.name, event.outcome, event.elapsed]), flush=True
             )
@@ -189,7 +218,8 @@ class LiveReport(LiveProgress):
             if self.partial:
                 if not self.pending_cr and self.partial != self.last_redraw:
                     self.provision.observe(self.partial)
-                self.activity.append(self.partial)
+                if not hidden_activity(self.partial):
+                    self.activity.append(self.partial)
             self.partial = self.last_redraw = ""
             self.pending_cr = False
             if event.outcome == "RUN":
@@ -247,6 +277,52 @@ class LiveReport(LiveProgress):
             self.capture_activity((message + "\n").encode())
             self.refresh()
 
+    def performance_sink(self) -> Callable[[str], None]:
+        """Bind live observations to the current stage without terminal I/O."""
+        with self.performance_lock:
+            generation = self.performance_generation
+        parent_sink = self.parent.performance_sink() if self.parent is not None else None
+
+        def receive(message: str) -> None:
+            if not message.startswith("Forge live "):
+                return
+            try:
+                data = json.loads(message.removeprefix("Forge live "))
+            except ValueError:
+                return
+            with self.performance_lock:
+                if not isinstance(data, dict) or generation != self.performance_generation:
+                    return
+                self.performance_latest = data
+            if parent_sink is not None:
+                parent_sink(message)
+            elif os.getenv("FORGE_TERMINAL_OWNER"):
+                print(message, flush=True)
+
+        return receive
+
+    def performance(self, message: str) -> None:
+        """Receive telemetry separately from subprocess output decoding."""
+        if message.startswith(("Forge live ", "Forge peaks ")):
+            _, _, payload = message.partition(" ")
+            kind, _, payload = payload.partition(" ")
+            try:
+                data = json.loads(payload)
+            except ValueError:
+                return
+            if not isinstance(data, dict):
+                return
+            if kind == "live":
+                self.performance_latest = data
+            elif len(self.performance_records) < 1024:
+                self.performance_records.append({"stage": self.performance_stage, "report": data})
+        if self.parent is not None:
+            self.parent.performance(message)
+        elif self.live is None and not self.passive:
+            print(message, flush=True)
+        elif message.startswith("Forge telemetry unavailable"):
+            self.activity.append(message)
+
     def plain_output(self, chunk: bytes) -> bytes:
         """Consume progress even when a plain parent follows a streamed child."""
         if os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_DEBUG_PROGRESS") == "1":
@@ -266,6 +342,8 @@ class LiveReport(LiveProgress):
                 visible.extend(prefix)
                 if tail.endswith(b"\n"):
                     self.capture_activity(tail)
+                    if self.forward_progress:
+                        visible.extend(tail)
                 else:
                     self.protocol_tail = tail
             else:

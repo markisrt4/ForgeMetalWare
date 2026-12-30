@@ -329,7 +329,12 @@ def dashboard(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Use status --json outside an interactive terminal")
     git_context(args)
-    args.repository = args.repository or profile(args.profile).get("distribution", "")
+    if args.repository:
+        from forge_release.discovery import select_profile
+
+        args.profile, _ = select_profile(args.repository, args.profile)
+    else:
+        args.repository = profile(args.profile).get("distribution", "")
     view = ReleaseView(args)
     try:
         if view.input_fd is None or view.live is None:

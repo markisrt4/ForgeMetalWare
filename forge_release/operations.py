@@ -22,16 +22,71 @@ class ApprovalRequired(ValueError):
     def __init__(self, message: str, token: str = "") -> None:
         super().__init__(message)
         self.token = token
+        self.plan = ""
 
 
 def approval(args: argparse.Namespace, request: Record) -> str:
     """Display the exact challenge before any consequential action."""
     token = f"{args.action}:{args.repository}:{fingerprint(request)}"
     if args.approve != token:
-        raise ApprovalRequired(
+        challenge = ApprovalRequired(
             f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}",
             token,
         )
+        if args.action in {"release", "prepare-release"}:
+            steps = [
+                "Verify local qualification",
+                *request.get("qualification", []),
+                f"Fast-forward {request.get('target')} from {request.get('target_revision')}",
+            ]
+            if request.get("certification", {}).get("inputs"):
+                if request.get("operation") == "certify-existing":
+                    steps = ["Verify existing publication assets"]
+                else:
+                    steps.append("Publish and verify " + request["tag"])
+                steps.append("Certify via " + request["certification"]["workflow"])
+            elif request.get("publish"):
+                steps.extend(
+                    [
+                        "Publish immutable package",
+                        "Synchronize consumer pins",
+                        "Certify enrolled consumers",
+                    ]
+                )
+            if request.get("cleanup") and request.get("operation") == "release":
+                steps.append(
+                    f"Retire {request['source']} after certification if safe: {request['cleanup']}"
+                )
+            identity = ""
+            if "policy_fingerprint" in request:
+                identity = (
+                    f"Profile {request['profile']} | Engine {request['distribution']} "
+                    f"{request['engine_version']}\n"
+                    f"Contract {request['contract_source']} | Policy {request['policy_fingerprint']}\n"
+                )
+            if "workflows" in request:
+                publication = request["publication"]["workflow"]
+                identity += (
+                    f"Tag {request['tag']} | Contract digest {request['contract_digest']}\n"
+                    f"{publication} @ {request['workflows'][publication]['definition_sha']}\n"
+                )
+            challenge.plan = (
+                f"{identity}"
+                f"{args.repository} v{request.get('version')}\n"
+                f"Source {request.get('source')} @ {request.get('revision')}\n"
+                + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+            )
+        if args.action == "configure-profile":
+            challenge.plan = f"Enroll {args.repository} in {request['profile']} using {request['distribution']}\nTarget {request['target']} | Gates {request['qualification']}\nWrite {request['path']}"
+        if args.action == "publish-only":
+            workflow = request["publication"]["workflow"]
+            challenge.plan = (
+                f"Publish {args.repository} {request['tag']} from {request['target']} @ {request['revision']}\n"
+                f"{workflow} @ {request['workflows'][workflow]['definition_sha']}\n"
+                f"Verify {', '.join(a['file'] for a in request['artifacts'])}\n"
+                f"Policy {request['policy_fingerprint']} | Certification pending"
+            )
+        raise challenge
     return token
 
 
@@ -55,23 +110,39 @@ def gate(
     return run
 
 
-def workflow_schema(provider: Provider, workflow: str, sha: str) -> Record:
-    """Discover active dispatch capabilities at the requested revision."""
+def active_workflow(inventory: list[Record], workflow: str) -> Record:
+    """Require a unique active workflow by exact path."""
     matches = [
         w
-        for w in provider.workflows()
+        for w in inventory
         if w["path"] == ".github/workflows/" + workflow and w["state"] == "active"
     ]
     if len(matches) != 1:
-        raise ValueError("Expected one active workflow filename")
-    definition = provider.definition(matches[0]["path"], sha)
+        raise ValueError(f"Expected one active workflow filename for {workflow}")
+    return matches[0]
+
+
+def workflow_schema(
+    provider: Provider, workflow: str, sha: str, *, approved: Record | None = None
+) -> Record:
+    """Discover active dispatch capabilities at the requested revision."""
+    entry = active_workflow(provider.workflows(), workflow)
+    definition = provider.definition(entry["path"], sha)
+    if approved is not None and (
+        entry["id"] != approved["id"] or definition["definition_sha"] != approved["definition_sha"]
+    ):
+        raise ValueError("Workflow changed after approval")
     if not definition["dispatchable"]:
         raise ValueError("Workflow does not accept dispatch")
     return definition
 
 
 def submit_workflow(
-    provider: Provider, args: argparse.Namespace, *, authorized_job: Record | None = None
+    provider: Provider,
+    args: argparse.Namespace,
+    *,
+    authorized_job: Record | None = None,
+    approved_workflow: Record | None = None,
 ) -> Record:
     """Reserve before dispatch and reconcile uncertain outcomes without retrying writes."""
     repo, sha = args.repository, args.revision
@@ -81,7 +152,11 @@ def submit_workflow(
         or provider.revision(args.branch) != sha
     ):
         raise ValueError("Supply the exact current --branch and --revision")
-    schema = workflow_schema(provider, args.workflow, sha)
+    schema = workflow_schema(provider, args.workflow, sha, approved=approved_workflow)
+    if str(schema.get("run_name", "")).startswith(
+        ("Forge publication / ", "Forge certification / ")
+    ):
+        raise ValueError("Use publish-only for product publication")
     inputs = {}
     for pair in args.input:
         name, separator, value = pair.partition("=")
@@ -122,6 +197,8 @@ def submit_workflow(
     key = ExecutionKey("workflow", remote["owner"]["id"], remote["id"], sha, fingerprint(operation))
 
     def send(correlation: str) -> int:
+        if approved_workflow is not None and provider.revision(args.branch) != sha:
+            raise ValueError("Qualification source moved before dispatch")
         if "request_id" in values:
             values["request_id"] = correlation
         record("dispatch", repo, dict(operation, request=correlation, state="pending"))
@@ -162,11 +239,15 @@ def monitor(
     *,
     display: ReleaseStatus | None = None,
     original_run: int | None = None,
+    include_recovery: bool = False,
 ) -> Record:
-    """Watch independently running jobs with bounded restartable polling."""
+    """Keep the legacy plain report separate from resumable session metadata."""
     if not runs or len(runs) > 100 or min(runs) < 1 or not 1 <= timeout <= 86400:
         raise ValueError("Supply 1–100 runs and timeout in 1–86400 seconds")
-    record("watch", repo, {"repository": repo, "runs": runs, "revision": revision})
+    watch: Record = {"repository": repo, "runs": runs, "revision": revision}
+    if original_run is not None:
+        watch["original_run"] = original_run
+    record("watch", repo, watch)
     start = time.monotonic()
     display = display or ReleaseStatus.create(plain, repo, revision)
     with (
@@ -192,7 +273,7 @@ def monitor(
                 if complete
                 else "pending"
             )
-            report = {
+            report: Record = {
                 "state": state,
                 "elapsed": int(time.monotonic() - start),
                 "runs": [
@@ -211,13 +292,30 @@ def monitor(
                     for r in observations
                 ],
             }
-            record("monitor", repo, report)
+            if original_run is not None:
+                report["original_run"] = original_run
+            if state == "failed":
+                report["recovery"] = "Inspect the failed job and attempt before retrying."
+            elif state == "pending":
+                report["recovery"] = "Use forge-release resume with the same repository."
             if display:
                 display.observe(provider, observations)
                 if original_run is not None:
                     display.observe_consumers(provider, original_run)
+                else:
+                    for observed in observations:
+                        if observed.get("path") == ".github/workflows/package-release.yml":
+                            display.observe_consumers(provider, observed["id"])
                 if state == "failed" and display.active_phase:
                     display.mark(display.active_phase, "FAIL")
+                if display.consumers:
+                    report["consumers"] = {
+                        name: {k: row.get(k) for k in ("id", "run_attempt", "status", "conclusion")}
+                        for name, row in display.consumers.items()
+                    }
+            record("monitor", repo, report)
             if complete or time.monotonic() - start >= timeout:
+                if plain and not include_recovery:
+                    return {key: report[key] for key in ("state", "elapsed", "runs")}
                 return report
             time.sleep(min(5, max(0, timeout - (time.monotonic() - start))))

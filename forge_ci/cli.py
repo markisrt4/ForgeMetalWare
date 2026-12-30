@@ -27,7 +27,7 @@ from forge_ci.aggregate import (
 from forge_ci.cli_arguments import configure_display, quality_parser, validation_profile
 from forge_ci.clipboard import bounded_report, copy, quality_report
 from forge_ci.clipboard_session import session, submit
-from forge_ci.command_dispatch import dispatch
+from forge_ci.command_dispatch import dispatch, setup_options
 from forge_ci.environment import (
     activated_environment,
     baseline_path,
@@ -51,9 +51,21 @@ from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
-from forge_core.executions import record, revision
+from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
+from forge_core.quality_environment import setup_action
+from forge_core.resources import THREAD_LIMITS, limit_nested
+
+
+def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
+    """Run fresh gates without recursively requesting evidence."""
+    argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "release", "--force"]
+    if plain:
+        argv.append("--plain")
+    if workers is not None:
+        argv.extend(["--workers", workers])
+    return argv
 
 
 def hosted_display() -> bool:
@@ -72,7 +84,41 @@ def main(
     _environment_checked: bool = False,
 ) -> int:
     """Execute quality gates with one automatic clipboard delivery."""
+    if options := setup_options(sys.argv[1:]):
+        from forge_ci.consumer import parse_setup
+
+        parse_setup(options)
     os.environ["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    from forge_core.terminal import dashboard, enabled
+
+    arguments = sys.argv[1:]
+    index = 2 if arguments[:1] == ["--repo"] else 0
+    action = arguments[index] if len(arguments) > index else ""
+    dashboard_actions = {
+        "setup",
+        "setup-tools",
+        "sync-tools",
+        "create-env",
+        "fix",
+        "validate",
+        "quality",
+        "static",
+        "consumer-setup",
+    }
+    if (
+        action in dashboard_actions
+        and not {"--plain", "--quiet", "--json", "--help", "-h"}.intersection(arguments)
+        and enabled()
+    ):
+        with dashboard(action):
+            status = main(
+                _config=_config,
+                _publication=_publication,
+                _correction_scope=_correction_scope,
+                _environment_checked=_environment_checked,
+            )
+        print(f"{'FAIL' if status else 'PASS'} | {action} | exit {status}")
+        return status
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
         with session(), ExitStack() as stack:
@@ -158,10 +204,11 @@ def _main(
     hosted = any(
         os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
     )
-    if args.changed_tests and (
-        args.action != "test" or hosted or args.suite or forwarded or args.push
-    ):
-        parser.error("--changed-tests requires standalone local test without other selections")
+    from forge_ci.cli_arguments import native_selection
+
+    filters, targeted = native_selection(
+        parser, args, hosted or bool(forwarded) or _publication is not None
+    )
     if args.no_extras and args.action != "setup":
         parser.error("--no-extras requires setup")
     complete = validation_profile(
@@ -170,13 +217,16 @@ def _main(
     if args.action in {"fix", "validate"} and not args.advanced:
         from forge_ci.maintenance import correction_mode
 
-        if _config is not None or _correction_scope or _environment_checked:
+        if targeted or _config is not None or _correction_scope or _environment_checked:
             args.autonomous = False
         else:
             try:
                 args.autonomous = correction_mode(args, hosted=hosted, forwarded=bool(forwarded))
+                if args.autonomous and not (args.repo / "forge-maintenance.toml").exists():
+                    local_action = "validate"
             except (ValueError, TypeError, OSError) as exc:
-                parser.error(f"BLOCKED | {exc}")
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
     elif args.autonomous:
         parser.error("--autonomous requires standalone validate or fix")
     elif args.advanced and not args.dry_run and (args.repo / "forge-maintenance.toml").exists():
@@ -332,7 +382,10 @@ def _main(
             if args.action == "doctor":
                 print(f"Quality environment unavailable: {exc}", file=sys.stderr)
                 return 1
-            parser.error(f"BLOCKED | {exc}" if args.autonomous else str(exc))
+            if args.autonomous:
+                print(f"BLOCKED | {exc}", file=sys.stderr)
+                return 2
+            parser.error(str(exc))
     if not args.autonomous:
         start_dashboard()
     if args.autonomous:
@@ -354,23 +407,14 @@ def _main(
             print(exc, file=sys.stderr)
             return exc.status
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
-            parser.error(f"Maintenance failed | {exc}")
+            print(f"Maintenance failed | {exc}", file=sys.stderr)
+            return 2
     if args.evidence_repository:
         from forge_release.evidence import qualify
 
         saved = sys.argv
         try:
-            sys.argv = [
-                "forge-ci",
-                "--repo",
-                str(root),
-                "validate",
-                "--profile",
-                "release",
-                "--force",
-            ]
-            if args.plain:
-                sys.argv.append("--plain")
+            sys.argv = qualification_argv(root, args.workers, args.plain)
             return qualify(
                 root,
                 args.evidence_repository,
@@ -477,7 +521,7 @@ def _main(
 
         result = subprocess.call(pip_command, cwd=root) or sync_tools()
         if not result:
-            print("Run forge-ci setup for project qualification or setup-tools for tools only.")
+            print(f"Run forge-ci {setup_action(root)} to refresh the quality environment.")
         return result
 
     try:
@@ -512,8 +556,9 @@ def _main(
         validate_severity(severity, parser)
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
-        if args.changed_tests and config.get("language") != "python":
-            parser.error("--changed-tests requires a Python repository")
+        python_targeted = targeted and config.get("language") == "python" and _config is None
+        if python_targeted and (not args.changed_tests or args.action != "test"):
+            parser.error("Native test options require a native repository")
         if args.push and config.get("language") in ("c", "cpp", "mixed"):
             try:
                 config["consumer"] = consumer_settings
@@ -522,6 +567,14 @@ def _main(
                 )
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 parser.error(str(exc))
+        native_language = config.get("language") in {"c", "cpp", "mixed"}
+        if native_language and args.action in {"setup", "setup-tools", "doctor"}:
+            from forge_ci.native_dependencies import prepare
+
+            if args.action == "setup" and config["language"] != "mixed":
+                parser.error("Native projects use forge-ci setup-tools")
+            if prepare(config.get("native"), args.action, hosted=hosted):
+                return 1
         if config.get("language") == "mixed":
             if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
                 parser.error("Invalid mixed configuration schema")
@@ -548,6 +601,8 @@ def _main(
                 python_config["language"] = "python"
                 python_config["severity"] = severity
                 python_config["consumer"] = consumer_settings
+                if targeted and args.action == "test":
+                    return main(_config=native_config, _candidate=_candidate)
                 # Explicit Python selections must not be forwarded to native tools.
                 if forwarded or args.extra or args.suite:
                     return main(_config=python_config, _candidate=_candidate)
@@ -570,31 +625,38 @@ def _main(
         if config.get("language") in ("c", "cpp"):
             from forge_ci.cpp_naming import validate as validate_cpp_naming
             from forge_ci.environment_health import host_readiness
+            from forge_ci.capabilities import NATIVE
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
-            from forge_ci.native_matrix import run
+            from forge_ci.native_matrix import run, standalone
             from forge_ci.native_policy import parse_native_policy
             from forge_ci.native_tools import doctor as native_doctor
 
             native_policy = parse_native_policy(root, config, parser, workers=args.workers)
-            roots = native_policy.roots
-            variants = native_policy.variants
+            roots, variants = native_policy.roots, native_policy.variants
             native_docs = native_policy.documentation
-            if args.action not in {
-                "check",
-                "format",
-                "fix",
-                "doctor",
-                "docs",
-                "docs-build",
-                "build",
-                "types",
-                "test",
-                "validate",
-                "cpp-naming",
-                "setup-tools",
-            }:
+            mandatory = complete or hosted or _publication is not None
+            def native_documentation() -> int:
+                policy = native_docs or {"config": "Doxyfile"}
+                scope = policy.get("profile", "development")
+                return documentation(
+                    root, roots, policy["config"], severity,
+                    profile="release" if args.profile == "release" else scope,
+                    html=args.action == "docs-build",
+                    cache=not (mandatory or args.force or args.no_cache_results or args.clean),
+                )
+
+            changed = args.changed_tests or bool(
+                variants[0].get("testing", {}).get("incremental")
+                and not (mandatory or filters or args.force or args.clean or args.no_cache_results)
+            )
+            skip_native = (
+                args.static_only
+                or args.skip_tests
+                or (args.profile == "quick" and not (mandatory or targeted or changed))
+            )
+            if args.action not in NATIVE:
                 parser.error("Native action is not implemented yet")
             if forwarded or args.extra or args.suite:
                 parser.error("Native formatting does not accept additional options")
@@ -624,12 +686,7 @@ def _main(
                         config["language"], full=True, docs=native_docs is not None
                     )
                 if args.action in {"docs", "docs-build"}:
-                    code = documentation(
-                        root,
-                        roots,
-                        native_docs["config"] if native_docs is not None else "Doxyfile",
-                        severity,
-                    )
+                    code = native_documentation()
                     if code == DOCUMENTATION_WARNING:
                         print("WARN Native documentation")
                         return 0
@@ -660,11 +717,7 @@ def _main(
                                     root,
                                     roots,
                                     variants,
-                                    "static"
-                                    if args.static_only
-                                    or args.skip_tests
-                                    or args.profile == "quick"
-                                    else "validate",
+                                    "static" if skip_native else "validate",
                                     smart=not (
                                         complete
                                         or hosted
@@ -672,7 +725,10 @@ def _main(
                                         or args.no_cache_results
                                         or args.clean
                                     ),
-                                    clean=args.clean or complete or hosted,
+                                    clean=args.clean or mandatory,
+                                    changed=changed,
+                                    filters=filters,
+                                    mandatory=mandatory,
                                 ),
                             ),
                         ]
@@ -681,7 +737,7 @@ def _main(
                         native_stages.append(
                             (
                                 "Native documentation",
-                                lambda: documentation(root, roots, native_docs["config"], severity),
+                                native_documentation,
                             )
                         )
                     for index, hook in enumerate(validation_hooks, 1):
@@ -700,8 +756,12 @@ def _main(
                         fail_fast=args.fail_fast,
                         plain=args.plain or args.verbose,
                         profile=args.profile,
+                        skip_tests=skip_native,
+                        expected_variants=len(variants),
                     )
-                if args.action in {"build", "types", "test"}:
+                if args.action == "test":
+                    return standalone(root, roots, variants, args, filters, hosted)
+                if args.action in {"build", "types"}:
                     return run(root, roots, variants, args.action, clean=args.clean)
                 code = format_sources(root, roots, fix=args.action != "check")
                 if correction_only and not _candidate:
@@ -745,10 +805,10 @@ def _main(
     if args.action == "build" or (
         args.action in {"validate", "fix", "setup", "setup-tools", "doctor"}
         and not skip_package
-        and (not application or "build" in stages)
+        and policy.requires_build
     ):
         verify_command.append("--require-build")
-    from forge_ci_engine.incremental import MANIFEST, VERSION, PytestRun, available
+    from forge_ci_engine.incremental import MANIFEST, PytestRun, available
 
     tool_install = (
         [
@@ -776,15 +836,7 @@ def _main(
     elif args.action == "setup-tools":
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
-        pins: list[str] = []
-        if testing.get("incremental"):
-            pins.append(f"pytest-testmon=={VERSION}")
-        if not application or "build" in stages:
-            pins.append("build>=1.2")
-        plan = [sync_command]
-        if pins:
-            plan.append([*tool_install, *pins])
-        plan.append(verify_command)
+        plan = [sync_command, verify_command]
         if not android:
             plan.insert(
                 0,
@@ -816,7 +868,7 @@ def _main(
         extras = ",".join(args.extra)
         target = f".[{extras}]" if extras else "."
         if android:
-            from forge_ci.native_packages import PACKAGES
+            from forge_ci.provision import native_requirements
 
             install = [
                 sys.executable,
@@ -827,12 +879,7 @@ def _main(
             ]
             if constraint_path is not None:
                 install.extend(["--constraints", str(constraint_path)])
-            native = sorted(
-                name
-                for name, dep in dependencies.items()
-                if name in PACKAGES and not dep.optional and not dep.source
-            )
-            for name in native:
+            for name in native_requirements(dependencies):
                 install.extend(["--native", name])
             install.append("--")
             if provisioning.get("termux_no_deps"):
@@ -855,11 +902,7 @@ def _main(
             )
         plan.append([*revision_command, "check", *selected_extras])
         plan.append([sys.executable, "-I", "-m", "forge_ci.dependencies"])
-        pins = []
-        if testing.get("incremental"):
-            pins.append(f"pytest-testmon=={VERSION}")
-        pins.append("build>=1.2")
-        plan[0:0] = [sync_command, [*tool_install, *pins]]
+        plan.insert(0, sync_command)
         plan.append(verify_command)
     elif args.action == "types-report":
         plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]
@@ -991,7 +1034,9 @@ def _main(
             plan = scoped_commands(root, plan, ruff_executable())
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(f"Cannot establish Ruff source scope: {exc}")
+    observations: list[dict[str, Any]] = []
     observation: tuple[list[str], int] | None = None
+    pytest_workers = 1
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
             from forge_ci_engine.history import history
@@ -1009,20 +1054,33 @@ def _main(
                             for flag in forwarded
                         )
                     ),
-                    not (hosted or forwarded or gui or args.live_tests),
+                    not (hosted or forwarded or gui or args.live_tests or args.changed_tests),
                     args.suite or "all",
                     discovery,
                 )
             except ValueError as exc:
                 parser.error(str(exc))
+            pytest_workers = int(options[1]) if options else 1
             if complete or testing.get("parallel"):
                 command[3:3] = ["-p", "forge_ci_engine.telemetry"]
                 if complete and (root / "forge_ci_engine/telemetry.py").is_file():
                     command.insert(3, "--forge-require-native")
                 if complete:
                     command.insert(3, "--forge-release-validation")
+            observations.append(
+                {
+                    "stage": "pytest allocation",
+                    "requested": args.workers or "auto",
+                    "allocated": pytest_workers,
+                    "reason": reason,
+                }
+            )
             command[3:3] = options
-            print("Pytest:", reason, flush=True)
+            print(
+                f"Pytest: profile={args.profile} requested={args.workers or 'auto'} "
+                f"allocated={pytest_workers} {reason}",
+                flush=True,
+            )
             selected_tests: list[str] = []
             if args.changed_tests:
                 from forge_ci_engine.selection import changed_tests
@@ -1053,12 +1111,7 @@ def _main(
     environment["PYTHONUNBUFFERED"] = "1"
     environment["FORGE_CLIPBOARD_DISABLED"] = "1"
     if android:
-        for variable in (
-            "OPENBLAS_NUM_THREADS",
-            "OMP_NUM_THREADS",
-            "MKL_NUM_THREADS",
-            "NUMEXPR_NUM_THREADS",
-        ):
+        for variable in THREAD_LIMITS:
             environment.setdefault(variable, "1")
     if strict and args.action in {"validate", "fix"} and not correction_only:
         plan.insert(0, verify_command)
@@ -1106,6 +1159,14 @@ def _main(
             options.append("--no-extras")
         plan.insert(0, [*revision_command, "check", *options])
     if args.action in {"setup-tools", "setup"}:
+        from forge_ci.provision import tool_requirements
+        from forge_ci.verify_tools import missing_requirements
+
+        pins = tool_requirements(testing, build=policy.requires_build)
+        if missing := missing_requirements(pins):
+            plan.insert(plan.index(sync_command) + 1, [*tool_install, *missing])
+        for pin in pins:
+            verify_command.extend(["--require", pin])
         baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
         plan.insert(0, pip_command)
         record_args = ["--project", *selected_extras] if args.action == "setup" else []
@@ -1287,11 +1348,20 @@ def _main(
                     print(
                         f"{cache_stage}: {explanation} ({time.monotonic() - lookup_started:.3f}s)"
                     )
+                completed_at = cache.lookup(cache_stage, cache_key) if cache_key else None
+                invalidation = None if completed_at else cache.explain(cache_stage)
+                observations.append(
+                    {
+                        "stage": cache_stage,
+                        "lookup_seconds": time.monotonic() - lookup_started,
+                        "hit": completed_at is not None,
+                        "invalidation": invalidation,
+                    }
+                )
                 if cache_key is not None:
-                    completed_at = cache.lookup(cache_stage, cache_key)
                     if args.explain_plan and completed_at is None:
                         print(
-                            f"{cache_stage}: no valid evidence for {cache_key[:12]} ({cache.explain(cache_stage)})"
+                            f"{cache_stage}: no valid evidence for {cache_key[:12]} ({invalidation})"
                         )
                     if completed_at is not None:
                         message = f"CACHED PASS {name} (completed {completed_at})"
@@ -1316,6 +1386,9 @@ def _main(
             if cache_stage == "pytest":
                 executable_command = executable_command.copy()
                 stage_environment = environment.copy()
+                limit_nested(stage_environment, pytest_workers, pytest=True)
+                stage_environment["FORGE_PYTEST_REQUESTED"] = args.workers or "auto"
+                stage_environment["FORGE_PYTEST_PROFILE"] = args.profile or args.action
                 pytest_run = PytestRun(
                     StageCache(root, environment.copy()), events, cache_command, deadline
                 )
@@ -1398,6 +1471,14 @@ def _main(
                         except ProcessLookupError:
                             pass
 
+                    from forge_core.monitor import StageMonitor
+
+                    monitor = StageMonitor(
+                        process.pid,
+                        emit=renderer.performance_sink(),
+                    )
+                    if monitor:
+                        monitor.start()
                     timer = threading.Timer(deadline, terminate_test, args=(process, expired))
                     if deadline:
                         timer.start()
@@ -1443,6 +1524,11 @@ def _main(
                         timer.cancel()
                         if deadline:
                             timer.join()
+                        if monitor:
+                            summary = monitor.finish()
+                            if summary:
+                                renderer.performance(summary)
+                                log.write((summary + "\n").encode())
                     elapsed = time.monotonic() - started
                     outcome = f"signal {-result}" if result < 0 else f"exit {result}"
                     message = f"Stage completed: {outcome} ({elapsed:.2f}s)"
@@ -1519,6 +1605,7 @@ def _main(
                 pytest_summary = pytest_run.finish(
                     results[-1][1] == "PASS" and results[-1][3] == 0, results[-1][2]
                 )
+                observations.append(pytest_run.statistics)
                 renderer.output((pytest_summary + "\n").encode())
                 log.write((pytest_summary + "\n").encode())
                 log.flush()
@@ -1543,36 +1630,39 @@ def _main(
             if status:
                 labeled.append(("Publication", stage_start, log.tell()))
         status = record(
-            root, "python", results, status, log, labeled, repr(arguments), before, args.profile
+            root,
+            "python",
+            results,
+            status,
+            log,
+            labeled,
+            repr(arguments),
+            before,
+            args.profile,
+            performance=renderer.performance_records,
+            observations=observations,
         )
         summary_text = validation_summary(
             results, status, fix_only=correction_only, candidate=_candidate
         )
+        summary_text += performance_line(renderer.performance_records)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)
         if not (was_live and detailed):
             print(summary_text, flush=True)
         log.write((summary_text + "\n").encode())
         log.flush()
-        if detailed:
-            focus = diagnostic_ranges(results, labeled)
-            summary = quality_report(root, log, focus, summary_text, log_path)
-            if was_live:
-                print(bounded_report(summary).decode("utf-8", errors="replace"), flush=True)
+        if detailed or args.action in {"validate", "fix", "test"}:
+            focus = diagnostic_ranges(results, labeled) if detailed else []
+            diagnostic_report = quality_report(root, log, focus, summary_text, log_path)
+            if was_live and detailed:
+                preview = bounded_report(diagnostic_report)
+                print(preview.decode("utf-8", errors="replace"), flush=True)
             try:
-                store = DiagnosticStore(root)
-                store.append(summary)
+                DiagnosticStore(root).append(diagnostic_report)
             except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
                 print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
             if clipboard:
-                submit(summary, copy)
-        elif args.action in {"validate", "fix", "test"}:
-            summary = quality_report(root, log, [], summary_text, log_path)
-            try:
-                DiagnosticStore(root).append(summary)
-            except (OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
-                print(f"Diagnostic storage unavailable: {exc}", file=sys.stderr)
-            if clipboard:
-                submit(summary, copy)
+                submit(diagnostic_report, copy)
         if log_path is not None:
             if not (was_live and detailed):
                 print(f"Diagnostic log: {log_path}", flush=True)

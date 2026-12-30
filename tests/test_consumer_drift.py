@@ -82,7 +82,9 @@ def test_custom(repo: Path) -> None:
     """Custom hooks remain data even when they name a nonexistent program."""
     config = repo / "forge-ci.toml"
     config.write_text(config.read_text() + 'validate = [["never-execute", "--local"]]\n')
-    (repo / "forge.toml").write_text('[platform]\nminimum = "0.12.2"\nmaximum = "0.13.9"\n')
+    release = consumer.tool_version()
+    series = release.rsplit(".", 1)[0]
+    (repo / "forge.toml").write_text(f'[platform]\nminimum = "{series}.0"\nmaximum = "{release}"\n')
     assert not consumer.migrate(repo)
     alias = repo / "ci/open_pr.sh"
     alias.write_text("custom")
@@ -195,3 +197,99 @@ def test_database_is_not_created(repo: Path) -> None:
     with pytest.raises(ValueError, match="No installed platform"):
         launch("forge-ci", ["--quiet", "--repo", str(repo), "consumer", "audit"])
     assert not (repo.parent / "data").exists()
+
+
+@pytest.fixture
+def locked_consumer(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    lock = tmp_path / "ci/forge.lock"
+    lock.parent.mkdir()
+    lock.write_text(consumer.render_lock("example/tool", "0.12.9", "a" * 64))
+    lock.chmod(0o640)
+    verify = Mock()
+    monkeypatch.setattr("forge_release.onboarding_release.verify_release", verify)
+    args = ["upgrade", "--locked", "--version", "0.12.10", "--manifest-sha256", "b" * 64]
+    return tmp_path, lock, args, verify
+
+
+def test_verified_upgrade_and_recovery(locked_consumer):
+    root, lock, args, verify = locked_consumer
+    original = lock.read_bytes()
+    assert consumer.main(root, [*args, "--dry-run"]) == 0
+    verify.assert_called_once_with("example/tool", "0.12.10", manifest="b" * 64)
+    assert lock.read_bytes() == original and list(lock.parent.iterdir()) == [lock]
+    assert consumer.main(root, args) == 0
+    assert lock.read_text() == consumer.render_lock("example/tool", "0.12.10", "b" * 64)
+    assert lock.stat().st_mode & 0o777 == 0o640
+    assert (root / "ci/forge.lock.0.12.9.bak").read_bytes() == original
+    assert consumer.main(root, args) == 0
+    assert verify.call_count == 3
+
+
+@pytest.mark.parametrize("change", ["downgrade", "digest", "repository", "link", "tamper"])
+def test_upgrade_guards(locked_consumer, change):
+    root, lock, args, verify = locked_consumer
+    original = lock.read_bytes()
+    if change == "downgrade":
+        args[3] = "0.12.8"
+    elif change == "digest":
+        args[3] = "0.12.9"
+    elif change == "repository":
+        args.extend(["--distribution", "other/tool"])
+    elif change == "link":
+        lock.rename(root / "other")
+        lock.symlink_to(root / "other")
+    else:
+        verify.side_effect = ValueError("artifact mismatch")
+    assert consumer.main(root, args) == 1
+    assert lock.read_bytes() == original
+    assert verify.call_count == int(change == "tamper")
+
+
+def test_upgrade_preserves_concurrent_change(locked_consumer):
+    root, lock, args, verify = locked_consumer
+    verify.side_effect = lambda *a, **kw: lock.write_bytes(b"external change")
+    assert consumer.main(root, args) == 1
+    assert lock.read_bytes() == b"external change"
+
+
+def test_upgrade_replace_failure(locked_consumer, monkeypatch):
+    from unittest.mock import Mock
+
+    root, lock, args, _ = locked_consumer
+    original = lock.read_bytes()
+    monkeypatch.setattr("forge_ci.consumer_filesystem.os.replace", Mock(side_effect=OSError()))
+    assert consumer.main(root, args) == 1
+    assert lock.read_bytes() == original and list(lock.parent.iterdir()) == [lock]
+
+
+@pytest.mark.parametrize("action", ["inventory", "status", "diff"])
+def test_read_only_ecosystem(repo: Path, action: str, capsys: pytest.CaptureFixture[str]) -> None:
+    hub = repo.parent / "hub"
+    hub.mkdir()
+    (hub / "repositories.toml").write_text("[repositories.demo]\n")
+    before = inventory(repo)
+    assert consumer.main(hub, [action, "--ecosystem", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"demo": {}}
+    assert inventory(repo) == before
+    with pytest.raises(SystemExit):
+        consumer.main(hub, ["sync", "--ecosystem"])
+
+
+def test_inspection_redacts_errors(repo: Path, monkeypatch, capsys) -> None:
+    def fail(*args, **kwargs):
+        raise ValueError("token=private-value")
+
+    monkeypatch.setattr(consumer, "migrate", fail)
+    assert consumer.main(repo, ["status", "--json"]) == 1
+    assert "private-value" not in capsys.readouterr().out
+
+
+def test_locked_inventory(locked_consumer, capsys) -> None:
+    root, lock, _, verify = locked_consumer
+    before = lock.read_bytes()
+    assert consumer.main(root, ["inventory", "--json"]) == 1  # Missing managed files.
+    assert json.loads(capsys.readouterr().out)[root.name]["pin.repository"] == "example/tool"
+    assert lock.read_bytes() == before
+    verify.assert_not_called()

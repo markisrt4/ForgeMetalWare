@@ -1,34 +1,187 @@
 """Read-only release readiness checks before expensive qualification."""
 
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import quote
+
 from forge_core.ecosystem import Record
+from forge_core.persistence import ExecutionKey
+from forge_core.quality_environment import repository_language
+from forge_core.sqlite_store import SQLiteExecutionStore
+from forge_release.discovery import BUILTIN, ReleaseContext, resolve
+from forge_release.evidence import adapters, checkout, existing_database
 from forge_release.provider import GitHub, request
+from forge_release.publication import publication_key
+from forge_release.readiness import release_steps, workflow_plan
+from forge_release.registry import release_targets
+from forge_release.release_pins import verify_pins
 
 
-def preflight(provider: GitHub, policy: Record, branch: str, revision: str) -> Record:
-    """Reject stale sources and non-fast-forward targets without mutating refs."""
-    rules = policy.get("policy", {})
-    target = rules.get("branch")
-    if policy.get("distribution") != provider.repository or not target:
-        raise ValueError("Release requires a matching distribution and target policy")
+class ExistingTag(ValueError):
+    """Only a previously recorded DevCore publication can resume from this state."""
+
+
+def devcore_readiness(provider: GitHub, context: ReleaseContext, identity: Record) -> str:
+    """Check the existing adapter's dispatch guard and outstanding reservations."""
+    if context.contract["target"] != "main" or identity["default_branch"] != "main":
+        raise ValueError("Hosted DevCore publication requires main")
+    actor = str(request("user")["login"])
+    if not actor or actor != request(f"{provider.base}/actions/variables/FORGE_CI_ACTOR")["value"]:
+        raise ValueError("Authenticate as the configured FORGE_CI_ACTOR before integration")
+    connection = existing_database()
+    if connection is not None:
+        with closing(connection) as db:
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forge_executions_v1'"
+            ).fetchone():
+                key = ExecutionKey(
+                    "hosted-release",
+                    identity["owner"]["id"],
+                    identity["id"],
+                    context.version,
+                    "publish",
+                    context.revision,
+                )
+                publication_key(SQLiteExecutionStore(db), provider, key)
+    return actor
+
+
+def preflight(
+    provider: GitHub,
+    policy: Record,
+    branch: str,
+    revision: str,
+    *,
+    context: ReleaseContext | None = None,
+) -> Record:
+    """Resolve stable approval inputs separately from volatile qualification progress."""
+    root = Path.cwd()
+    context = context or resolve(root, expected=provider.repository)
+    context.require_match(provider.repository, branch, revision, policy)
+    context.recheck(root, include_quality=True)
+    if checkout(root) != revision:
+        raise ValueError("Checkout differs from requested release revision")
+    target = context.contract["target"]
     identity = provider.identity()
-    if not identity.get("permissions", {}).get("push"):
+    if identity["full_name"] != context.repository or any(
+        type(n) is not int or n <= 0 for n in (identity["id"], identity["owner"]["id"])
+    ):
+        raise ValueError("Hosted repository identity mismatch")
+    if (
+        identity.get("permissions", {}).get("push") is not True
+        or identity.get("archived")
+        or identity.get("disabled")
+    ):
         raise ValueError("Release requires repository push permission")
-    if not branch or not revision or provider.revision(branch) != revision:
+    if not branch or not revision or provider.branch_revision(branch) != revision:
         raise ValueError("Source branch is missing or has moved")
-    previous = provider.revision(target)
+    previous = provider.branch_revision(target)
+    plan = context.binding(previous)
     comparison = request(f"{provider.base}/compare/{previous}...{revision}")
-    if comparison.get("status") not in {"ahead", "identical"}:
+    if comparison.get("status") != ("identical" if previous == revision else "ahead"):
         raise ValueError(
             f"Cannot fast-forward {target}: "
             f"{comparison.get('behind_by', '?')} target-only commits; "
             "reconcile the source branch before qualification"
         )
-    return {
-        "state": "verified",
-        "repository": provider.repository,
-        "source": branch,
-        "revision": revision,
-        "target": target,
-        "target_revision": previous,
-        "ahead": comparison.get("ahead_by"),
-    }
+    tag = plan["tag"]
+    refs = request(f"{provider.base}/git/matching-refs/tags/{quote(tag, safe='/')}")
+    if not isinstance(refs, list):
+        raise ValueError("Cannot verify existing tags")  # noqa: TRY004 - invalid hosted data
+    if any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
+        raise ExistingTag(f"Existing release tag {tag}")
+    builtin = context.contract_source == BUILTIN
+    if (builtin and refs) or any(row["tag_name"] == tag for row in provider.releases()):
+        raise ValueError(f"Publication conflict for {tag}")
+    default_branch = identity["default_branch"]
+    default_revision = (
+        previous if default_branch == target else provider.branch_revision(default_branch)
+    )
+    workflows = workflow_plan(provider, context, default_branch, default_revision)
+    publication_available = builtin or (
+        workflows[plan["publication"]["workflow"]]["correlated"]
+        and not plan["downstream"]
+        and not any(
+            asset["file"].casefold() in {"sha256sums", "forge-provenance.json"}
+            for asset in plan["artifacts"]
+        )
+    )
+    certification_ready = builtin or (
+        "inputs" in plan["certification"]
+        and workflows[plan["certification"]["workflow"]].get("correlated") is True
+    )
+    language = repository_language(root)
+    if builtin:
+        plan["actor"] = devcore_readiness(provider, context, identity)
+    else:
+        connection = existing_database()
+        if connection is not None:
+            with closing(connection) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forge_executions_v1'"
+                ).fetchone():
+                    store = SQLiteExecutionStore(db)
+                    for capability, operation in (
+                        ("hosted-release", "publish"),
+                        ("product-certification", "certify"),
+                    ):
+                        key = ExecutionKey(
+                            capability,
+                            identity["owner"]["id"],
+                            identity["id"],
+                            context.version,
+                            operation,
+                        )
+                        if store.related(key):
+                            raise ValueError(
+                                "Existing release reservation. Resume the original release before integration."
+                            )
+    if plan["downstream"]:
+        targets = release_targets(
+            root / plan["downstream"]["registry"], context.repository.split("/")[0]
+        )
+        if not targets:
+            raise ValueError("No enrolled downstream synchronization targets")
+        plan["downstream_targets"] = targets
+        if builtin:
+            plan["consumer_revisions"] = verify_pins(
+                context.repository.split("/")[0], targets, context.version, request
+            )
+    return dict(
+        plan,
+        state="verified"
+        if builtin or (certification_ready and publication_available)
+        else "planning-only",
+        execution_supported=builtin or (certification_ready and publication_available),
+        steps=release_steps(context, publication_available, certification_ready),
+        publication_supported=publication_available,
+        certification_ready=certification_ready,
+        default_branch=identity["default_branch"],
+        repository_id=identity["id"],
+        owner_id=identity["owner"]["id"],
+        language=language,
+        local_adapters=sorted(adapters(language)),
+        workflows=workflows,
+        ahead=comparison.get("ahead_by"),
+    )
+
+
+def revalidate(
+    provider: GitHub, context: ReleaseContext, approved: Record, *, integrated: bool = False
+) -> None:
+    """Permit only the exact approved target transition after integration."""
+    if not approved["execution_supported"]:
+        raise ValueError("Independent execution is unavailable")
+    current = preflight(provider, context.policy, context.source, context.revision, context=context)
+    expected = dict(approved, target_revision=context.revision, ahead=0) if integrated else approved
+    if current != expected:
+        raise ValueError("Release inputs changed after approval. Review a new plan.")
+    if request(f"{provider.base}/git/matching-refs/tags/{expected['tag']}"):
+        raise ValueError("Release tag conflict after approval")
+    context.recheck(Path.cwd(), include_quality=True)
+    if (
+        checkout(Path.cwd()) != context.revision
+        or provider.branch_revision(context.source) != context.revision
+        or provider.branch_revision(expected["target"]) != expected["target_revision"]
+    ):
+        raise ValueError("Source or target moved after release approval")

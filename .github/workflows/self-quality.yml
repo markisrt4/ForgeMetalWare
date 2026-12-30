@@ -48,9 +48,9 @@ jobs:
             .github/workflows/self-quality.yml
       - name: Install quality tools
         run: |
-          python -m pip install -e . ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
+          python -m pip install -e '.[incremental,parallel,performance]' ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
           sudo apt-get update
-          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz
+          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz pkg-config libgtest-dev libgmock-dev
       - name: Validate checkout
         run: |
           set -euo pipefail
@@ -70,11 +70,11 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install quality tools
-        run: python -m pip install -e . ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
+        run: python -m pip install -e '.[incremental,parallel,performance]' ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
       - name: Install native quality tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz
+          sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz pkg-config libgtest-dev libgmock-dev
           cmake --version
           doxygen --version
           dot -V

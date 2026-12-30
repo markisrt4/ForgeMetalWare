@@ -116,3 +116,31 @@ def test_concurrent_cache_and_recovery(tmp_path, monkeypatch):
     other = cache.key(["pytest"], 11)
     assert other and cache.record("pytest", other)
     assert cache.lookup("pytest", key) and cache.lookup("pytest", other)
+
+
+def test_snapshot_rechecks_same_size_edits_and_indirect_paths(tmp_path):
+    from unittest.mock import patch
+
+    import pytest
+
+    from forge_ci_engine.inputs import snapshot
+
+    path = tmp_path / "input"
+    path.write_bytes(b"one")
+    with patch("forge_ci_engine.inputs.subprocess.check_output", return_value=b"input\0"):
+        first = snapshot(tmp_path)
+        path.write_bytes(b"two")
+        assert snapshot(tmp_path) != first
+        path.rename(tmp_path / "real")
+        path.symlink_to("real")
+        with pytest.raises(ValueError):
+            snapshot(tmp_path)
+
+
+def test_pytest_allocation_is_part_of_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(stage_cache, "snapshot", lambda root: "files")
+    monkeypatch.setattr(stage_cache, "fingerprint", lambda root: "installed")
+    cache = stage_cache.StageCache(tmp_path, {"XDG_CACHE_HOME": str(tmp_path)})
+    command = ["python", "-m", "pytest"]
+    serial = cache.key(command, 0)
+    assert serial and serial != cache.key([*command, "-n", "2", "--dist", "loadscope"], 0)

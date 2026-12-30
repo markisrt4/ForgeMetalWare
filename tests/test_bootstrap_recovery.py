@@ -16,7 +16,7 @@ def _script(path: Path, body: str) -> None:
 
 
 @pytest.mark.parametrize("state", ["missing", "incomplete", "broken"])
-@pytest.mark.parametrize("provision_status", [0, 7])
+@pytest.mark.parametrize("provision_status", [0, 7, 11, 12])
 def test_bootstrap_rebuilds_and_rolls_back_on_provision_failure(
     tmp_path: Path, provision_status: int, state: str
 ) -> None:
@@ -62,13 +62,38 @@ else
 fi
 """,
     )
-    _script(tools / "provision", f"exit {provision_status}\n")
+    host_failure = provision_status in (11, 12)
+    _script(tools / "provision", f"exit {7 if provision_status == 7 else 0}\n")
+    home = tmp_path / "home"
+    runtime = home / ".local/share/forge-ci/runtime"
+    runtime.mkdir(parents=True)
+    (runtime / "pyvenv.cfg").touch()
+    (runtime / "bin").mkdir()
+    _script(
+        runtime / "bin/python",
+        """
+case "$*" in
+    *"pip install"*) exit 99 ;;
+    *"pip check"*) exit "$CHECK_STATUS" ;;
+    *"forge_ci.register_commands"*) exit "$REGISTER_STATUS" ;;
+esac
+exit 0
+""",
+    )
+    key = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()
+    baseline = old / f".forge-environment-{key}.sha256"
+    if host_failure:
+        _script(tools / "provision", f'echo qualified > "{baseline}"\n')
+
     env = {
         **os.environ,
         "PATH": f"{tools}:{os.environ['PATH']}",
         "QUALITY_PYTHON": str(tools / "base-python"),
         "FORGE_CI_DIST_REPOSITORY": "example/forge-ci-dist",
-        "FORGE_CI_REGISTER_COMMANDS": "0",
+        "HOME": str(home),
+        "FORGE_CI_REGISTER_COMMANDS": "1" if host_failure else "0",
+        "CHECK_STATUS": "11" if provision_status == 11 else "0",
+        "REGISTER_STATUS": "12" if provision_status == 12 else "0",
         "FORGE_TEST_TOOLS": str(tools),
     }
     result = subprocess.run(
@@ -79,7 +104,23 @@ fi
         check=False,
     )
     assert result.returncode == provision_status, result.stderr
-    if not provision_status:
+    if host_failure:
+        assert "Repository provisioning: qualified" in result.stdout
+        assert "Keeping newer" in result.stdout
+        assert "--host-only" in result.stderr
+        assert baseline.read_text() == "qualified\n"
+        assert not (old / "preserved").exists()
+        retry = subprocess.run(
+            ["bash", str(BOOTSTRAP), "0.10.4", str(repo), "--host-only"],
+            env={**env, "CHECK_STATUS": "0", "REGISTER_STATUS": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "Host registration: complete" in retry.stdout
+        assert baseline.read_text() == "qualified\n"
+    elif not provision_status:
+        assert "Host registration: disabled" in result.stdout
         assert (old / "pyvenv.cfg").read_text() == "new"
         assert not (old / "preserved").exists()
     elif state == "missing":

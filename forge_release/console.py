@@ -11,21 +11,21 @@ import tomllib
 from pathlib import Path
 
 from forge_core.clipboard import copy
-from forge_core.ecosystem import Record, profile
+from forge_core.ecosystem import Record
 from forge_core.platform import snapshot
 from forge_core.redaction import sanitize
-from forge_release.ecosystem import overview, promote, qualify
+from forge_release.ecosystem import overview
 from forge_release.evidence import (
     checkout,
     latest,
     record,
     require_local,
-    reserve,
     tooling,
     validate,
 )
-from forge_release.operations import approval, gate, monitor, submit_workflow
-from forge_release.provider import GitHub, Provider
+from forge_release.hosted_console import hosted as hosted  # noqa: PLC0414
+from forge_release.operations import approval
+from forge_release.provider import GitHub
 
 ACTIONS = (
     "dashboard",
@@ -45,7 +45,12 @@ ACTIONS = (
     "versions",
     "releases",
     "candidate",
+    "contract",
+    "configure-profile",
     "preflight",
+    "retire",
+    "publish-only",
+    "observe-publication",
     "prepare-release",
     "prepare-candidate",
     "release",
@@ -63,6 +68,9 @@ ACTIONS = (
 def options(arguments: list[str]) -> argparse.Namespace:
     """Parse management operations without changing legacy release arguments."""
     descriptions = {
+        "publish-only": "Approve publication of an already integrated, fully qualified independent product.",
+        "observe-publication": "Verify an existing receipt using --repository and --version without dispatch.",
+        "contract": "Inspect the local release contract and profile without contacting GitHub.",
         "prepare-candidate": (
             "Plan local version preparation with --bump or --version; "
             "apply only with the returned --approve token."
@@ -89,17 +97,26 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("action", choices=ACTIONS)
     parser.add_argument("--repository", "--repo", default="")
     parser.add_argument("--branch", default="")
+    parser.add_argument("--candidate-branch", help="Eligible destination for prepare-candidate")
     parser.add_argument("--revision", default="")
     parser.add_argument("--workflow", default="", help="Workflow filename")
     parser.add_argument("--run", type=int, action="append", default=[])
     parser.add_argument("--retry-run", type=int, help="Failed certification recovery run")
     parser.add_argument("--gate", type=int)
-    parser.add_argument("--timeout", type=int, default=900)
+    long_watch = action in {
+        "dashboard",
+        "release",
+        "prepare-release",
+        "resume-certification",
+        "resume",
+    }
+    parser.add_argument("--timeout", type=int, default=86400 if long_watch else 900)
     parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--consumer", action="append", default=[])
     parser.add_argument("--approve")
     parser.add_argument("--dist", type=Path, default=Path("dist"))
     parser.add_argument("--profile")
+    parser.add_argument("--distribution", default="", help="Distribution for configure-profile")
     parser.add_argument("--bump", choices=("patch", "minor", "major"))
     parser.add_argument("--version")
     parser.add_argument("--hosted", action="store_true")
@@ -117,9 +134,14 @@ def options(arguments: list[str]) -> argparse.Namespace:
         type=Path,
         help="Private shared key file for authenticated validation transfer",
     )
+    cleanup = parser.add_mutually_exclusive_group()
+    cleanup.add_argument("--apply", action="store_true")
+    cleanup.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(arguments)
+    if (args.apply or args.dry_run) and args.action != "retire":
+        parser.error("Cleanup options require retire")
     if args.retry_run is not None and args.action != "resume-certification":
         parser.error("--retry-run requires resume-certification")
     if (
@@ -169,198 +191,60 @@ def candidate(args: argparse.Namespace) -> Record:
     return result
 
 
-def hosted(provider: Provider, args: argparse.Namespace, policy: Record) -> Record:
-    """Run the same provider and authorization checks from either interface."""
-    action, repo = args.action, args.repository
-    if action == "workflows":
-        sha = args.revision or provider.revision(
-            args.branch or provider.identity()["default_branch"]
-        )
-        rows = []
-        for workflow in provider.workflows():
-            if args.workflow and Path(workflow["path"]).name != args.workflow:
-                continue
-            item = {key: workflow[key] for key in ("name", "path", "state")}
-            try:
-                item.update(provider.definition(workflow["path"], sha))
-            except (ValueError, OSError) as exc:
-                item["unavailable"] = str(exc)
-            rows.append(item)
-        return {"revision": sha, "workflows": rows}
-    if action == "releases":
-        return {
-            "releases": [
-                {k: r.get(k) for k in ("tag_name", "draft", "published_at", "html_url")}
-                for r in provider.releases()
-            ]
-        }
-    if action == "status":
-        rows = (
-            [provider.run(n) for n in args.run]
-            if args.run
-            else provider.runs(args.branch, args.revision, args.workflow)
-        )
-        if args.run:
-            rows = [
-                r
-                for r in rows
-                if (not args.revision or args.revision == r["head_sha"])
-                and (not args.branch or args.branch == r["head_branch"])
-                and (not args.workflow or Path(r["path"]).name == args.workflow)
-            ]
-        return {
-            "runs": [
-                {
-                    k: run.get(k)
-                    for k in (
-                        "id",
-                        "name",
-                        "path",
-                        "status",
-                        "conclusion",
-                        "head_branch",
-                        "head_sha",
-                        "run_started_at",
-                        "updated_at",
-                        "html_url",
-                    )
-                }
-                for run in rows
-            ]
-        }
-    if action == "resume-certification":
-        from forge_release.certification_recovery import resume_certification
-
-        return resume_certification(provider, args, policy)
-    if action == "dispatch":
-        if args.workflow in {"resume-release.yml"}:
-            raise ValueError("Use the dedicated release recovery path")
-        return submit_workflow(provider, args)
-    if action in {"resume", "watch"}:
-        if action == "resume":
-            saved = latest("watch", repo)
-            if not saved:
-                raise ValueError("No watch session for this repository")
-            args.run, args.revision = saved["runs"], saved["revision"]
-        return monitor(provider, repo, args.run, args.revision, args.timeout, args.json)
-    if action == "certify":
-        return qualify(args, policy, Path.cwd())
-    if action == "promote":
-        if not args.gate:
-            raise ValueError("Supply the package --gate")
-        return promote(args, policy, provider)
-    if action == "stage":
-        branch = policy.get("channels", {}).get("candidate")
-        if (
-            repo != policy.get("distribution")
-            or not branch
-            or not branch.startswith("channels/")
-            or branch == policy.get("channels", {}).get("stable")
-        ):
-            raise ValueError("Select a distinct candidate channel in the distribution profile")
-        require_local(repo, args.revision)
-        previous = provider.revision(branch)
-        approval(args, {"branch": branch, "previous": previous, "revision": args.revision})
-        if previous != args.revision:
-            provider.integrate(branch, args.revision)
-        if provider.revision(branch) != args.revision:
-            raise ValueError("Hosted candidate update not confirmed")
-        return {"channel": branch, "revision": args.revision}
-    if action in {"qualification", "integrate"}:
-        sha = args.revision
-        if not args.branch or not sha:
-            raise ValueError("Supply --branch and --revision")
-        if action == "qualification" and (not args.gate or not args.workflow):
-            raise ValueError("Supply --gate and --workflow")
-        local = require_local(repo, sha)
-        if action == "qualification":
-            run = gate(provider, args.gate, repo, sha, args.branch, args.workflow)
-            gates = {args.workflow: run["id"]}
-        else:
-            rules = policy.get("policy", {})
-            required = rules.get("qualification", [])
-            if (
-                policy.get("distribution") != repo
-                or not required
-                or len(set(required)) != len(required)
-            ):
-                raise ValueError("Integration requires an explicit matching qualification policy")
-            numbers = args.run
-            if len(required) == 1 and args.gate and args.workflow == required[0] and not numbers:
-                numbers = [args.gate]
-            elif args.gate or args.workflow:
-                raise ValueError("Use --run for multiple qualification workflows")
-            if len(numbers) != len(required) or len(set(numbers)) != len(required):
-                raise ValueError("Supply one distinct --run per required workflow, in policy order")
-            gates = {
-                workflow: gate(provider, number, repo, sha, args.branch, workflow)["id"]
-                for workflow, number in zip(required, numbers, strict=True)
-            }
-        if provider.revision(args.branch) != sha:
-            raise ValueError("Source branch moved")
-        result: Record = {"local": local, "gates": gates, "revision": sha}
-        if action == "integrate":
-            rules = policy.get("policy", {})
-            target = rules["branch"]
-            before = provider.revision(target)
-            approval(args, dict(result, target=target, previous=before))
-            if provider.revision(args.branch) != sha or provider.revision(target) != before:
-                raise ValueError("Source or target branch moved after approval")
-            if before != sha:
-                provider.integrate(target, sha)
-            if provider.revision(target) != sha:
-                raise ValueError("Integration not confirmed")
-            result["integrated"] = target
-        return result
-    if len(args.run) != 1 or args.run[0] < 1:
-        raise ValueError("Supply one positive --run")
-    number = args.run[0]
-    if action == "jobs":
-        return {
-            "jobs": [
-                {
-                    k: j.get(k)
-                    for k in (
-                        "id",
-                        "name",
-                        "status",
-                        "conclusion",
-                        "steps",
-                        "started_at",
-                        "completed_at",
-                    )
-                }
-                for j in provider.jobs(number)
-            ]
-        }
-    if action == "logs":
-        return {"logs": provider.logs(number)}
-    if action == "artifacts":
-        return {"artifacts": provider.artifacts(number)}
-    if action in {"cancel", "rerun"}:
-        run = provider.run(number)
-        if action == "rerun" and (
-            run["conclusion"] != "failure"
-            or run["path"].endswith(("package-release.yml", "resume-release.yml"))
-        ):
-            raise ValueError("Only failed non-publication runs can be retried")
-        operation = {"run": number, "attempt": run["run_attempt"], "revision": run["head_sha"]}
-        token = approval(args, operation)
-        reserve(token)
-        record("operation", token, dict(operation, state="pending"))
-        provider.control(number, action)
-        return dict(operation, state="requested")
-    raise ValueError("Unknown hosted action")
-
-
 def execute(args: argparse.Namespace) -> Record:
-    """Resolve explicit profile selection and keep standalone operations offline."""
+    """Discover product policy only for release planning and execution."""
+    from forge_release.contracts import FILENAME
+
+    if args.action == "configure-profile":
+        from forge_release.profile_setup import configure
+
+        return configure(args, Path.cwd())
+    if args.action == "retire":
+        from forge_release.discovery import resolve
+        from forge_release.retirement import retire
+
+        candidate_context = resolve(Path.cwd(), args.profile, args.repository)
+        args.repository = candidate_context.repository
+        return retire(GitHub(args.repository), candidate_context, args)
+    if args.action == "publish-only":
+        from forge_release.product_publication import publish_product
+
+        return publish_product(args)
+    if args.action == "observe-publication":
+        from forge_release.product_publication import observe_product
+
+        if not args.repository or not args.version:
+            raise ValueError("Supply --repository and --version for the original publication")
+        return observe_product(GitHub(args.repository), args.version, args.timeout, args.json)
+    local = Path.cwd() / FILENAME
+    has_contract = local.exists() or local.is_symlink()
+    if has_contract and args.action == "dispatch":
+        from forge_release.discovery import resolve
+
+        product = resolve(Path.cwd(), args.profile)
+        if (
+            not args.repository or args.repository == product.repository
+        ) and args.workflow == product.contract["publication"]["workflow"]:
+            raise ValueError("Use publish-only for the declared publication workflow")
+    if has_contract and args.action == "package":
+        raise ValueError(
+            "Independent packaging operations are unavailable. Use forge-release contract."
+        )
     if args.action == "prepare-candidate":
         from forge_release.candidate_prepare import prepare_candidate
 
         return prepare_candidate(args, Path.cwd())
-    policy = profile(args.profile)
-    args.repository = args.repository or policy.get("distribution", "")
+    from forge_release.discovery import command_policy
+
+    context, policy = command_policy(args, Path.cwd(), has_contract)
+    if context is not None and args.action == "contract":
+        from forge_release.discovery import diagnostics
+
+        return diagnostics(Path.cwd(), context)
+    if context is not None and args.action == "candidate":
+        if checkout(Path.cwd()) != context.revision:
+            raise ValueError("Candidate checkout changed")
+        return dict(context.describe(), state="unknown", tooling=tooling())
     if args.revision and not re.fullmatch("[0-9a-f]{40}", args.revision):
         raise ValueError("Expected a full lowercase commit SHA")
     if args.action == "versions":
@@ -376,22 +260,27 @@ def execute(args: argparse.Namespace) -> Record:
     if not args.repository:
         raise ValueError("Specify --repository owner/name or select a hosted --profile")
     provider = GitHub(args.repository)
-    if args.action in {"preflight", "prepare-release", "release"}:
-        from forge_release.dashboard import git_context
+    if context is not None:
         from forge_release.preflight import preflight
 
-        git_context(args)
         if checkout(Path.cwd()) != args.revision:
             raise ValueError("Checkout differs from requested release revision")
         if args.action in {"prepare-release", "release"}:
             from forge_release.orchestrate import qualify_and_integrate
+            from forge_release.retirement import automatic_cleanup
 
-            return qualify_and_integrate(provider, args, policy)
-        result = preflight(provider, policy, args.branch, args.revision)
+            return automatic_cleanup(
+                provider,
+                context,
+                args,
+                qualify_and_integrate(provider, args, policy, context=context),
+            )
+        result = preflight(provider, policy, args.branch, args.revision, context=context)
         from forge_release.qualification import qualification_plan
 
+        result["required_workflows"] = result["qualification"]
         result["qualification"] = qualification_plan(
-            provider, policy, args.repository, args.branch, args.revision
+            provider, policy, args.repository, args.branch, args.revision, context=context
         )
         return result
     if args.action == "validate":
@@ -415,6 +304,20 @@ def console(arguments: list[str]) -> int:
     """Emit sanitized reports and preserve operational failures across restarts."""
     args = options(arguments or ["dashboard"])
     try:
+        if args.action in {
+            "dashboard",
+            "advanced-dashboard",
+            "release",
+            "prepare-release",
+            "prepare-candidate",
+            "preflight",
+            "contract",
+            "retire",
+            "publish-only",
+        }:
+            from forge_release.profile_setup import choose
+
+            choose(args, Path.cwd())
         if args.action == "dashboard":
             from forge_release.simple_ui import simple_dashboard
 
@@ -423,11 +326,42 @@ def console(arguments: list[str]) -> int:
             from forge_release.dashboard import dashboard
 
             return dashboard(args)
-        result = execute(args)
+        from forge_core.terminal import enabled
+        from forge_release.operations import ApprovalRequired
+
+        try:
+            result = execute(args)
+        except ApprovalRequired as challenge:
+            if (
+                not challenge.plan
+                or not challenge.token
+                or args.approve is not None
+                or args.json
+                or not sys.stdin.isatty()
+                or not enabled()
+            ):
+                raise
+            print(sanitize(challenge.plan))
+            if input("Approve this exact plan [y/N]? ").strip().lower() != "y":
+                print("Cancelled before submission.")
+                return 1
+            args.approve = challenge.token
+            result = execute(args)
         output = json.dumps(result, indent=None if args.json else 2)
         if not args.json and "logs" in result:
             output = result["logs"]
-        print(output)
+        if (
+            args.action in {"release", "prepare-release", "resume-certification"}
+            and not args.json
+            and enabled()
+        ):
+            from rich.console import Console
+
+            from forge_release.simple_ui import show_result
+
+            show_result(Console(), result)
+        else:
+            print(output)
         if args.clipboard:
             copy(output.encode())
         state = result.get("state")
@@ -447,7 +381,7 @@ def console(arguments: list[str]) -> int:
         subprocess.SubprocessError,
     ) as exc:
         message = sanitize(str(exc))
-        if args.repository:
+        if args.repository and args.action not in {"contract", "preflight"}:
             record("failure", args.repository, {"action": args.action, "error": message})
         if args.json:
             print(json.dumps({"state": "failed", "error": message}))

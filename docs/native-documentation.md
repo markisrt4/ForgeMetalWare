@@ -16,8 +16,13 @@ profile = "development"
 Both profiles enforce documentation for classes, functions, members, named
 parameters and non-void results. Development excludes private declarations.
 Release includes private declarations. The release validation profile always
-selects release enforcement. Both use Doxygen's `WARN_AS_ERROR = FAIL_ON_WARNINGS`
-and a separate XML inventory so a warning cannot hide unrelated omissions.
+selects release enforcement. Forge runs the XML inventory even when Doxygen
+reports warnings. The CLI applies the existing `[severity]` policy. Set
+`documentation = "error"` and `annotations = "error"` for a strict gate.
+The CLI defaults both to `"warning"`. Opt-in CMake enforcement without
+an explicit severity table uses `WARN_AS_ERROR = FAIL_ON_WARNINGS`.
+Generator failures, unsafe inputs and unresolved `FORGE_DOC_REQUIRED`
+markers always block validation.
 
 ```cpp
 /** Return an indexed reading.
@@ -36,7 +41,9 @@ under the build directory.
 
 A successful validation stores a per-profile fingerprint of source paths and
 contents, effective configuration, validator code and Doxygen identity.
-Included configurations, filters and environment substitutions bypass reuse.
+Full and Release qualification, HTML builds, `--force`, `--no-cache-results`
+and unknown input identities bypass reuse. Included configurations, external
+filters, snippets and environment substitutions also bypass reuse.
 Use `forge-ci docs --force` for external inputs such as documentation snippets.
 
 ## Optional CMake build gate
@@ -60,7 +67,7 @@ endif()
 ```
 
 Omit PROFILE to use the TOML policy. The shared forge_documentation target
-checks the fingerprint on each build, including when no compilation is needed.
+runs even when no compilation is needed. CMake release scope checks afresh.
 It writes under the CMake binary directory. Leave the module unset for normal
 consumer builds. Keep the include out of installed package configuration.
 Neither Python nor Doxygen is a link or runtime dependency.

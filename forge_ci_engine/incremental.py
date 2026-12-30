@@ -83,6 +83,7 @@ class PytestRun:
         self.key: str | None = None
         self.reason = "fresh run"
         self.overhead = 0.0
+        self.statistics: dict[str, object] = {}
         self.previous = 0
 
     def restore(self, previous: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -225,6 +226,15 @@ class PytestRun:
         except ERRORS:
             self.reason = "incomplete or unavailable evidence"
         overhead = self.overhead + time.monotonic() - start
+        self.statistics = {
+            "stage": "pytest",
+            "executed": len(events["start"]),
+            "reused": len(reused),
+            "invalidated": max(0, self.previous - len(reused)),
+            "reason": self.reason,
+            "cache_seconds": overhead,
+            "saved": saved,
+        }
         failures = {name.rsplit(" (", 1)[0] for name in events["fail"]}
         return (
             f"Pytest: executed={len(events['start'])} reused={len(reused)} "

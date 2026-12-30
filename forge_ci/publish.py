@@ -58,7 +58,12 @@ def snapshot(root: Path) -> tuple[bytes, bytes]:
     return changes, git(root, "diff", "--binary", "HEAD", "--")
 
 
-def existing_snapshot(root: Path) -> tuple[bytes, bytes]:
+def staging_paths(opaque: tuple[str, ...]) -> list[str]:
+    """Keep opaque entries from the index during maintenance."""
+    return [".", *(f":(top,exclude,literal){name}" for name in opaque)]
+
+
+def existing_snapshot(root: Path, *, gitlinks: tuple[str, ...] = ()) -> tuple[bytes, bytes]:
     """Capture final working tree contents without staging the real index."""
     if git(root, "ls-files", "--unmerged", "-z"):
         raise ValueError("Unresolved merge conflicts cannot be published")
@@ -68,10 +73,10 @@ def existing_snapshot(root: Path) -> tuple[bytes, bytes]:
         env = dict(os.environ)
         env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
         git(root, "read-tree", index_tree.decode("ascii"), env=env)
-        git(root, "add", "-A", "--", ".", env=env)
+        git(root, "add", "-A", "--", *staging_paths(gitlinks), env=env)
         tree = git(root, "write-tree", env=env).strip()
         diff = git(root, "diff", "--binary", "--no-renames", "HEAD", tree.decode("ascii"), "--")
-        git(root, "add", "-A", "--", ".", env=env)
+        git(root, "add", "-A", "--", *staging_paths(gitlinks), env=env)
         if git(root, "write-tree", env=env).strip() != tree:
             raise ValueError("Working tree changed during snapshot")
     if status(root) != changes or git(root, "write-tree").strip() != index_tree:
@@ -127,12 +132,15 @@ def record_corrections(root: Path) -> None:
 class Publication:
     """Guard a single correction and validation transaction."""
 
-    def __init__(self, root: Path, *, include_existing: bool = False) -> None:
+    def __init__(
+        self, root: Path, *, include_existing: bool = False, gitlinks: tuple[str, ...] = ()
+    ) -> None:
+        self.gitlinks = gitlinks
         self.root = root
         self.include_existing = include_existing
         original = identity(root)
         if include_existing:
-            existing_snapshot(root)
+            existing_snapshot(root, gitlinks=gitlinks)
         elif status(root) and not resumable(root):
             raise ValueError("fix --push requires a clean working tree or recorded corrections")
         branch = os.fsdecode(original[0]).removeprefix("refs/heads/")
@@ -166,7 +174,9 @@ class Publication:
 
     def snapshot(self) -> tuple[bytes, bytes]:
         """Select the snapshot policy for this transaction."""
-        return existing_snapshot(self.root) if self.include_existing else snapshot(self.root)
+        if self.include_existing:
+            return existing_snapshot(self.root, gitlinks=self.gitlinks)
+        return snapshot(self.root)
 
     def capture(self) -> None:
         """Record the exact contents before read-only validation."""
@@ -198,7 +208,7 @@ class Publication:
         diff_args = ["diff", "--binary"]
         if self.include_existing:
             diff_args.append("--no-renames")
-            git(root, "add", "-A", "--", ".")
+            git(root, "add", "-A", "--", *staging_paths(self.gitlinks))
         else:
             paths = [os.fsdecode(entry[3:]) for entry in corrected[0].split(b"\0") if entry]
             git(root, "--literal-pathspecs", "add", "--", *paths)

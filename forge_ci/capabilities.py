@@ -51,9 +51,13 @@ NATIVE = {
     "cpp-naming",
     "setup-tools",
 }
+NATIVE_ACTIONS = NATIVE | {
+    "quality", "static", "init", "policy-preflight", "sync-tools", "create-env",
+}
 STAGES = frozenset(MANDATORY_STAGES)
 REPORTS = ("size", "architecture", "responsibility")
 SPECIAL = (
+    "version",
     "docs-generate",
     "capabilities",
     "governance",
@@ -88,12 +92,18 @@ def language(root: Path) -> str:
 def inventory(kind: str) -> dict[str, str]:
     """Describe adapter coverage, leaving project-specific checks to doctor."""
     result = {}
+    grammars = ("c", "cpp") if kind == "mixed" else (kind,)
     for action in (*QUALITY_ACTIONS, *SPECIAL):
         status = "supported"
         if action == "governance" and not all(shutil.which(t) for t in ("gitleaks", "trivy")):
             status = "missing_prerequisites"
         elif action == "docs-generate":
-            status = "partial" if kind in {"cpp", "mixed"} else "inapplicable"
+            if kind not in {"cpp", "mixed"}:
+                status = "inapplicable"
+            elif not shutil.which("clang++"):
+                status = "missing_prerequisites"
+        elif action in {"docs", "docs-build"} and kind in {"c", "cpp"} and not shutil.which("doxygen"):
+            status = "missing_prerequisites"
         elif action == "cpp-naming" and kind != "cpp":
             status = "inapplicable"
         elif action in REPORTS:
@@ -105,7 +115,7 @@ def inventory(kind: str) -> dict[str, str]:
                     importlib.util.find_spec(name) is None
                     for name in (
                         "tree_sitter",
-                        "tree_sitter_c" if kind == "c" else "tree_sitter_cpp",
+                        *(f"tree_sitter_{grammar}" for grammar in grammars),
                     )
                 )
             ):
@@ -113,7 +123,7 @@ def inventory(kind: str) -> dict[str, str]:
         elif (
             kind in {"cpp", "c"}
             and action in QUALITY_ACTIONS
-            and action not in NATIVE | {"quality", "static", "init", "sync-tools", "create-env"}
+            and action not in NATIVE_ACTIONS
         ):
             status = "unimplemented"
         elif (
@@ -125,7 +135,7 @@ def inventory(kind: str) -> dict[str, str]:
         elif (
             kind == "mixed"
             and action in QUALITY_ACTIONS
-            and action not in NATIVE | {"quality", "static"}
+            and action not in NATIVE_ACTIONS
         ):
             status = "partial"
         elif kind in {"cpp", "c"} and action in {"metrics", "dependencies"}:

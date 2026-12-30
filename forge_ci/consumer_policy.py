@@ -3,22 +3,21 @@
 import argparse
 import copy
 import json
-import os
 import re
-import stat
-import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any, NoReturn
 
-from forge_ci.native_policy import parse_native_policy
+from forge_ci.consumer_filesystem import replace_checked
+from forge_ci.native_policy import NativePolicy, parse_native_policy
 from forge_ci.policy import (
     DEFAULT_MODULE_LIMIT,
     MANDATORY_STAGES,
     POLICY_VERSION,
+    TOOL_VERSIONS,
     validate_severity,
 )
-from forge_ci.python_policy import parse_python_policy
+from forge_ci.python_policy import PythonPolicy, parse_python_policy
 from forge_ci_engine.source_scope import scope_settings, validation_scope
 
 NATIVE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
@@ -36,7 +35,16 @@ def preflight_policy(
     root: Path, settings: dict[str, Any], *, planned_manifest: bool = False
 ) -> None:
     """Use the same language-specific policy parsers as quality execution."""
+    _parse_policy(root, settings, planned_manifest=planned_manifest, action="validate")
+
+
+def _parse_policy(
+    root: Path, settings: dict[str, Any], *, planned_manifest: bool, action: str
+) -> tuple[PythonPolicy | None, NativePolicy | None]:
     from forge_ci.consumer import safe_inputs, validate_settings
+
+    python = None
+    native = None
 
     config = copy.deepcopy(settings)
     scope_settings(config.pop("scope", {}))
@@ -59,8 +67,13 @@ def preflight_policy(
         if language == "mixed":
             python_config.pop("native", None)
         python_config["language"] = "python"
-        parse_python_policy(
-            root, python_config, parser, severity=severity, planned_manifest=planned_manifest
+        python = parse_python_policy(
+            root,
+            python_config,
+            parser,
+            action=action,
+            severity=severity,
+            planned_manifest=planned_manifest,
         )
         quality = settings.get("quality", {})
         for name in quality.get("module_roots") or [quality.get("module_root", ".")]:
@@ -81,7 +94,64 @@ def preflight_policy(
             if language == "mixed"
             else config
         )
-        parse_native_policy(root, native_config, parser)
+        native = parse_native_policy(root, native_config, parser)
+    return python, native
+
+
+def provisioning_inputs(root: Path, settings: dict[str, Any]) -> dict[str, Any]:
+    """Project the validated setup plan onto requirements shared by both setup modes."""
+    from forge_ci.consumer import hooks
+    from forge_ci.provision import configured_arguments, tool_requirements
+    from forge_ci.revisions import selected_extras
+
+    # Direct setup can select extras on the command line. Its actual selection
+    # is bound separately, including the distinction between tool-only and [].
+    extras = selected_extras(root, config=settings)
+    consumer = settings.get("consumer", {})
+    config: dict[str, Any] = {**settings, "consumer": {**consumer, "extras": list(extras)}}
+    legacy = "schema_version" not in settings
+    if legacy:
+        config["schema_version"] = 1
+        config.setdefault("language", "python")
+    python, native = _parse_policy(root, config, planned_manifest=legacy, action="setup")
+    inputs: dict[str, Any] = {
+        "schema": settings.get("schema_version"),
+        "language": config["language"],
+        "profile": config.get("profile", "library"),
+        "extras": extras,
+        "setup": hooks(consumer, "setup"),
+        "pins": TOOL_VERSIONS,
+    }
+    if "provision" in consumer:
+        provision = consumer["provision"]
+        inputs["provision"] = {
+            "standard": configured_arguments(provision, termux=False),
+            "termux": configured_arguments(provision, termux=True),
+            "checkout_import": provision.get("checkout_import"),
+        }
+    if python:
+        docs = config.get("documentation", {})
+        inputs.update(
+            tools=tool_requirements(python.testing, build=python.requires_build),
+            constraints=python.provisioning.get("constraints"),
+            termux_no_deps=python.provisioning.get("termux_no_deps", False),
+            doxygen=docs.get("doxygen_generate", False),
+            doxygen_version=docs.get("doxygen_version"),
+        )
+    if native:
+        testing = native.variants[0].get("testing", {})
+        inputs.update(
+            gtest=testing.get("gtest", "off"),
+            gmock=testing.get("gmock", False),
+            native_docs=native.documentation is not None,
+            toolchains=sorted(
+                {
+                    (variant.get("compiler", "default"), variant.get("sanitizer", "none"))
+                    for variant in native.variants
+                }
+            ),
+        )
+    return inputs
 
 
 def defaults(
@@ -248,23 +318,6 @@ def _create_exclusive(path: Path, content: str) -> None:
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-
-
-def _replace(path: Path, original: str, content: str) -> None:
-    """Atomically update a policy only if its original bytes still match."""
-    if path.is_symlink() or path.read_text(encoding="utf-8") != original:
-        raise ValueError("Consumer policy changed during initialization; retry")
-    mode = stat.S_IMODE(path.stat().st_mode)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as stream:
-        temporary = Path(stream.name)
-        stream.write(content)
-    try:
-        temporary.chmod(mode)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def minimal_manifest(root: Path, roots: list[str], profile: str) -> str:
@@ -442,7 +495,7 @@ def initialize(root: Path, *, dry_run: bool = False, **options: Any) -> int:
         if original is None:
             _create_exclusive(config, content)
         elif original != content:
-            _replace(config, original, content)
+            replace_checked(config, original, content)
     except BaseException:
         for path in created:
             path.unlink(missing_ok=True)

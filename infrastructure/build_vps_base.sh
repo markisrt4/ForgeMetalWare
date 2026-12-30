@@ -31,7 +31,7 @@ RUN python -m venv /opt/quality
 RUN /opt/quality/bin/python -m pip install --upgrade pip
 RUN /opt/quality/bin/python -m pip install ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 setuptools==80.9.0 wheel==0.45.1
 EOF
-    podman build --pull=missing --memory=768m --cpu-period=100000 --cpu-quota=100000 --tag "localhost/forge-types-cache:forge-ci-py$version" "$work"
+    podman build --label "org.forge.source=$revision" --pull=missing --memory=768m --cpu-period=100000 --cpu-quota=100000 --tag "localhost/forge-types-cache:forge-ci-py$version" "$work"
     exit 0
 fi
 git init -q "$work/seed"
@@ -69,5 +69,5 @@ RUN ln -s /opt/node/bin/node /usr/local/bin/node
 RUN node --version
 EOF
 fi
-podman build --pull=missing --memory=768m --cpu-period=100000 --cpu-quota=100000 --tag "localhost/forge-types-cache:${repo,,}-py$version" "$work"
+podman build --label "org.forge.source=$revision" --pull=missing --memory=768m --cpu-period=100000 --cpu-quota=100000 --tag "localhost/forge-types-cache:${repo,,}-py$version" "$work"
 REMOTE

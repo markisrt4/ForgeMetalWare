@@ -58,7 +58,11 @@ def test_reports(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_upgrade(tmp_path: Path) -> None:
-    files = consumer_files("src", "interfaces", "example/dist", "0.12.1", manifest="a" * 64)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1.0.0"\n')
+    files = consumer_files(
+        "src", "interfaces", "example/dist", "0.12.1", manifest="a" * 64, quality_extras=[]
+    )
     for name, content in files.items():
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,6 +81,8 @@ def test_upgrade(tmp_path: Path) -> None:
     assert consumer.main(tmp_path, ["sync"]) == 1
     assert installer.read_text().endswith("# local customization\n")
     installer.write_text(legacy)
+    assert consumer.main(tmp_path, ["sync", "--dry-run"]) == 0
+    assert installer.read_text() == legacy
     assert consumer.main(tmp_path, ["sync"]) == 0
     assert installer.read_text() == current
     assets = tmp_path / "assets"
@@ -86,17 +92,23 @@ def test_upgrade(tmp_path: Path) -> None:
         (assets / name).write_bytes(b"fixture")
         manifest += hashlib.sha256(b"fixture").hexdigest() + "  " + name + "\n"
     (assets / "SHA256SUMS").write_text(manifest)
-    args = ["upgrade", "--offline", str(assets), "--version", "0.13.0", "--manifest-sha256"]
+    args = ["upgrade", "--locked", "--offline", str(assets), "--version", "0.13.0", "--manifest-sha256"]
     assert consumer.main(tmp_path, [*args, "b" * 64]) == 1
     assert lock.read_bytes() == before
     args.append(hashlib.sha256(manifest.encode()).hexdigest())
-    consumer.main(tmp_path, [*args, "--dry-run"])
+    assert consumer.main(tmp_path, [*args, "--dry-run"]) == 0
     assert lock.read_bytes() == before
     assert consumer.main(tmp_path, [*args, "--version", "../unsafe"]) == 1
     assert lock.read_bytes() == before
     assert consumer.main(tmp_path, args) == 0
     assert "0.13.0" in lock.read_text()
-    assert consumer.main(tmp_path, ["certify", "--offline", str(assets)]) == 0
+    assert (lock.parent / "forge.lock.0.12.1.bak").read_bytes() == before
+    for action in ("verify", "certify"):
+        assert consumer.main(tmp_path, [action, "--offline", str(assets)]) == 0
+    (assets / "bootstrap_quality.sh").write_text("tampered")
+    assert consumer.main(tmp_path, ["verify", "--offline", str(assets)]) == 1
+    with pytest.raises(SystemExit):
+        consumer.main(tmp_path, [item for item in args if item != "--locked"])
 
 
 def test_registry() -> None:
@@ -134,44 +146,38 @@ def test_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     build = tmp_path / "build"
     reply = build / ".cmake/api/v1/reply"
     reply.mkdir(parents=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/a.cpp").touch()
+    query = build / ".cmake/api/v1/query/codemodel-v2"
+    query.parent.mkdir()
+    query.touch()
+    targets = []
+    tests = []
+    for name in ("a", "b"):
+        (build / name).touch()
+        targets.append({"id": name, "jsonFile": name})
+        (reply / name).write_text(json.dumps({
+            "type": "EXECUTABLE", "id": name,
+            "sources": [{"path": f"tests/{name}.cpp"}],
+            "artifacts": [{"path": name}],
+        }))
+        tests.append({"name": name, "properties": [], "state": "available",
+                      "command": [str(build / name)]})
+    (reply / "model").write_text(json.dumps({
+        "paths": {"source": str(tmp_path), "build": str(build)},
+        "configurations": [{"name": "Debug", "targets": targets}],
+    }))
     (reply / "index-a.json").write_text(
         json.dumps({"reply": {"codemodel-v2": {"jsonFile": "model"}}})
     )
-    (reply / "model").write_text(
-        json.dumps(
-            {
-                "paths": {"source": str(tmp_path)},
-                "configurations": [{"name": "Debug", "targets": [{"jsonFile": "test"}]}],
-            }
-        )
-    )
-    (reply / "test").write_text(
-        json.dumps(
-            {
-                "type": "EXECUTABLE",
-                "sources": [{"path": "tests/a.cpp"}],
-                "artifacts": [{"path": "a"}],
-            }
-        )
-    )
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/a.cpp").touch()
+    (build / ".forge-toolchain").touch()
 
     def output(command: list[str], **kwargs: object) -> bytes:
-        if command[0] == "ctest":
-            return json.dumps(
-                {
-                    "tests": [
-                        {"name": n, "properties": [], "command": [str(build / n)]}
-                        for n in ("a", "b")
-                    ]
-                }
-            ).encode()
         return b"tests/a.cpp\0" if command[1] == "diff" else b""
 
     monkeypatch.setattr(subprocess, "check_output", output)
-    assert selected_tests(tmp_path, build, "ctest", "Debug") == ["a"]
-    assert selected_tests(tmp_path, build, "ctest", "Release") == []
+    assert selected_tests(tmp_path, build, tests, "Debug", tmp_path) == ["a"]
+    assert selected_tests(tmp_path, build, tests, "Release", tmp_path) == []
 
 
 def test_governance_missing(
@@ -194,7 +200,10 @@ def test_special_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(consumer, "setup", lambda root: 0)
     for action in (*SPECIAL, "size", "architecture"):
-        if action == "consumer-setup":
+        if action == "version":
+            monkeypatch.setattr("forge_ci.environment_health.report_version", lambda root: 0)
+            assert dispatch(tmp_path, action, []) == 0
+        elif action == "consumer-setup":
             assert dispatch(tmp_path, action, []) == 0
         else:
             with pytest.raises(SystemExit) as result:

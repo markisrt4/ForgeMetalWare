@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 
 def git_source(url: str, *, declaration: bool = False) -> str:
@@ -49,3 +49,19 @@ def local_path(url: str) -> Path:
     ):
         raise ValueError("Invalid local package URL")
     return path.resolve()
+
+
+def wheel_source(url: str) -> tuple[str, str]:
+    """Require a credential-free HTTPS wheel URL and an exact SHA-256 pin."""
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or not parsed.path.endswith(".whl")
+        or not re.fullmatch(r"sha256=[0-9a-fA-F]{64}", parsed.fragment)
+    ):
+        raise ValueError("Expected HTTPS wheel URL with SHA-256 pin")
+    return urlunsplit(parsed._replace(fragment="")), parsed.fragment[7:].lower()
