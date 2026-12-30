@@ -101,7 +101,7 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--revision", default="")
     parser.add_argument("--workflow", default="", help="Workflow filename")
     parser.add_argument("--run", type=int, action="append", default=[])
-    parser.add_argument("--retry-run", type=int, help="Failed certification recovery run")
+    parser.add_argument("--retry-run", type=int, help="Failed certification recovery or independent publication run")
     parser.add_argument("--gate", type=int)
     long_watch = action in {
         "dashboard",
@@ -142,8 +142,8 @@ def options(arguments: list[str]) -> argparse.Namespace:
     args = parser.parse_args(arguments)
     if (args.apply or args.dry_run) and args.action != "retire":
         parser.error("Cleanup options require retire")
-    if args.retry_run is not None and args.action != "resume-certification":
-        parser.error("--retry-run requires resume-certification")
+    if args.retry_run is not None and args.action not in {"resume-certification", "publish-only"}:
+        parser.error("--retry-run requires resume-certification or publish-only")
     if (
         args.force or args.export_evidence or args.import_evidence or args.evidence_key
     ) and args.action != "validate":
