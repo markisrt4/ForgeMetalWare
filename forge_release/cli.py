@@ -44,6 +44,8 @@ def verify_candidate(directory: Path, version: str, sha: str) -> str:
     ]
     if any(not (directory / name).is_file() or (directory / name).is_symlink() for name in files):
         raise ValueError("Missing or unsafe package candidate")
+    if directory.is_symlink() or {p.name for p in directory.iterdir()} != set(files):
+        raise ValueError("Unexpected release assets")
     if (directory / "REVISION").read_text().strip() != sha:
         raise ValueError("Candidate revision mismatch")
     verify_checksums(directory, version)

@@ -24,6 +24,8 @@ def verify_checksums(directory: Path, version: str, *, manifest: str | None = No
         if name in entries:
             raise ValueError("Duplicate release checksum entry")
         entries[name] = digest
+    if set(entries) != expected:
+        raise ValueError("Unexpected release checksum inventory")
     for name in sorted(expected):
         with (directory / name).open("rb") as stream:
             actual = hashlib.file_digest(stream, "sha256").hexdigest()

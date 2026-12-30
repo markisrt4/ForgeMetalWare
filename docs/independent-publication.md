@@ -123,3 +123,25 @@ The plan supplies repository, revision, version, tag, publication workflow
 and ordered artifact IDs and filenames. Generation grants no authorization.
 Local Forge CI package candidates retain their two-line checksum format
 and separate REVISION file.
+
+### Save verified assets locally
+
+```sh
+forge-release observe-publication --repository OWNER/PRODUCT --version X.Y.Z --materialize ./verified --json
+```
+
+Use an absent destination under an existing trusted directory without symlink
+components. The original approval and execution reservation are required.
+Forge streams into a private sibling directory and checks the run, prior
+receipt and complete local inventory before an exclusive atomic rename.
+The destination contains only the payloads and both release metadata files.
+Nothing is extracted or executed. Linux and macOS require filesystem support
+for exclusive rename. Unsupported systems fail closed.
+
+The JSON result and publication observation include a materialization receipt
+with the destination, release identity, run, request and fingerprint of the
+verified asset evidence. The original verification record remains independent
+of the destination. A process interruption can leave a private staging tree
+or a complete directory before the observation is recorded. Inspect existing
+files and repeat observation with a fresh path. Never republish for recovery.
+Omit the option for the existing verification-only behavior.

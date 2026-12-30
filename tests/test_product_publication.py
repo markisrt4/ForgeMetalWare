@@ -238,7 +238,11 @@ def test_unregistered_default_workflow(hosted) -> None:
         "checksums",
     ],
 )
-def test_anchored_assets(hosted, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+def test_anchored_assets(
+    hosted, monkeypatch: pytest.MonkeyPatch, failure: str, tmp_path: Path
+) -> None:
+    from forge_release.materialization import install, staging, verify_local
+
     provider, plan, _row = hosted
     provider.releases.return_value = [
         {
@@ -302,17 +306,34 @@ def test_anchored_assets(hosted, monkeypatch: pytest.MonkeyPatch, failure: str) 
         bodies[FILES["wheel"]] = b"WRONG"
     monkeypatch.setattr(assets, "pages", Mock(return_value=rows))
 
-    def read(provider, asset, *, metadata=False):
+    def read(provider, asset, *, metadata=False, sink=None):
         body = bodies[asset["name"]]
+        if sink is not None:
+            sink.write(body)
         return digest(body), body if metadata else b""
 
     monkeypatch.setattr(assets, "stream_asset", read)
+    target = tmp_path / "verified"
     if failure:
-        with pytest.raises(ValueError):
-            assets.verify_assets(provider, plan, 17, "token")
+        with pytest.raises(ValueError), staging(target) as stage:
+            assets.verify_assets(provider, plan, 17, "token", stage=stage)
+        assert not target.exists() and not list(tmp_path.glob(".forge-assets-*"))
     else:
         verified = assets.verify_assets(provider, plan, 17, "token")
         assert verified["provenance"]["verified"] and len(verified["assets"]) == 3
+        with staging(target) as stage:
+            assert stage is not None
+            assert assets.verify_assets(provider, plan, 17, "token", stage=stage) == verified
+            assert not target.exists()
+            install(stage, target, verified)
+        assert {p.name: p.read_bytes() for p in target.iterdir()} == bodies
+        (target / "extra").touch()
+        with pytest.raises(ValueError, match="inventory"):
+            verify_local(target, verified)
+        (target / "extra").unlink()
+        (target / FILES["wheel"]).write_bytes(b"WRONG")
+        with pytest.raises(ValueError, match="mismatch"):
+            verify_local(target, verified)
 
 
 @pytest.mark.parametrize(
@@ -591,3 +612,48 @@ def test_generate_product_metadata(hosted, tmp_path: Path) -> None:
     (root / "extra").touch()
     with pytest.raises(ValueError, match="inventory"):
         generate(root, plan, 17, "token")
+
+
+def test_exclusive_materialization(tmp_path: Path) -> None:
+    """Reject aliases and never replace a destination created during download."""
+    from forge_release.materialization import install, staging
+
+    target = tmp_path / "saved"
+    target.symlink_to(tmp_path / "absent")
+    with pytest.raises(FileExistsError), staging(target):
+        pytest.fail("accepted a dangling symlink")
+    target.unlink()
+    with pytest.raises(FileExistsError), staging(target) as stage:
+        assert stage is not None
+        rows = []
+        for filename in ("wheel", assets.CHECKSUMS, assets.MANIFEST):
+            (stage / filename).write_bytes(b"x")
+            rows.append({"file": filename, "size": 1, "sha256": digest(b"x")})
+        target.mkdir()
+        verified = {"assets": rows[:1], "checksums": rows[1], "provenance": rows[2]}
+        install(stage, target, verified)
+    assert target.is_dir() and not list(target.iterdir())
+    assert not list(tmp_path.glob(".forge-assets-*"))
+    with pytest.raises(SystemExit):
+        options(["publish-only", "--materialize", str(target)])
+
+
+def test_materialization_receipt(hosted, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only completed observation records a local receipt, never another dispatch."""
+    provider, _, _ = hosted
+    product.publish_product(approved())
+    target = tmp_path / "saved"
+    commit = Mock()
+    monkeypatch.setattr(product, "install", commit)
+    result = product.observe_product(provider, VERSION, 1, True, destination=target)
+    commit.assert_called_once()
+    scope = product.publication_scope(REPO, VERSION)
+    receipt = latest("product-publication", scope)["materialization"]
+    assert result["materialization"] == receipt
+    assert receipt["destination"] == str(target) and receipt["run_id"] == 17
+    assert receipt["request_id"] == result["request"]
+    product.verify_assets.return_value = {"release_id": 21}
+    failed = product.observe_product(provider, VERSION, 1, True, destination=target)
+    assert failed["state"] == "failed" and "materialization" not in failed
+    commit.assert_called_once()
+    provider.dispatch.assert_called_once()

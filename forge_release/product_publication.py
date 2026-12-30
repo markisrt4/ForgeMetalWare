@@ -24,6 +24,7 @@ from forge_release.evidence import (
     require_historical_local,
     require_local,
 )
+from forge_release.materialization import install, staging
 from forge_release.operations import approval, gate, monitor, workflow_schema
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
@@ -175,6 +176,7 @@ def observe_product(
     plain: bool,
     *,
     display: ReleaseStatus | None = None,
+    destination: Path | None = None,
 ) -> Record:
     """Reconcile only an existing approval and reservation. Never dispatch here."""
     scope = publication_scope(provider.repository, version)
@@ -249,14 +251,17 @@ def observe_product(
         definition = provider.definition(row["path"], plan["revision"])
         if definition["definition_sha"] != plan["workflows"][workflow]["definition_sha"]:
             raise ValueError("Publication workflow differs from approval")
-        verified = verify_assets(provider, plan, number, correlation)
-        previous = latest("product-verified", scope)
-        previous.pop("observed", None)
-        if previous and previous != verified:
-            raise ValueError("Previously verified release or asset identity changed")
-        final = observe_run(provider, plan, number, correlation)
-        if final["status"] != "completed" or final["conclusion"] != "success":
-            raise ValueError("Publication run changed during verification")
+        with staging(destination) as stage:
+            verified = verify_assets(provider, plan, number, correlation, stage=stage)
+            previous = latest("product-verified", scope)
+            previous.pop("observed", None)
+            if previous and previous != verified:
+                raise ValueError("Previously verified release or asset identity changed")
+            final = observe_run(provider, plan, number, correlation)
+            if final["status"] != "completed" or final["conclusion"] != "success":
+                raise ValueError("Publication run changed during verification")
+            if stage is not None and destination is not None:
+                install(stage, destination, verified)
     except (
         OSError,
         ValueError,
@@ -270,6 +275,17 @@ def observe_product(
         return outcome(receipt, "verification-failed", error=str(exc))
     if not previous:
         record("product-verified", scope, verified)
+    if destination is not None:
+        receipt["materialization"] = {
+            "schema_version": 1,
+            "destination": str(destination.absolute()),
+            "repository": provider.repository,
+            "version": version,
+            "revision": plan["revision"],
+            "run_id": number,
+            "request_id": correlation,
+            "verification_sha256": fingerprint(verified),
+        }
     return outcome(receipt, "publication-verified", **verified)
 
 

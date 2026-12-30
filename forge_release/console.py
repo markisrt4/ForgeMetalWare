@@ -121,6 +121,7 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--distribution", default="", help="Distribution for configure-profile")
     parser.add_argument("--bump", choices=("patch", "minor", "major"))
     parser.add_argument("--version")
+    parser.add_argument("--materialize", type=Path, help="Save verified assets to a new directory")
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument(
         "--force", action="store_true", help="Always rerun local release validation"
@@ -142,6 +143,8 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(arguments)
+    if args.materialize is not None and args.action != "observe-publication":
+        parser.error("--materialize requires observe-publication")
     if (args.apply or args.dry_run) and args.action != "retire":
         parser.error("Cleanup options require retire")
     if args.retry_run is not None and args.action not in {"resume-certification", "publish-only"}:
@@ -217,7 +220,13 @@ def execute(args: argparse.Namespace) -> Record:
 
         if not args.repository or not args.version:
             raise ValueError("Supply --repository and --version for the original publication")
-        return observe_product(GitHub(args.repository), args.version, args.timeout, args.json)
+        return observe_product(
+            GitHub(args.repository),
+            args.version,
+            args.timeout,
+            args.json,
+            destination=args.materialize,
+        )
     local = Path.cwd() / FILENAME
     has_contract = local.exists() or local.is_symlink()
     if has_contract and args.action == "dispatch":

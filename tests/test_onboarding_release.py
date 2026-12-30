@@ -41,3 +41,14 @@ def test_offline_requires_regular_pinned_assets(tmp_path: Path) -> None:
     wheel.symlink_to(bootstrap)
     with pytest.raises(ValueError, match="Unsafe"):
         verify_release("example/tool", "0.12.12", manifest=pin, offline=tmp_path)
+
+
+def test_unexpected_checksum_entry(tmp_path: Path) -> None:
+    """Reject extra declarations even when the two required hashes match."""
+    names = ("bootstrap_quality.sh", "forge_ci-0.12.13-py3-none-any.whl", "unexpected")
+    digest = hashlib.sha256(b"asset").hexdigest()
+    for name in names:
+        (tmp_path / name).write_bytes(b"asset")
+    (tmp_path / "SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name in names))
+    with pytest.raises(ValueError, match="inventory"):
+        verify_checksums(tmp_path, "0.12.13")

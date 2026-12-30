@@ -9,6 +9,8 @@ import selectors
 import subprocess
 import time
 import zipfile
+from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import quote
 
 from forge_core.ecosystem import Record
@@ -82,7 +84,9 @@ def inventory(provider: GitHub, plan: Record) -> tuple[int, dict[str, Record]]:
     return number, assets
 
 
-def stream_asset(provider: GitHub, asset: Record, *, metadata: bool = False) -> tuple[str, bytes]:
+def stream_asset(
+    provider: GitHub, asset: Record, *, metadata: bool = False, sink: BinaryIO | None = None
+) -> tuple[str, bytes]:
     """Hash a bounded gh response, retaining only small metadata in memory."""
     size = positive(asset["size"])
     if size > (METADATA_LIMIT if metadata else ASSET_LIMIT):
@@ -122,6 +126,8 @@ def stream_asset(provider: GitHub, asset: Record, *, metadata: bool = False) -> 
                     if received > size:
                         raise ValueError("Excess release asset bytes")
                     digest.update(chunk)
+                    if sink is not None:
+                        sink.write(chunk)
                     if metadata:
                         body.extend(chunk)
             if proc.wait(timeout=10) or received != size:
@@ -194,10 +200,28 @@ def anchored(provider: GitHub, run: int, correlation: str, body: bytes) -> int:
     return positive(artifact["id"])
 
 
-def verify_assets(provider: GitHub, plan: Record, run: int, correlation: str) -> Record:
+def verify_assets(
+    provider: GitHub,
+    plan: Record,
+    run: int,
+    correlation: str,
+    *,
+    stage: Path | None = None,
+) -> Record:
     """Verify arbitrary product bytes without extracting or executing product files."""
     release, assets = inventory(provider, plan)
-    manifest_digest, body = stream_asset(provider, assets[MANIFEST], metadata=True)
+
+    def fetch(filename: str, *, metadata: bool = False) -> tuple[str, bytes]:
+        asset = assets[filename]
+        if stage is None:
+            return stream_asset(provider, asset, metadata=metadata)
+        with (stage / name(filename, "asset")).open("xb") as sink:
+            result = stream_asset(provider, asset, metadata=metadata, sink=sink)
+            sink.flush()
+            os.fsync(sink.fileno())
+            return result
+
+    manifest_digest, body = fetch(MANIFEST, metadata=True)
     anchor = anchored(provider, run, correlation, body)
     data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_fields)
     expected = identity(plan, run, correlation)
@@ -211,7 +235,7 @@ def verify_assets(provider: GitHub, plan: Record, run: int, correlation: str) ->
     entries = data["artifacts"]
     if not isinstance(entries, list) or len(entries) != len(declared):
         raise ValueError("Incomplete artifact provenance")
-    sums_digest, raw = stream_asset(provider, assets[CHECKSUMS], metadata=True)
+    sums_digest, raw = fetch(CHECKSUMS, metadata=True)
     sums = checksums(raw, set(declared.values()))
     verified = []
     for item in entries:
@@ -226,7 +250,7 @@ def verify_assets(provider: GitHub, plan: Record, run: int, correlation: str) ->
         if (
             positive(item["size"]) != asset["size"]
             or sums[item["file"]] != item["sha256"]
-            or stream_asset(provider, asset)[0] != item["sha256"]
+            or fetch(item["file"])[0] != item["sha256"]
         ):
             raise ValueError("Artifact digest or size mismatch")
         verified.append(dict(item, asset_id=asset["id"]))
