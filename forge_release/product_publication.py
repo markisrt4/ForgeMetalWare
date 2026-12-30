@@ -2,6 +2,7 @@
 
 import argparse
 import subprocess
+import time
 import zipfile
 import zlib
 from contextlib import closing
@@ -87,6 +88,25 @@ def verify_run(
         ):
             raise ValueError(f"Publication run tenant mismatch: {key}")
 
+
+def observe_run(
+    provider: GitHub, plan: Record, number: int, correlation: str,
+    role: str = "publication",
+) -> Record:
+    """Allow bounded title propagation without accepting incomplete run identity."""
+    expected = f"Forge {role} / " + correlation
+    for attempt in range(4):
+        row = provider.run(number)
+        title = row.get("display_title")
+        if title and title == row.get("name") and title != expected:
+            # Validate every other identity field before allowing another read.
+            verify_run(plan, dict(row, display_title=expected), number, correlation, role)
+            if attempt < 3:
+                time.sleep(2**attempt)
+                continue
+        verify_run(plan, row, number, correlation, role)
+        return row
+    raise ValueError("Run observation exhausted")
 
 def verify_retry_eligibility(provider: GitHub, receipt: Record, number: int) -> None:
     """Fail closed unless the original attempt stopped before publication."""
@@ -191,9 +211,7 @@ def observe_product(
 
     def observation() -> Record:
         try:
-            observed = provider.run(number)
-            verify_run(plan, observed, number, correlation)
-            return observed
+            return observe_run(provider, plan, number, correlation)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             outcome(receipt, "publication-unresolved", error=str(exc))
             raise
@@ -225,8 +243,7 @@ def observe_product(
         previous.pop("observed", None)
         if previous and previous != verified:
             raise ValueError("Previously verified release or asset identity changed")
-        final = provider.run(number)
-        verify_run(plan, final, number, correlation)
+        final = observe_run(provider, plan, number, correlation)
         if final["status"] != "completed" or final["conclusion"] != "success":
             raise ValueError("Publication run changed during verification")
     except (
