@@ -68,9 +68,7 @@ def native_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.mark.parametrize("exit_code", [0, 1])
-def test_real_ctest(
-    native_project: Path, exit_code: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_real_ctest(native_project: Path, exit_code: int, monkeypatch: pytest.MonkeyPatch) -> None:
     if not shutil.which("ctest"):
         pytest.skip("CTest unavailable")
     if exit_code:

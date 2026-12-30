@@ -60,7 +60,9 @@ def observe(stage: str, **fields: Any) -> dict[str, Any]:
     return row
 
 
-def native_workers(settings: dict[str, Any], workload: Literal["build", "analysis", "ctest"]) -> int:
+def native_workers(
+    settings: dict[str, Any], workload: Literal["build", "analysis", "ctest"]
+) -> int:
     """Use the same decision for the command, live status and execution history."""
     jobs = settings.get("jobs")
     memory = settings.get("memory_mib", 512)
