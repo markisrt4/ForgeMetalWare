@@ -22,3 +22,32 @@ Review the actual approval challenge; never reuse an approval for a different re
 See [release contracts](release-contracts.md) for integration, independent products, recovery and retirement. Use `forge-release --help` for the installed version's options.
 
 For historical context only, see [the earlier publication workflow](releases/legacy-publication.md).
+
+
+### Independent publication recovery
+
+A failed independent product publication is not automatic retry authority.
+Use the original checkout, profile and local release evidence to inspect the
+existing attempt with `forge-release observe-publication`. Correct the
+authorization prerequisite before requesting a fresh dispatch.
+
+```sh
+forge-release publish-only --retry-run FAILED_RUN_ID
+```
+
+Review the retry-specific approval challenge, then repeat the command with
+the exact `--approve` token supplied by Forge Release. Do not reuse the
+original approval token or rerun the original GitHub Actions workflow.
+
+Recovery requires the latest confirmed reservation, unchanged candidate and
+qualification plan, a terminal authorization-stage failure, skipped build
+and publication work, and no artifacts, release or tag. A new immutable
+reservation and correlation identify the replacement attempt; the previous
+reservation and approval evidence remain available. Concurrent requests
+sharing the same local execution database cannot acquire separate
+reservations for the same predecessor. This is not a distributed lock
+across developer machines.
+
+If recovery is rejected or the dispatch outcome is uncertain, inspect the
+existing evidence with `observe-publication`; do not bypass the guard or
+dispatch another workflow manually.
