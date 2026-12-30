@@ -12,6 +12,7 @@ module_exceptions = "module-limits.toml"
 
 [testing]
 parallel = true
+worker_mib = 256
 distribution = "loadfile"
 
 [diagnostics]

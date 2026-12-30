@@ -49,8 +49,7 @@ def allocation(
     if os.getenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD") or importlib.util.find_spec("xdist") is None:
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
-    # Retain the mobile process memory floor independently of CPU capacity.
-    budget = max(memory, 768) if capacity.mobile else memory
+    budget = memory
     decision = capacity.allocate(maximum, budget, explicit)
     count = decision.allocated
     reserve = decision.reserve_mib
