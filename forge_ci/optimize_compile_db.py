@@ -5,7 +5,6 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-
 Commands = dict[Path, list[dict[str, Any]]]
 
 
