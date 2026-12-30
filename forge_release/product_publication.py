@@ -15,7 +15,14 @@ from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import submit
 from forge_release.cli import version_tuple
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
-from forge_release.evidence import database, fingerprint, latest, record, require_historical_local, require_local
+from forge_release.evidence import (
+    database,
+    fingerprint,
+    latest,
+    record,
+    require_historical_local,
+    require_local,
+)
 from forge_release.operations import approval, gate, monitor, workflow_schema
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
@@ -286,7 +293,9 @@ def publication_plan(
     if evidence["local"] != "verified" or any(
         stage["state"] != "verified" for stage in evidence["hosted"]
     ):
-        raise ValueError(f"Complete all local and hosted qualification before publication: {evidence}")
+        raise ValueError(
+            f"Complete all local and hosted qualification before publication: {evidence}"
+        )
     return dict(
         plan, operation="publish-only", qualification_runs=[s["run_id"] for s in evidence["hosted"]]
     )
@@ -350,9 +359,14 @@ def publish_product(
         verify_retry_eligibility(provider, existing, retry)
     predecessor = (existing["request"], retry) if retry is not None else None
     historical_engine = None
-    if retry is not None and existing["plan"]["engine_version"] != context.describe()["engine_version"]:
+    if (
+        retry is not None
+        and existing["plan"]["engine_version"] != context.describe()["engine_version"]
+    ):
         historical_engine = existing["plan"]["engine_version"]
-    plan = publication_plan(provider, context, publication_retry=predecessor, historical_engine=historical_engine)
+    plan = publication_plan(
+        provider, context, publication_retry=predecessor, historical_engine=historical_engine
+    )
     if retry is not None:
         prior = existing["plan"]
         if existing["approval"] != f"publish-only:{context.repository}:{fingerprint(prior)}":
@@ -387,7 +401,12 @@ def publish_product(
         if retry is not None:
             retry_token = token
             token = f"publish-only:{context.repository}:{fingerprint(plan)}"
-    if publication_plan(provider, context, publication_retry=predecessor, historical_engine=historical_engine) != plan:
+    if (
+        publication_plan(
+            provider, context, publication_retry=predecessor, historical_engine=historical_engine
+        )
+        != plan
+    ):
         raise ValueError("Publication inputs changed after approval")
     key = publication_key(plan)
     spec = plan["publication"]
