@@ -9,7 +9,9 @@ from typing import Any
 from urllib.parse import quote
 
 from forge_ci.github_tools import capture
+from forge_ci.onboarding_policy import resolve
 from forge_ci.registry import valid_repository
+from forge_release.registry import validate_roots
 
 
 def discover(root: Path, owner: str) -> list[dict[str, Any]]:
@@ -88,7 +90,13 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         project = tomllib.loads(project_text).get("project", {})
         declared = project.get("optional-dependencies", {})
         extras = sorted(name for name in ("dev", "quality") if name in declared)
-    return {
+    workflows = sorted(
+        path for path in paths
+        if Path(path).parent == Path(".github/workflows") and path.endswith((".yml", ".yaml"))
+    )
+    plan: dict[str, Any] = {
+        "workflows": workflows,
+        "manifest_present": manifest,
         "quality_extras": extras,
         "needs_manifest": python and not manifest,
         "profile": "application"
@@ -100,7 +108,7 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         "language": language,
         "cmake_projects": cmake,
         "existing_configuration": "forge-ci.toml" in names,
-        "existing_workflows": ".github" in names,
+        "existing_workflows": bool(workflows),
         "private": metadata["private"],
         "actions": [
             "Verify credential permissions and SSH access",
@@ -111,6 +119,17 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         ],
         "certified": False,
     }
+
+    config = {}
+    if plan["existing_configuration"]:
+        config = tomllib.loads(capture(
+            root, "gh", "api", f"repos/{repository}/contents/forge-ci.toml?ref={revision}",
+            "-H", "Accept: application/vnd.github.raw+json",
+        ))
+    resolve(plan, config)
+    if plan["language"] in ("c", "cpp"):
+        plan.update(needs_manifest=False, quality_extras=[])
+    return plan
 
 
 def main(arguments: list[str], *, root: Path) -> int:
@@ -146,9 +165,10 @@ def main(arguments: list[str], *, root: Path) -> int:
     onboard.add_argument("--distribution")
     onboard.add_argument("--version")
     onboard.add_argument("--manifest-sha256")
-    onboard.add_argument("--module-root")
-    onboard.add_argument("--native-root")
-    onboard.add_argument("--cmake-directory", default=".")
+    onboard.add_argument("--language", choices=("python", "c", "cpp", "mixed"))
+    onboard.add_argument("--module-root", action="append")
+    onboard.add_argument("--native-root", action="append")
+    onboard.add_argument("--cmake-directory")
     onboard.add_argument("--docs", choices=("interfaces", "docstrings"))
     args = parser.parse_args(arguments)
     try:
@@ -156,6 +176,24 @@ def main(arguments: list[str], *, root: Path) -> int:
             if args.use_gh_auth and not args.preflight:
                 raise ValueError("--use-gh-auth requires --preflight")
             result = inspect(root, args.repository, branch=args.branch)
+            if args.language:
+                result["language"] = args.language
+            if args.module_root:
+                result["module_roots"] = validate_roots(args.module_root)
+            if args.native_root:
+                result["native_roots"] = validate_roots(args.native_root, allow_dot=True)
+            if args.cmake_directory:
+                result["cmake_directory"] = validate_roots([args.cmake_directory], allow_dot=True)[0]
+            modules = result.get("module_roots", [])
+            native = result.get("native_roots", [])
+            pure_native = result["language"] in ("c", "cpp")
+            if pure_native:
+                result.update(needs_manifest=False, quality_extras=[])
+            elif args.language:
+                result["needs_manifest"] = not result["manifest_present"]
+            args.module_root = next(iter(native if pure_native else modules), None)
+            args.docs = args.docs or ("interfaces" if pure_native or modules else None)
+            result["docs"] = args.docs
             if args.assessment_checkout:
                 from forge_ci.onboarding_assessment import assess
 
@@ -179,15 +217,18 @@ def main(arguments: list[str], *, root: Path) -> int:
                     manifest=args.manifest_sha256 or "",
                     language=result["language"],
                     quality_extras=result["quality_extras"],
-                    native_root=args.native_root,
-                    cmake_directory=args.cmake_directory,
+                    native_roots=native,
+                    module_roots=modules,
+                    cmake_directory=result["cmake_directory"],
                 )
+                if result.get("existing_workflows"):
+                    result["proposed_files"].pop(".github/workflows/forge-quality.yml", None)
                 if result.get("needs_manifest"):
                     from forge_ci.consumer_policy import minimal_manifest
 
                     files = result["proposed_files"]
                     files["pyproject.toml"] = minimal_manifest(
-                        Path(args.repository), [args.module_root], result["profile"]
+                        Path(args.repository), modules, result["profile"]
                     )
                     if result["profile"] == "application":
                         from forge_ci.consumer_policy import render_policy
@@ -196,6 +237,8 @@ def main(arguments: list[str], *, root: Path) -> int:
                         settings["profile"] = "application"
                         settings["quality"]["stages"].remove("build")
                         files["forge-ci.toml"] = render_policy(settings)
+                if result.get("existing_configuration"):
+                    result["proposed_files"].pop("forge-ci.toml", None)
                 result["template_warning"] = "Review existing files before installation"
             if args.checkout and not args.apply:
                 raise ValueError("--checkout requires --apply")

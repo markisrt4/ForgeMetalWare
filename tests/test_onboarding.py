@@ -24,7 +24,7 @@ def test_inspect(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     assert plan["quality_extras"] == []
     assert plan["language"] == "python"
     assert plan["revision"] == "a" * 40
-    assert plan["existing_workflows"] is True
+    assert plan["existing_workflows"] is False
     assert plan["certified"] is False
 
 
@@ -87,3 +87,22 @@ def test_dry_run_reads_selected_branch_tip(tmp_path: Path, monkeypatch: MonkeyPa
         == 0
     )
     assert not responses
+
+
+def test_declared_native_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    """Prefer declared native roots over Python packaging and detect actual workflows."""
+    workflow = ".github/workflows/build.yaml"
+    responses = iter([
+        json.dumps({"default_branch": "main", "private": False}),
+        "a" * 40,
+        json.dumps([{"name": "pyproject.toml"}, {"name": "forge-ci.toml"}]),
+        json.dumps({"tree": [{"type": "blob", "path": workflow}]}),
+        '[project.optional-dependencies]\ndev = []',
+        'language = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
+    ])
+    monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
+    plan = onboarding.inspect(tmp_path, "example/library")
+    assert plan["language"] == "cpp"
+    assert plan["native_roots"] == ["include", "src", "tests"]
+    assert plan["workflows"] == [workflow]
+    assert plan["quality_extras"] == []

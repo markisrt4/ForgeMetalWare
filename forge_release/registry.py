@@ -136,6 +136,21 @@ def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
     return sorted(targets, key=lambda item: names.index(item[0]))
 
 
+def validate_roots(value: object, *, allow_dot: bool = False) -> list[str]:
+    """Require distinct, canonical repository-relative paths."""
+    if not isinstance(value, list) or not value:
+        raise ValueError("Invalid source roots")
+    for item in value:
+        if not isinstance(item, str) or not (
+            (allow_dot and item == ".")
+            or re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", item)
+        ):
+            raise ValueError("Invalid source root")
+    if len(set(value)) != len(value):
+        raise ValueError("Duplicate source roots")
+    return value
+
+
 def static_profile(path: Path, repository: str) -> tuple[str, str, str]:
     """Return the configured module root, docs check and size exceptions mode."""
     entry = _repositories(path).get(repository)

@@ -5,6 +5,7 @@ import re
 from forge_ci.agent_policy import managed_policy
 from forge_ci.consumer_policy import defaults, render_policy
 from forge_ci.registry import valid_repository
+from forge_release.registry import validate_roots
 
 
 def render_lock(distribution: str, version: str, manifest: str) -> str:
@@ -23,6 +24,8 @@ def consumer_files(
     language: str = "python",
     quality_extras: list[str] | None = None,
     native_root: str | None = None,
+    module_roots: list[str] | None = None,
+    native_roots: list[str] | None = None,
     cmake_directory: str = ".",
 ) -> dict[str, str]:
     """Render configuration and a checksum-verifying pinned installer."""
@@ -43,6 +46,8 @@ def consumer_files(
         raise ValueError("Invalid consumer static policy")
     if language not in {"python", "c", "cpp", "mixed"}:
         raise ValueError("Unsupported consumer language")
+    if native_roots:
+        native_root = validate_roots(native_roots, allow_dot=True)[0]
     if language != "python" and (
         not native_root
         or not all(
@@ -63,9 +68,10 @@ def consumer_files(
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in extras):
         raise ValueError("Unsupported automatic quality extra")
     settings = defaults(
-        language, "library", [module_root], [native_root or "."], cmake_directory, extras
+        language, "library", validate_roots(module_roots) if module_roots else [module_root],
+        native_roots or [native_root or "."], cmake_directory, extras
     )
-    if docs == "docstrings" and language in {"python", "mixed"}:
+    if len(module_roots or []) <= 1 and docs == "docstrings" and language in {"python", "mixed"}:
         settings["doxygen_root"] = module_root
     config = render_policy(settings)
     launcher = (
