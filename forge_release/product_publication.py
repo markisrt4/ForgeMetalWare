@@ -97,7 +97,10 @@ def verify_run(
 
 
 def observe_run(
-    provider: GitHub, plan: Record, number: int, correlation: str,
+    provider: GitHub,
+    plan: Record,
+    number: int,
+    correlation: str,
     role: str = "publication",
 ) -> Record:
     """Allow bounded title propagation without accepting incomplete run identity."""
@@ -114,6 +117,7 @@ def observe_run(
         verify_run(plan, row, number, correlation, role)
         return row
     raise ValueError("Run observation exhausted")
+
 
 def verify_retry_eligibility(provider: GitHub, receipt: Record, number: int) -> None:
     """Fail closed unless the original attempt stopped before publication."""

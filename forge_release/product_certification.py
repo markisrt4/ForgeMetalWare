@@ -12,7 +12,12 @@ from forge_release.discovery import ReleaseContext
 from forge_release.evidence import database, latest
 from forge_release.milestones import history, save_phase
 from forge_release.operations import approval, monitor, workflow_schema
-from forge_release.product_publication import observe_product, observe_run, publication_scope, verify_run
+from forge_release.product_publication import (
+    observe_product,
+    observe_run,
+    publication_scope,
+    verify_run,
+)
 from forge_release.provider import GitHub
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus

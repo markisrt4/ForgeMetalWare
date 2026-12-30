@@ -299,13 +299,19 @@ def require_historical_local(repository: str, sha: str, version: str) -> Record:
     try:
         output = subprocess.check_output(
             [
-                str(python), "-I", "-c",
+                str(python),
+                "-I",
+                "-c",
                 "import json,sys; from forge_release.evidence import require_local, tooling; "
                 "assert tooling()['version'] == sys.argv[3]; "
                 "print(json.dumps(require_local(sys.argv[1], sys.argv[2])))",
-                repository, sha, version,
+                repository,
+                sha,
+                version,
             ],
-            cwd=root, text=True, timeout=120,
+            cwd=root,
+            text=True,
+            timeout=120,
         )
         observed = json.loads(output)
         data = latest("validation", f"{repository}@{sha}")
@@ -323,6 +329,7 @@ def require_historical_local(repository: str, sha: str, version: str) -> Record:
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"Cannot verify historical qualification: {exc}") from exc
     return data
+
 
 def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool = False) -> int:
     """Collect the actual adapter results only during an unrestricted release run."""

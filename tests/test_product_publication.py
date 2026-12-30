@@ -538,8 +538,12 @@ def test_cross_version_retry_rejects_changed_binding(failed_publication, hosted,
 
 
 @pytest.mark.parametrize("role", ["publication", "certification"])
-@pytest.mark.parametrize("failure", ["", "persistent", "wrong-correlation", "wrong-revision", "wrong-tenant"])
-def test_correlated_observation(hosted, monkeypatch: pytest.MonkeyPatch, role: str, failure: str) -> None:
+@pytest.mark.parametrize(
+    "failure", ["", "persistent", "wrong-correlation", "wrong-revision", "wrong-tenant"]
+)
+def test_correlated_observation(
+    hosted, monkeypatch: pytest.MonkeyPatch, role: str, failure: str
+) -> None:
     provider, plan, row = hosted
     plan[role] = plan["publication"]
     expected = f"Forge {role} / token"
@@ -552,7 +556,9 @@ def test_correlated_observation(hosted, monkeypatch: pytest.MonkeyPatch, role: s
         pending["repository"] = dict(row["repository"], id=99)
     sleep = Mock()
     monkeypatch.setattr(product.time, "sleep", sleep)
-    provider.run.side_effect = [pending, dict(row, display_title=expected)] if not failure else [pending] * 4
+    provider.run.side_effect = (
+        [pending, dict(row, display_title=expected)] if not failure else [pending] * 4
+    )
     if failure:
         with pytest.raises(ValueError, match="mismatch"):
             product.observe_run(provider, plan, 17, "token", role)
