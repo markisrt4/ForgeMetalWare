@@ -7,6 +7,11 @@ from forge_ci.consumer_policy import defaults, render_policy
 from forge_ci.registry import valid_repository
 
 
+def render_lock(distribution: str, version: str, manifest: str) -> str:
+    """Serialize the three trusted release pins in canonical order."""
+    return f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
+
+
 def consumer_files(
     module_root: str,
     docs: str,
@@ -162,9 +167,7 @@ jobs:
         )
     files.update(
         {
-            "ci/forge.lock": (
-                f'version = "{version}"\nrepository = "{distribution}"\nmanifest = "{manifest}"\n'
-            ),
+            "ci/forge.lock": render_lock(distribution, version, manifest),
             "forge-ci-exceptions.toml": "# Reviewed module exceptions\n",
             "scripts/install_forge_ci.sh": installer,
             ".github/workflows/forge-quality.yml": workflow,

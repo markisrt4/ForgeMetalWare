@@ -3,14 +3,12 @@
 import argparse
 import copy
 import json
-import os
 import re
-import stat
-import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any, NoReturn
 
+from forge_ci.consumer_filesystem import replace_checked
 from forge_ci.native_policy import parse_native_policy
 from forge_ci.policy import (
     DEFAULT_MODULE_LIMIT,
@@ -250,23 +248,6 @@ def _create_exclusive(path: Path, content: str) -> None:
         raise
 
 
-def _replace(path: Path, original: str, content: str) -> None:
-    """Atomically update a policy only if its original bytes still match."""
-    if path.is_symlink() or path.read_text(encoding="utf-8") != original:
-        raise ValueError("Consumer policy changed during initialization; retry")
-    mode = stat.S_IMODE(path.stat().st_mode)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as stream:
-        temporary = Path(stream.name)
-        stream.write(content)
-    try:
-        temporary.chmod(mode)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def minimal_manifest(root: Path, roots: list[str], profile: str) -> str:
     """Generate local metadata without guessing dependencies or publishing settings."""
     name = re.sub(r"[^A-Za-z0-9]+", "-", root.name).strip("-") or "local-project"
@@ -442,7 +423,7 @@ def initialize(root: Path, *, dry_run: bool = False, **options: Any) -> int:
         if original is None:
             _create_exclusive(config, content)
         elif original != content:
-            _replace(config, original, content)
+            replace_checked(config, original, content)
     except BaseException:
         for path in created:
             path.unlink(missing_ok=True)

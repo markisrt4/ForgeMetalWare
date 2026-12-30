@@ -167,3 +167,23 @@ Run `forge-ci --repo PATH consumer-setup` to provision the configured project
 and execute its setup hooks. Use `consumer-setup --help` without a checkout.
 Unsupported arguments exit with status 2 before setup. For a setup failure,
 check the reported checkout, configuration, interpreter and hook output.
+
+### Upgrading a locked consumer
+
+Obtain the version and SHA256 of SHA256SUMS independently from the trusted
+release publisher. Preview downloads and verifies the manifest, bootstrap
+and wheel without executing them or changing the checkout.
+
+```sh
+forge-ci consumer upgrade --locked --version "$VERSION" --manifest-sha256 "$DIGEST" --dry-run
+forge-ci consumer upgrade --locked --version "$VERSION" --manifest-sha256 "$DIGEST"
+forge-ci consumer verify --locked
+```
+
+The distribution stays pinned. An optional `--distribution` must match.
+Downgrades and replacement digests for an existing version are rejected.
+Only the lock is atomically replaced. Keep the exclusive recovery copy
+`ci/forge.lock.OLD_VERSION.bak` outside the commit. If recovery is needed,
+review and restore the original bytes, verify the restored lock and rerun
+setup. An existing backup must be reviewed and moved aside before retrying.
+Regular sync and verification never upgrade pins.

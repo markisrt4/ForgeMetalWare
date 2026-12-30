@@ -16,13 +16,70 @@ from pathlib import Path
 from typing import Any
 
 from forge_ci.agent_policy import reconcile
+from forge_ci.consumer_filesystem import replace_checked
 from forge_ci.consumer_filesystem import safe_inputs as safe_inputs  # noqa: PLC0414
 from forge_ci.consumer_filesystem import write_missing as write_missing  # noqa: PLC0414
-from forge_ci.onboarding_templates import consumer_files
+from forge_ci.onboarding_templates import consumer_files, render_lock
 from forge_ci.policy import POLICY_VERSION, validation_stages
 from forge_ci.registry import valid_repository
 from forge_core.ecosystem import compatible, contract, profile
 from forge_core.platform import tool_version
+
+
+def _validate_pin(pin: dict[str, Any]) -> None:
+    """Require a complete, unambiguous release identity."""
+    if set(pin) != {"version", "repository", "manifest"} or not all(
+        isinstance(value, str) for value in pin.values()
+    ):
+        raise ValueError("Incomplete or unsupported consumer lock")
+    if (
+        not valid_repository(pin["repository"])
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pin["version"])
+        or not re.fullmatch("[0-9a-f]{64}", pin["manifest"])
+    ):
+        raise ValueError("Invalid distribution, version or manifest pin")
+
+
+def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
+    """Verify an explicit release before changing only the existing lock."""
+    from forge_release.cli import version_tuple
+    from forge_release.onboarding_release import verify_release
+
+    name = "ci/forge.lock"
+    safe_inputs(root, name, "forge.toml")
+    lock = root / name
+    if (root / "forge.toml").exists() or not lock.is_file() or lock.stat().st_mode & 0o111:
+        raise ValueError("Upgrade requires an existing non-executable locked consumer pin")
+    original = lock.read_bytes()
+    old = tomllib.loads(original.decode())
+    _validate_pin(old)
+    repository = old["repository"]
+    if args.distribution is not None and args.distribution != repository:
+        raise ValueError("Cannot change the locked distribution")
+    target = dict(repository=repository, version=args.version, manifest=args.manifest_sha256)
+    _validate_pin(target)
+    previous = old["version"]
+    if version_tuple(args.version) < version_tuple(previous):
+        raise ValueError("Refusing consumer lock downgrade")
+    if args.version == previous and old != target:
+        raise ValueError("Manifest changed for the same version")
+    verify_release(repository, args.version, manifest=args.manifest_sha256)
+    safe_inputs(root, name, "forge.toml")
+    if (root / "forge.toml").exists() or lock.read_bytes() != original or lock.stat().st_mode & 0o111:
+        raise ValueError("Consumer lock changed during verification; retry")
+    if old == target:
+        return {name: "verified"}
+    backup = f"{name}.{previous}.bak"
+    safe_inputs(root, backup)
+    if args.dry_run:
+        return {name: f"preview {repository} {previous} -> {args.version} ({args.manifest_sha256})"}
+    with ExitStack() as rollback:
+        with (root / backup).open("xb") as stream:
+            rollback.callback((root / backup).unlink, missing_ok=True)
+            stream.write(original)
+        replace_checked(lock, original, render_lock(repository, args.version, args.manifest_sha256))
+        rollback.pop_all()
+    return {name: "updated", backup: "recovery copy"}
 
 
 def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
@@ -51,8 +108,8 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         raise ValueError("Lock differs from supplied trusted pins")
     if lock.exists() and not pinned:
         raise ValueError("Incomplete lock")
-    if lock.exists() and set(pin) != {"version", "repository", "manifest"}:
-        raise ValueError("Incomplete or unsupported consumer lock")
+    if lock.exists():
+        _validate_pin(pin)
 
     language = settings.get("language", "python")
     files = consumer_files(
@@ -91,7 +148,7 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
 def main(root: Path, arguments: list[str]) -> int:
     """Audit a checkout or registered local siblings and report drift."""
     parser = argparse.ArgumentParser(prog="forge-ci consumer")
-    parser.add_argument("action", choices=["audit", "diff", "verify", "sync"])
+    parser.add_argument("action", choices=["audit", "diff", "verify", "sync", "upgrade"])
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--locked", action="store_true")
     modes.add_argument(
@@ -105,6 +162,8 @@ def main(root: Path, arguments: list[str]) -> int:
     parser.add_argument("--distribution")
     parser.add_argument("--manifest-sha256")
     args = parser.parse_args(arguments)
+    if args.action == "upgrade" and not (args.locked and args.version and args.manifest_sha256):
+        parser.error("upgrade requires --locked --version VERSION --manifest-sha256 DIGEST")
     if args.ecosystem and args.action != "audit":
         parser.error("--ecosystem only supports audit")
     roots = [root]
@@ -126,7 +185,9 @@ def main(root: Path, arguments: list[str]) -> int:
         try:
             if checkout.is_symlink() or not checkout.is_dir():
                 raise ValueError("Local checkout unavailable")
-            if args.agents_only:
+            if args.action == "upgrade":
+                changes = upgrade(checkout, args)
+            elif args.agents_only:
                 changes = reconcile(
                     checkout,
                     apply=args.action == "sync" and not args.dry_run,
@@ -162,6 +223,8 @@ def main(root: Path, arguments: list[str]) -> int:
             print(repo, "OK" if not changes else "")
             for path, detail in changes.items():
                 print(f"  {path}  {detail}")
+    if args.action == "upgrade":
+        return int(any("error" in row for row in report.values()))
     return int(
         any(
             value not in {"created", "updated"} for row in report.values() for value in row.values()
