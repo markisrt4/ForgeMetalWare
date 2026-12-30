@@ -2,7 +2,7 @@
 
 from forge_core.ecosystem import Record
 from forge_release.discovery import ReleaseContext
-from forge_release.evidence import require_local
+from forge_release.evidence import require_historical_local, require_local
 from forge_release.operations import gate, workflow_schema
 from forge_release.provider import Provider, dispatch_inputs
 
@@ -15,6 +15,7 @@ def qualification_plan(
     revision: str,
     *,
     context: ReleaseContext | None = None,
+    historical_engine: str | None = None,
 ) -> Record:
     """Identify verified, running and missing gates in policy order."""
     if context is not None:
@@ -29,7 +30,10 @@ def qualification_plan(
     if len(set(required)) != len(required):
         raise ValueError("Duplicate qualification workflows")
     try:
-        require_local(repository, revision)
+        if historical_engine is None:
+            require_local(repository, revision)
+        else:
+            require_historical_local(repository, revision, historical_engine)
         local = "verified"
         reason = "Verified local release gate"
     except ValueError as exc:
