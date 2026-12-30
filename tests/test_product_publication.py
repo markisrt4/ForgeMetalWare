@@ -442,6 +442,10 @@ def test_fresh_publication_retry(failed_publication) -> None:
     assert result["run_id"] == 18
     assert result["request"] != original["request"]
     assert result["plan"] == original["plan"]
+    receipt = latest("product-approval", REPO + "@" + VERSION)
+    assert receipt["retry_approval"] == args.approve
+    assert receipt["prior_request"] == original["request"]
+    assert receipt["retry_run"] == 17
     assert result["publication"] == "publication-verified"
     with product.closing(product.database()) as db:
         attempts = product.SQLiteExecutionStore(db).related(
@@ -480,3 +484,26 @@ def test_reject_unsafe_publication_retry(
     with pytest.raises(ValueError):
         product.publish_product(options(["publish-only", "--retry-run", "17"]))
     provider.dispatch.assert_called_once()
+
+
+def test_concurrent_retry_reservation(failed_publication) -> None:
+    """Two contenders using the same predecessor cannot both dispatch."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    _provider, _row, original = failed_publication
+    key = product.replace(product.publication_key(original["plan"]), base_sha="17")
+    barrier = Barrier(2)
+
+    def contender():
+        with product.closing(product.database()) as db:
+            store = product.SQLiteExecutionStore(db)
+            barrier.wait(timeout=5)
+            return store.reserve(key)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(contender)
+        second = pool.submit(contender)
+        reservations = [first.result(timeout=10), second.result(timeout=10)]
+    assert reservations[0][0] == reservations[1][0]
+    assert sorted(created for _, created in reservations) == [False, True]
