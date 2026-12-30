@@ -278,6 +278,15 @@ def publication_plan(provider: GitHub, context: ReleaseContext) -> Record:
     )
 
 
+def retry_binding(prior: Record, current: Record) -> Record:
+    """Permit only explicitly qualified engine transitions; retain every other binding."""
+    previous = prior["engine_version"]
+    engine = current["engine_version"]
+    if previous != engine and (previous, engine) != ("0.12.11", "0.12.12"):
+        raise ValueError(f"Unsupported publication recovery engine transition: {previous} -> {engine}")
+    return dict(current, engine_version=previous)
+
+
 def publish_product(
     args: argparse.Namespace, *, release: Record | None = None, display: ReleaseStatus | None = None
 ) -> Record:
@@ -308,8 +317,12 @@ def publish_product(
         raise ValueError("Retry requires an existing publication approval")
     if existing:
         prior = existing["plan"]
-        if any(prior[k] != v for k, v in context.describe().items()):
-            raise ValueError("Changed publication candidate. Inspect with observe-publication.")
+        current = context.describe()
+        if retry is not None:
+            current = retry_binding(prior, current)
+        changed = [k for k, v in current.items() if prior.get(k) != v]
+        if changed:
+            raise ValueError(f"Changed publication candidate: {', '.join(changed)}. Inspect with observe-publication.")
         if retry is None:
             return observe_product(
                 provider, context.version, args.timeout, args.json, display=display
@@ -318,8 +331,12 @@ def publish_product(
             raise ValueError("Use publish-only for publication recovery")
         verify_retry_eligibility(provider, existing, retry)
     plan = publication_plan(provider, context)
-    if retry is not None and plan != existing["plan"]:
-        raise ValueError("Retry publication plan differs from original approval")
+    if retry is not None:
+        prior = existing["plan"]
+        if existing["approval"] != f"publish-only:{context.repository}:{fingerprint(prior)}":
+            raise ValueError("Original publication approval identity mismatch")
+        if retry_binding(prior, plan) != prior:
+            raise ValueError("Retry publication plan differs from original approval")
     retry_token = None
     if release is not None:
         approval(args, dict(release, operation="release", publish=True))
@@ -334,7 +351,8 @@ def publish_product(
             raise ValueError("Publication differs from approved integration")
         token = f"publish-only:{context.repository}:{fingerprint(plan)}"
     else:
-        token = approval(args, plan if retry is None else dict(plan, retry_run=retry))
+        token = approval(args, plan if retry is None else dict(plan, retry_run=retry, prior_request=existing["request"],
+                prior_approval=existing["approval"]))
         if retry is not None:
             retry_token = token
             token = f"publish-only:{context.repository}:{fingerprint(plan)}"
@@ -350,6 +368,9 @@ def publish_product(
             receipt["retry_run"] = retry
             receipt["retry_approval"] = retry_token
             receipt["prior_request"] = existing["request"]
+            receipt["prior_approval"] = existing["approval"]
+            receipt["prior_engine_version"] = existing["plan"]["engine_version"]
+            receipt["recovery_engine_version"] = plan["engine_version"]
             if "release_approval" in existing:
                 receipt["release_approval"] = existing["release_approval"]
         if release is not None:
