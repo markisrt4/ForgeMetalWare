@@ -283,7 +283,9 @@ def retry_binding(prior: Record, current: Record) -> Record:
     previous = prior["engine_version"]
     engine = current["engine_version"]
     if previous != engine and (previous, engine) != ("0.12.11", "0.12.12"):
-        raise ValueError(f"Unsupported publication recovery engine transition: {previous} -> {engine}")
+        raise ValueError(
+            f"Unsupported publication recovery engine transition: {previous} -> {engine}"
+        )
     return dict(current, engine_version=previous)
 
 
@@ -322,7 +324,9 @@ def publish_product(
             current = retry_binding(prior, current)
         changed = [k for k, v in current.items() if prior.get(k) != v]
         if changed:
-            raise ValueError(f"Changed publication candidate: {', '.join(changed)}. Inspect with observe-publication.")
+            raise ValueError(
+                f"Changed publication candidate: {', '.join(changed)}. Inspect with observe-publication."
+            )
         if retry is None:
             return observe_product(
                 provider, context.version, args.timeout, args.json, display=display
@@ -351,8 +355,17 @@ def publish_product(
             raise ValueError("Publication differs from approved integration")
         token = f"publish-only:{context.repository}:{fingerprint(plan)}"
     else:
-        token = approval(args, plan if retry is None else dict(plan, retry_run=retry, prior_request=existing["request"],
-                prior_approval=existing["approval"]))
+        token = approval(
+            args,
+            plan
+            if retry is None
+            else dict(
+                plan,
+                retry_run=retry,
+                prior_request=existing["request"],
+                prior_approval=existing["approval"],
+            ),
+        )
         if retry is not None:
             retry_token = token
             token = f"publish-only:{context.repository}:{fingerprint(plan)}"

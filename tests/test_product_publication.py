@@ -512,13 +512,16 @@ def test_concurrent_retry_reservation(failed_publication) -> None:
     assert sorted(created for _, created in reservations) == [False, True]
 
 
-@pytest.mark.parametrize("field,value", [
-    ("engine_version", "0.12.10"),
-    ("engine_version", "0.12.13"),
-    ("revision", "f" * 40),
-    ("policy_fingerprint", "f" * 64),
-    ("contract_digest", "f" * 64),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("engine_version", "0.12.10"),
+        ("engine_version", "0.12.13"),
+        ("revision", "f" * 40),
+        ("policy_fingerprint", "f" * 64),
+        ("contract_digest", "f" * 64),
+    ],
+)
 def test_cross_version_retry_rejects_changed_binding(failed_publication, hosted, field, value):
     provider, _, _ = failed_publication
     plan = hosted[1]
