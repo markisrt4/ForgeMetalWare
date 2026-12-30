@@ -2,6 +2,7 @@
 
 import re
 
+from forge_core.lifecycle import Outcome
 from forge_core.redaction import sanitize
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -278,3 +279,8 @@ def routine_build(line: str) -> bool:
             line,
         )
     ) and not re.search(r"error:|warning:|failed", line, re.IGNORECASE)
+
+
+def outcome_detail(result: Outcome) -> str:
+    """Render plain diagnostics separately from machine output."""
+    return f"Reason: {result.reason}\nRecommended action: {result.action}"

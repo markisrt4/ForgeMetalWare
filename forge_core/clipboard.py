@@ -23,7 +23,8 @@ from forge_core.clipboard_progress import aggregate_line, compact_pytest
 from forge_core.clipboard_progress import summarize as summarize  # noqa: PLC0414 - public reexport
 from forge_core.clipboard_progress import summarize_builds as summarize_builds  # noqa: PLC0414 - public reexport
 from forge_core.diagnostic_store import DiagnosticStore, history_json
-from forge_core.diagnostics import compact_commands, fit_report
+from forge_core.diagnostics import compact_commands, fit_report, outcome_detail
+from forge_core.lifecycle import describe_exit
 
 
 def clipboard_command() -> list[str] | None:
@@ -372,12 +373,15 @@ def run_capture(command: list[str], args: argparse.Namespace) -> int:
         except KeyboardInterrupt:
             status = 130
     status = 128 - status if status < 0 else status
+    result = describe_exit(status, [], source="child")
+    detail = f"Result: {result.state}\n{outcome_detail(result)}"
+    print(detail, file=sys.stderr)
     print(f"Command exit: {status}\nDiagnostic log: {path}", file=sys.stderr)
     print(f"forge-clipboard --full < {shlex.quote(str(path))}", file=sys.stderr)
     try:
         data = path.read_bytes()
         report = sanitize_report(
-            f"Command exit: {status}\nDiagnostic log: {path}\n\n".encode() + data
+            f"Command exit: {status}\nDiagnostic log: {path}\n{detail}\n\n".encode() + data
         )
         try:
             DiagnosticStore(args.repo).append(compact_pytest(report))

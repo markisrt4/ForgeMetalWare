@@ -265,3 +265,23 @@ Stage-cache keys and incremental pytest contexts retain the complete
 `forge-ci.toml` content. Release evidence independently binds the exact
 policy files, revision and portable environment fingerprint. A matching
 local provisioning receipt alone cannot authorize cached or release results.
+
+## Console exit inventory
+
+All commands use 0 for success and argparse uses 2 for usage errors.
+Quality warnings can succeed. The internal documentation reporter uses 3
+for explicit warnings. Interruption uses 130 where handled.
+
+| Entry point | Other outcomes |
+| --- | --- |
+| forge | 2 for management errors, delegated command status otherwise |
+| forge-ci | 1 for failed checks, 2 for setup or input errors, delegated tool statuses |
+| forge-optimize | 1 when check requires changes, 2 for errors |
+| forge-release | 1 for failed runs, 2 for errors or unconfirmed requests |
+| forge-audit | 1 for findings, 2 for incomplete scans, maximum across repositories |
+| forge-audit-provision | 2 for setup errors, otherwise provisioner status |
+| forge-clipboard | 1 for clipboard errors, --run preserves child status including 128 + signal, 126 for launch errors and 127 for missing commands |
+
+CLI and live quality summaries include a reason and recommended action.
+Execution history retains the numeric status alongside these fields.
+Capture diagnostics go to stderr. A failed copy never replaces a child status.

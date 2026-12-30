@@ -68,13 +68,42 @@ def stage_progress(outcomes: list[str]) -> dict[str, int]:
     return {"completed": theme.completed_count(outcomes), "total": len(outcomes)}
 
 
-def execution_state(status: int, outcomes: list[str]) -> str:
-    """Describe an existing exit status without assigning one."""
+@dataclass(frozen=True)
+class Outcome:
+    """Describe a result without changing the producer's status."""
+
+    status: int
+    state: str
+    reason: str
+    action: str
+
+
+def describe_exit(status: int, outcomes: list[str], *, source: str = "validation") -> Outcome:
+    """Only interpret overloaded codes in the producer's own context."""
+    if status == 0:
+        if "WARN" in outcomes:
+            return Outcome(status, "PASSED WITH WARNINGS", "Warnings", "Review warnings")
+        return Outcome(status, "PASSED", "Completed", "None")
     if status == 130:
-        return "CANCELLED"
-    if status:
-        return "FAILED"
-    return "PASSED WITH WARNINGS" if "WARN" in outcomes else "PASSED"
+        return Outcome(status, "CANCELLED", "Interrupted", "Check retained state before retrying")
+    if source == "child":
+        return Outcome(status, "FAILED", "Command failed", "Inspect the command log")
+    if source == "documentation" and status == 3:
+        return Outcome(status, "WARN", "Documentation findings", "Review documentation")
+    if source == "audit" and status == 2:
+        return Outcome(status, "FAILED", "Incomplete audit", "Check skipped scans and setup")
+    if source == "optimize" and status == 1:
+        return Outcome(status, "FAILED", "Changes needed", "Review proposed changes")
+    if "FAIL" in outcomes:
+        return Outcome(status, "FAILED", "Stage failed", "Inspect failed stage diagnostics")
+    if status == 2:
+        return Outcome(status, "FAILED", "Operation incomplete", "Check inputs and prerequisites")
+    return Outcome(status, "FAILED", "Operation failed", "Review diagnostics")
+
+
+def execution_state(status: int, outcomes: list[str]) -> str:
+    """Compatibility projection for existing observers."""
+    return describe_exit(status, outcomes).state
 
 
 def operation_lines(observations: list[dict[str, Any]]) -> list[str]:

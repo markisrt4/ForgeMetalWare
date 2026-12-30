@@ -15,7 +15,7 @@ from typing import IO, Any
 from forge_core.clipboard import sanitize_report
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import findings
-from forge_core.lifecycle import execution_state, stage_progress
+from forge_core.lifecycle import describe_exit, stage_progress
 
 Stage = tuple[str, str, float, int | None]
 
@@ -187,6 +187,7 @@ def record(
                 details.setdefault(label, []).extend(findings(label, safe))
             log.seek(position)
             outcomes = [row[1] for row in stages]
+            result = describe_exit(status, outcomes)
             payload = json.dumps(
                 {
                     "adapter": adapter,
@@ -198,7 +199,9 @@ def record(
                     "clean_revision": exact,
                     "scope": identity,
                     "status": status,
-                    "outcome": execution_state(status, outcomes),
+                    "outcome": result.state,
+                    "reason": result.reason,
+                    "recommended_action": result.action,
                     "progress": stage_progress(outcomes),
                     **({"seconds": elapsed} if elapsed is not None else {}),
                     "performance": {

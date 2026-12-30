@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
-from forge_core.diagnostics import command_summary
-from forge_core.lifecycle import execution_state, operation_lines, stage_progress
+from forge_core.diagnostics import command_summary, outcome_detail
+from forge_core.lifecycle import describe_exit, operation_lines, stage_progress
 
 
 def prerequisite(command: list[str], action: str) -> bool:
@@ -111,7 +111,7 @@ def validation_summary(
     if cancelled:
         lines.append(f"Cancelled: {cancelled}")
     outcomes = [row[1] for row in results]
-    overall = execution_state(status, outcomes)
+    overall = describe_exit(status, outcomes)
     progress = stage_progress(outcomes)
     if progress["total"]:
         lines.append(f"Stages completed: {progress['completed']}/{progress['total']}")
@@ -125,5 +125,6 @@ def validation_summary(
         lines.append(f"Corrections: {changes}" if completed else "Corrections: incomplete")
         qualification = "skipped" if fix_only else "failed" if status else "passed"
         lines.append(f"Qualification: {qualification}")
-    lines.extend([f"Overall result: {overall}", f"Exit code: {status}"])
+    lines.append(outcome_detail(overall))
+    lines.extend([f"Overall result: {overall.state}", f"Exit code: {status}"])
     return "\n".join(lines)
