@@ -111,6 +111,7 @@ def maintain(
     qualification = "skipped"
     metrics["publication"] = "not attempted"
     try:
+        explicit_push = push is True
         config = policy(root, local=local, native_only=native_only)
         if local:
             push = False
@@ -270,7 +271,7 @@ def maintain(
                 selected_profile = (
                     profile
                     if profile == "release"
-                    else ("full" if patch or profile != "smart" else "smart")
+                    else ("full" if patch or explicit_push or profile != "smart" else "smart")
                 )
                 validation_env["FORGE_MAINTENANCE_PROFILE"] = selected_profile
                 validation_env["FORGE_MAINTENANCE_OPTIONS"] = " ".join(
@@ -330,17 +331,24 @@ def maintain(
                     )
                 raise
             outcome = "PARTIAL"
-            if publication and patch:
+            # Explicit publication can retry a validated commit after a failed push.
+            # Policy-only publication must never sweep up unrelated local commits.
+            if publication and (patch or explicit_push):
                 report.phase("Publication")
                 report.stage(StageEvent("Publication", "RUN"))
                 metrics["publication"] = "failed"
                 try:
+                    if not patch:
+                        publication.require_retry_receipt()
                     code = publication.finish()
                 except BaseException:
                     report.stage(StageEvent("Publication", "FAIL"))
                     raise
                 report.stage(StageEvent("Publication", "FAIL" if code else "PASS"))
-                if not code:
+                if not code and not patch and publication.original[1] == publication.upstream:
+                    metrics["publication"] = "unchanged"
+                    announce("Publication unchanged | already at upstream")
+                elif not code:
                     metrics["publication"] = "published"
                     revision = git(root, "rev-parse", "HEAD").strip().decode()
                     branch = git(root, "symbolic-ref", "--short", "HEAD").strip().decode()

@@ -212,9 +212,17 @@ def _main(
     )
     if args.no_extras and args.action != "setup":
         parser.error("--no-extras requires setup")
+    requested_action = args.action
     complete = validation_profile(
         parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
     )
+    if requested_action in {"fix", "quality"} and args.action == "validate" and not (
+        args.check or args.no_fix
+    ):
+        reason = "hosted validation" if hosted else "release certification"
+        if requested_action == "fix":
+            parser.error(f"Cannot apply corrections during read-only {reason}")
+        print(f"Read-only {reason} | corrections and publication disabled", file=sys.stderr)
     if args.action in {"fix", "validate"} and not args.advanced:
         from forge_ci.maintenance import correction_mode
 
@@ -1009,6 +1017,8 @@ def _main(
         lint_plan: list[list[str]] = []
         for command in plan:
             if formatting == "disabled" and command[:2] == ["ruff", "format"]:
+                if "--check" not in command:
+                    print("Ruff formatting disabled by quality.formatting policy", file=sys.stderr)
                 continue
             lint_plan.append(command)
             if (
@@ -1032,7 +1042,9 @@ def _main(
 
     try:
         if any(command[0] == "ruff" for command in plan):
-            plan = scoped_commands(root, plan, ruff_executable())
+            plan = scoped_commands(
+                root, plan, ruff_executable(), require_correction=args.action in {"fix", "format"}
+            )
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(f"Cannot establish Ruff source scope: {exc}")
     observations: list[dict[str, Any]] = []

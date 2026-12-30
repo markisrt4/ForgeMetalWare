@@ -156,7 +156,7 @@ def dashboard(self: LiveReport) -> Any:
     grid.add_column("Stage", overflow="ellipsis", no_wrap=True)
     grid.add_column("", justify="right", no_wrap=True, width=7)
     styles = theme.STATUS_STYLES
-    activity_height = min(10, max(3, height - len(events) - 10))
+    activity_height = min(10, max(5, height - len(events) - 10))
     visible_count = max(1, height - activity_height - 12)
     active_index = next(
         (index for index in range(total - 1, -1, -1) if events[index].outcome == "RUN"),
@@ -260,26 +260,33 @@ def dashboard(self: LiveReport) -> Any:
                 performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
 
     work_lines = self.work.lines(now)
-    performance[:0] = [
-        rich_text(line, no_wrap=True, overflow="ellipsis") for line in work_lines
+    if self.show_pytest and self.pytest_active:
+        work_lines.insert(0, f"pytest {self.pytest_status()}")
+    if self.native_progress:
+        work_lines.insert(0, self.native_progress)
+    recent = [
+        line for line in self.recent_lines()
+        if line.strip()
+        and not any(line.endswith(work) for work in work_lines)
+        and not (self.pytest_active and re.fullmatch(r"[.FsxXE]+\s*\[\s*\d+%\]", line.strip()))
     ]
-    recent = [line for line in self.recent_lines() if line.strip()]
+
+    def output(limit: int) -> Any:
+        """Reserve the newest assignments and fill remaining rows with output."""
+        work = list(dict.fromkeys(work_lines))
+        if len(work) > limit:
+            work = work[:limit] if work[0].startswith(("gw", "pytest ")) else work[-limit:]
+        remaining = limit - len(work)
+        lines = work + (recent[-remaining:] if remaining else [])
+        return group(*(activity_line(line) for line in lines or [" "]))
+
     if narrow:
         active = events[active_index] if events else None
         status = display_stage(active.name, self.advanced) if active else ""
-        if self.pytest_active:
-            if self.pytest_reported is not None and self.pytest_total is not None:
-                status = f"pytest {self.pytest_reported}/{self.pytest_total}"
-                if self.pytest_percent is not None:
-                    status += f" {self.pytest_percent}%"
-            else:
-                status = self.pytest_status()
         if active and active.outcome == "RUN":
             status += f" · {self.timeline.elapsed(active.name, now):.1f}s"
         if active and active.outcome != "RUN":
             status = f"{active.outcome} {status}"
-        if self.native_progress:
-            status = f"{status} | {self.native_progress}"
         if self.cancelling:
             status = "Cancelling..."
         current = rich_text(
@@ -289,7 +296,7 @@ def dashboard(self: LiveReport) -> Any:
             overflow="ellipsis",
         )
         if height < 6 or width < 24:
-            return current
+            return group(current, output(1)) if height >= 3 and work_lines else current
         rows = [
             rich_text(
                 self.title if len(self.title) < width else self.title.rsplit(" | ", 1)[-1],
@@ -301,81 +308,28 @@ def dashboard(self: LiveReport) -> Any:
             current,
             stats,
         ]
-        if height >= 12:
-            available = max(1, height - 11)
-            if len(performance) > available and available > 1 and metrics:
-                rows.extend([*performance[: available - 1], performance[-1]])
-            else:
-                rows.extend(performance[:available])
+        if height < 10:
+            rows = [heading, current]
+        rows.extend(performance[: max(0, height - len(rows) - 5)])
+        space = height - len(rows) - 3
+        if space >= grid.row_count + 4 and grid.row_count > 1:
             rows.append(grid)
-        if height >= 9 and self.planned and progress_total:
-            rows.insert(
-                2,
-                bar(
-                    total=max(progress_total, 1),
-                    completed=progress_completed,
-                    complete_style=progress_style,
-                    finished_style=progress_style,
-                ),
-            )
-        if height >= 12 and self.pytest_active and self.pytest_percent is not None:
-            rows.insert(
-                4,
-                bar(total=100, completed=self.pytest_percent, complete_style=progress_style),
-            )
-        if height >= 12:
-            rows.append(activity_line(recent[-1] if recent else "Waiting for output..."))
-            rows.append(
-                rich_text(
-                    "A: details | H: history | Ctrl+C",
-                    style=theme.SECONDARY,
-                    no_wrap=True,
-                    overflow="ellipsis",
-                )
-            )
+            space -= grid.row_count
+        if space >= 4:
+            rows.append(panel(output(min(6, space - 2)), title="Recent activity"))
+        elif space > 0:
+            rows.append(output(space))
         return panel(
             group(*rows),
             title=rich_text("Forge CI", style=theme.TITLE),
             border_style=theme.BORDER,
         )
-    activity = (
-        group(*(activity_line(line) for line in recent[-max(1, activity_height - 2) :]))
-        if recent
-        else activity_line("Waiting for output...")
-    )
-    pytest_progress = [
-        rich_text(
-            self.pytest_status() if self.pytest_active else " ",
-            style=theme.SECONDARY,
-        ),
-        bar(total=None, pulse=True, pulse_style=progress_style)
-        if self.pytest_active
-        else rich_text(" "),
-    ]
-    if self.pytest_active and self.pytest_percent is not None:
-        pytest_progress = [
-            rich_text(
-                f"pytest {self.pytest_percent}%"
-                if narrow
-                else (f"{display_stage('pytest', self.advanced)}: {self.pytest_status()}"),
-                style=theme.PRIMARY,
-            ),
-            bar(
-                total=100,
-                completed=self.pytest_percent,
-                complete_style=progress_style,
-                finished_style=progress_style,
-            ),
-        ]
-    # Reserve the same viewport for active and inactive progress renderables.
     frame_height = (
         5
         + grid.row_count
         + activity_height
         + len(performance)
         + int(bool(self.planned and progress_total))
-        + int(bool(self.native_progress))
-        + (2 if self.show_pytest else 0)
     )
     return panel(
         group(
@@ -394,13 +348,7 @@ def dashboard(self: LiveReport) -> Any:
             stats,
             *performance,
             grid,
-            *(
-                [rich_text(self.native_progress, style=theme.PRIMARY)]
-                if self.native_progress
-                else []
-            ),
-            *(pytest_progress if self.show_pytest else []),
-            panel(activity, title="Recent activity", height=activity_height),
+            panel(output(activity_height - 2), title="Recent activity", height=activity_height),
             rich_text(
                 "Cancelling... Ctrl+C to force termination"
                 if self.cancelling

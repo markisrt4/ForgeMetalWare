@@ -149,3 +149,92 @@ def test_hosted_publication_rejected(
     assert git(checkout, "rev-parse", "HEAD") == before
     assert git(checkout, "rev-parse", "@{upstream}") == before
     assert (checkout / "source.py").read_text() == "value=2\n"
+
+
+@pytest.mark.parametrize("failure", ["none", "validation", "push"])
+def test_managed_ruff_publication(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Drive the CLI and correction adapter, intercepting Git publication and qualification."""
+    from unittest.mock import Mock
+
+    from forge_ci import cli, environment, maintenance, publish
+
+    for flag in ("CI", "GITHUB_ACTIONS", "FORGE_TERMINAL_OWNER"):
+        monkeypatch.delenv(flag, raising=False)
+    monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "off")
+    (checkout / "forge-ci.toml").write_text('schema_version=1\nlanguage="python"\n')
+    (checkout / "forge-maintenance.toml").write_text("apply=true\npublish=true\n")
+    original = "import os\nvalue=1\n"
+    source = checkout / "source.py"
+    source.write_text(original)
+    git(checkout, "add", "-A")
+    git(checkout, "commit", "-m", "managed fixture")
+    monkeypatch.setattr(environment, "selected_python", lambda root: Path(sys.executable))
+    monkeypatch.setattr(maintenance, "tools", Mock())
+    monkeypatch.setattr(cli, "qualify_environment", Mock(return_value=None))
+    monkeypatch.setattr(publish, "preflight", Mock())
+    arguments = ["forge-ci", "--repo", str(checkout), "quality", "--push", "--plain"]
+    monkeypatch.setattr(sys, "argv", arguments)
+    events: list[str] = []
+
+    def qualify(root: Path, env: dict[str, str], report: object, command: list[str]) -> int:
+        assert root == checkout and source.read_text() == "value = 1\n"
+        assert "--no-fix" in command and command[command.index("--profile") + 1] == "full"
+        events.append("validate")
+        return 7 if failure == "validation" else 0
+
+    def intercept(root: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
+        if args[0] == "fetch":
+            return b""
+        if args[0] == "commit":
+            events.append("commit")
+            assert git(root, "show", ":source.py") == b"value = 1\n"
+        if args[0] == "push":
+            events.append("push")
+            revision = git(root, "rev-parse", "HEAD").decode().strip()
+            assert args == ("push", "--", "origin", f"{revision}:refs/heads/main")
+            if failure == "push" and events.count("push") == 1:
+                raise ValueError("simulated push failure")
+            return b""
+        return git(root, *args, env=env)
+
+    monkeypatch.setattr(maintenance, "stream_command", qualify)
+    monkeypatch.setattr(publish, "git", Mock(side_effect=intercept))
+    result = main()
+    if failure == "validation":
+        assert result == 7 and events == ["validate"]
+        assert source.read_text() == original
+    else:
+        assert events == ["validate", "commit", "push"]
+        if failure == "push":
+            assert result != 0
+            assert main() == 0
+            assert events == ["validate", "commit", "push", "validate", "push"]
+        else:
+            assert result == 0
+
+
+def test_retry_requires_matching_evidence(checkout: Path) -> None:
+    """An unrelated local commit cannot be retried as a correction."""
+    (checkout / "source.py").write_text("value = 3\n")
+    git(checkout, "commit", "-am", "unrelated edit")
+    with patch("forge_ci.publish.preflight"):
+        transaction = Publication(checkout, include_existing=True)
+    with pytest.raises(ValueError, match="receipt"):
+        transaction.require_retry_receipt()
+
+
+@pytest.mark.parametrize("hosted", [True, False])
+def test_explicit_fix_cannot_become_read_only(
+    hosted: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CI", str(hosted))
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    args = ["forge-ci", "fix", "--plain"]
+    if not hosted:
+        args.extend(["--profile", "release"])
+    with patch.object(sys, "argv", args), pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "Cannot apply corrections" in capsys.readouterr().err

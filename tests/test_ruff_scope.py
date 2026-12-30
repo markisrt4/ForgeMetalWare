@@ -46,6 +46,13 @@ def test_scoped_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         scoped_commands(tmp_path, [["ruff", "check", "--", "excluded.py"]], "ruff")
     empty = scoped_commands(tmp_path, [["ruff", "format", str(tmp_path / "nested")]], "ruff")
     assert empty[0][0] != "ruff"
+    with pytest.raises(ValueError, match="no owned configured inputs"):
+        scoped_commands(
+            tmp_path,
+            [["ruff", "check", "--fix", str(tmp_path / "nested")]],
+            "ruff",
+            require_correction=True,
+        )
 
 
 def test_real_correction_containment(tmp_path: Path) -> None:

@@ -375,3 +375,23 @@ def test_package_validation_provisions_native_tools():
     ):
         assert tool in install.split()
     assert "development/package_candidate.sh" in validate
+
+
+def test_self_correction_scope_and_order() -> None:
+    """Run formatting before immutable verification even with advisory findings."""
+    workflow = WORKFLOW.with_name("self-quality.yml").read_text()
+    correct = workflow.split("\n  correct:\n")[1]
+    roots = correct.split('export CORRECTION_ROOTS="')[1].split('"')[0].split()
+    assert {"forge_ci", "forge_ci_engine", "forge_core", "forge_release", "forge_design", "forge_audit"} <= set(roots)
+    assert 'roots = set(os.environ["CORRECTION_ROOTS"].split())' in correct
+    assert "path.parts[0] not in roots" in correct
+    steps = [
+        '--fix-only --no-unsafe-fixes "${roots[@]}"',
+        'ruff format --line-length 100 "${roots[@]}"',
+        "forge-ci quality --check --plain",
+        "git diff --cached --binary | cmp",
+        "commit -m",
+        "push origin",
+    ]
+    offsets = [correct.index(step) for step in steps]
+    assert offsets == sorted(offsets)

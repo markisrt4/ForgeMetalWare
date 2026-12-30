@@ -186,6 +186,31 @@ class Publication:
         if not self.include_existing:
             record_corrections(self.root)
 
+    def validation_receipt(self, sha: str, parent: str, diff: bytes) -> dict[str, str]:
+        """Bind publication evidence to the exact validated tree and patch."""
+        return {
+            "revision": sha,
+            "tree": self.tree.decode("ascii"),
+            "validated_base": parent,
+            "diff_sha256": hashlib.sha256(diff).hexdigest(),
+            "validation": "PASS",
+        }
+
+    def require_retry_receipt(self) -> None:
+        """Restrict no-patch maintenance retries to the previously validated commit."""
+        revision = self.original[1]
+        if revision == self.upstream:
+            return
+        sha = revision.decode("ascii")
+        path = correction_manifest(self.root).with_name(f"forge-validation-{sha}.json")
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("No correction patch or validated push receipt for local HEAD")
+        receipt = json.loads(path.read_bytes())
+        parent = git(self.root, "rev-parse", "HEAD^").strip().decode("ascii")
+        diff = git(self.root, "diff", "--binary", "--no-renames", "HEAD^", "HEAD", "--")
+        if not diff or receipt != self.validation_receipt(sha, parent, diff):
+            raise ValueError("Local HEAD does not match the validated correction receipt")
+
     def finish(self) -> int:
         """Publish only the contents captured before successful validation."""
         root = self.root
@@ -260,17 +285,14 @@ class Publication:
             or status(root)
         ):
             raise ValueError("Validated tree or branch changed before push")
-        evidence = {
-            "revision": sha,
-            "tree": self.tree.decode("ascii"),
-            "validated_base": self.original[1].decode("ascii"),
-            "diff_sha256": hashlib.sha256(self.corrected[1] if self.corrected else b"").hexdigest(),
-            "validation": "PASS",
-        }
         path = correction_manifest(root).with_name(f"forge-validation-{sha}.json")
-        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-            json.dump(evidence, stream)
-        os.replace(stream.name, path)
+        if revision != self.original[1] or not path.exists():
+            evidence = self.validation_receipt(
+                sha, self.original[1].decode("ascii"), self.corrected[1] if self.corrected else b""
+            )
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+                json.dump(evidence, stream)
+            os.replace(stream.name, path)
         report = active_report.get()
         if report is not None:
             report.stage(StageEvent("Push", "RUN"))

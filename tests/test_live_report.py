@@ -407,3 +407,22 @@ def test_dashboard_start_failure_streams_once(monkeypatch: pytest.MonkeyPatch) -
         assert not terminal_stream.get()
         assert LiveReport().live is None
     live.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("width", [40, 100])
+def test_worker_output_below_telemetry(width: int) -> None:
+    from types import SimpleNamespace
+
+    stream = StringIO()
+    console = Console(file=stream, width=width, height=26, color_system=None)
+    report = LiveReport(plain=True, stages=["pytest"], passive=True)
+    report.stage(StageEvent("pytest", "RUN"))
+    report.live = SimpleNamespace(console=console)
+    report.performance('Forge live {"tree_cpu_percent":42}')
+    for event in ("gw0 passed old", "gw1 passed second", "gw0 passed latest"):
+        report.performance('Forge live {"work":["' + event + '"]}')
+    console.print(report.dashboard())
+    header, output = stream.getvalue().split("Recent activity")
+    assert "CPU" in header and "gw0" not in header
+    assert "gw1 passed second" in output and "gw0 passed latest" in output
+    assert "old" not in output and "Waiting for output" not in output

@@ -8,7 +8,9 @@ from pathlib import Path
 from forge_ci_engine.source_scope import configured_scope
 
 
-def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[list[str]]:
+def scoped_commands(
+    root: Path, plan: list[list[str]], executable: str, *, require_correction: bool = False
+) -> list[list[str]]:
     """Preserve configured discovery and narrow each managed Ruff target."""
     if not any(command[0] == "ruff" for command in plan):
         return plan
@@ -65,6 +67,10 @@ def scoped_commands(root: Path, plan: list[list[str]], executable: str) -> list[
         ):
             raise ValueError("Forwarded Ruff target has no owned configured inputs")
         if not selected:
+            if require_correction and (
+                "--fix" in command or (command[1] == "format" and "--check" not in command)
+            ):
+                raise ValueError("Requested Ruff correction has no owned configured inputs")
             result.append([sys.executable, "-I", "-c", "print('No owned Ruff inputs')"])
             continue
         prefix = [*command[:split], "--"]

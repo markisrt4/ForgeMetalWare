@@ -30,6 +30,14 @@ review errors. Redirected output and `--plain` remain supported.
   Existing managed `validate` and explicit publication retain transaction
   semantics. Use `--no-push` to suppress policy-authorized publication.
   Ordinary local fix and quality never auto-publish.
+- On a clean checkout with tracked maintenance policy granting both application
+  and publication, `forge-ci quality --push` applies safe corrections, verifies
+  the candidate read-only, then commits and pushes the verified tree. After a
+  failed push, rerun the same command. A retry without new changes requires
+  the matching validation receipt and fresh full qualification.
+- Hosted self-correction runs only for the configured actor on eligible pushes
+  to `main` and `feature/**`. Release certification and manual verification
+  remain read-only. A commit marked `[skip ci]` skips push-triggered correction.
 
 Interactive maintenance keeps setup, corrections, revalidation and authorized
 publication on one dashboard. Revalidation refreshes existing stage results.

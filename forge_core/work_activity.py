@@ -29,7 +29,7 @@ class WorkActivity:
     def begin(self, operation: str, workers: int, total: int | None = None) -> None:
         """Start a nested operation with a known capacity."""
         with self.lock:
-            self.remote = []
+            received = []
             self.operation = operation
             self.clock = Timeline()
             self.clock.transition(StageEvent(operation, "RUN"), time.monotonic())
@@ -55,11 +55,22 @@ class WorkActivity:
     def receive(self, lines: object) -> None:
         """Keep streamed work independent of concurrent resource measurements."""
         if isinstance(lines, list):
-            self.remote = [
+            received = [
                 " ".join(sanitize(line).split())[:180]
                 for line in lines[:6]
                 if isinstance(line, str)
             ]
+
+            with self.lock:
+                if len(received) == 1 and re.match(r"gw[0-9]+ ", received[0]):
+                    worker = received[0].partition(" ")[0]
+                    previous = [
+                        row for row in self.remote
+                        if row.startswith("gw") and row.partition(" ")[0] != worker
+                    ]
+                    self.remote = [*received, *previous[:5]]
+                else:
+                    self.remote = received
 
     def observe(self, line: str) -> None:
         """Accept explicit build counters and scheduling diagnostics only."""
@@ -73,7 +84,7 @@ class WorkActivity:
         elif match := re.match(r"\[\s*\d{1,3}%\]\s+Building (.+)", line):
             self.last = sanitize(match[1])[:120]
         elif line.startswith("clang-tidy ") and " cached in " in line:
-            self.remote = []
+            received = []
             self.cache = sanitize(line)[:160]
             self.operation = self.allocation = self.last = ""
 
@@ -91,7 +102,8 @@ class WorkActivity:
                 lines.append(self.cache)
             if self.active:
                 for worker, item in list(self.active.items())[:4]:
-                    lines.append(f"{len(self.active)} active · {item} · {worker}")
+                    label = worker.removeprefix("ThreadPoolExecutor-")
+                    lines.append(f"{label} · {item}")
             elif self.last:
                 lines.append(self.last)
             return lines
