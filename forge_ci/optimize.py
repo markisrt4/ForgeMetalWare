@@ -18,6 +18,7 @@ from forge_ci.optimize_discovery import discover_candidates
 from forge_ci.optimize_includes import propose_implementation_include
 from forge_ci.optimize_metrics import compare
 from forge_ci.optimize_validate import validate_proposals
+from forge_core.diagnostics import report_exit
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.resources import detect
 
@@ -60,7 +61,7 @@ def main() -> int:
             print(json.dumps(metrics, indent=2))
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"forge-optimize: {error}", file=sys.stderr)
-            return 2
+            return report_exit(2, "optimize")
         return 0
     if args.includes:
         if not args.full_header or not args.forward_header or not args.headers:
@@ -112,7 +113,7 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
             print(f"forge-optimize: {error}", file=sys.stderr)
-            return 2
+            return report_exit(2, "optimize")
         finally:
             report.close()
         for proposal in proposals:
@@ -154,7 +155,7 @@ def main() -> int:
             if stages:
                 report.stage(StageEvent(stages[active], "FAIL"))
             print(f"forge-optimize: {error}", file=sys.stderr)
-            return 2
+            return report_exit(2, "optimize")
         finally:
             report.close()
         print(
@@ -202,13 +203,13 @@ def main() -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report.stage(StageEvent(stage, "FAIL", time.monotonic() - started))
         print(f"forge-optimize: {error}", file=sys.stderr)
-        return 2
+        return report_exit(2, "optimize")
     finally:
         report.close()
     if not args.apply and not args.check:
         print(content, end="")
     print(f"{output}: {'changed' if changed else 'current'}", file=sys.stderr)
-    return int(args.check and changed)
+    return report_exit(int(args.check and changed), "optimize")
 
 
 if __name__ == "__main__":

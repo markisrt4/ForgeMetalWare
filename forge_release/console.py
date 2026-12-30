@@ -11,7 +11,9 @@ import tomllib
 from pathlib import Path
 
 from forge_core.clipboard import copy
+from forge_core.diagnostics import outcome_detail
 from forge_core.ecosystem import Record
+from forge_core.lifecycle import release_outcome
 from forge_core.platform import snapshot
 from forge_core.redaction import sanitize
 from forge_release.ecosystem import overview
@@ -375,12 +377,10 @@ def console(arguments: list[str]) -> int:
             print(output)
         if args.clipboard:
             copy(output.encode())
-        state = result.get("state")
-        return (
-            {"failed": 1, "pending": 2, "unknown": 2, "conflict": 2}.get(state, 0)
-            if isinstance(state, str)
-            else 0
-        )
+        outcome = release_outcome(result.get("state"))
+        if outcome.status and not args.json and sys.stderr.isatty():
+            print(outcome_detail(outcome), file=sys.stderr)
+        return outcome.status
     except KeyboardInterrupt:
         return 130
     except (

@@ -24,6 +24,7 @@ from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import command_summary
 from forge_core.executions import performance_line, record, revision
+from forge_core.lifecycle import describe_exit
 from forge_core.live_report import LiveReport, StageEvent
 from forge_core.monitor import StageMonitor
 from forge_core.process_control import run_owned
@@ -62,7 +63,7 @@ def observe(stage: str, **fields: Any) -> dict[str, Any]:
     """Retain structured stage measurements in the active execution."""
     if "status" in fields:
         status = fields["status"]
-        fields["outcome"] = "CANCELLED" if status == 130 else "FAIL" if status else "PASS"
+        fields["outcome"] = describe_exit(status, []).stage
     work = activity()
     if work and work.operation == stage:
         work.clock.transition(StageEvent(stage, "DONE", fields.get("seconds", 0)), time.monotonic())

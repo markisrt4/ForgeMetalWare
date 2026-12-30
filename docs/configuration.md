@@ -277,7 +277,7 @@ for explicit warnings. Interruption uses 130 where handled.
 | forge | 2 for management errors, delegated command status otherwise |
 | forge-ci | 1 for failed checks, 2 for setup or input errors, delegated tool statuses |
 | forge-optimize | 1 when check requires changes, 2 for errors |
-| forge-release | 1 for failed runs, 2 for errors or unconfirmed requests |
+| forge-release | 1 for failed operations or declined approval, 2 for errors, pending, unknown or conflicting states |
 | forge-audit | 1 for findings, 2 for incomplete scans, maximum across repositories |
 | forge-audit-provision | 2 for setup errors, otherwise provisioner status |
 | forge-clipboard | 1 for clipboard errors, --run preserves child status including 128 + signal, 126 for launch errors and 127 for missing commands |

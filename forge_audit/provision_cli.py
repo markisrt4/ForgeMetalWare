@@ -11,6 +11,7 @@ from forge_audit.checkout import checkout_repository
 from forge_audit.checks import publish
 from forge_audit.provision import RepositoryAccess, provision
 from forge_ci.registry import valid_repository
+from forge_core.diagnostics import report_exit
 
 
 def main() -> int:
@@ -76,7 +77,7 @@ def main() -> int:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         status = 2
     print(check_result(status)["summary"])
-    return status
+    return report_exit(status, "audit")
 
 
 if __name__ == "__main__":

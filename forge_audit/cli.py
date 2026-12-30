@@ -17,6 +17,7 @@ from forge_audit.report import Record, render_registry, render_report
 from forge_audit.safe_read import read_tracked
 from forge_audit.scanner import scan_text
 from forge_audit.secrets import scan_secrets
+from forge_core.diagnostics import report_exit
 
 
 def main() -> int:
@@ -66,7 +67,8 @@ def main() -> int:
                 status, report = scan_repository(args, root, selected)
             reports.append((safe_path(root.name, identities), status, report))
         print(render_registry(reports, args.format))
-        return max((status for _, status, _ in reports), default=2)
+        status = max((status for _, status, _ in reports), default=2)
+        return report_exit(status, "audit")
     root = args.repo.resolve()
     if args.profile_dir is not None:
         try:
@@ -75,7 +77,7 @@ def main() -> int:
             parser.error("Unable to load trusted repository profile")
     status, report = scan_repository(args, root, policy)
     print(report)
-    return status
+    return report_exit(status, "audit")
 
 
 def scan_repository(args: argparse.Namespace, root: Path, policy: Policy) -> tuple[int, str]:

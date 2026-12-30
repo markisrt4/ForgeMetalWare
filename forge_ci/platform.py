@@ -14,6 +14,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
+from forge_core.diagnostics import report_exit
 from forge_core.ecosystem import (
     CHANNELS,
     Record,
@@ -343,7 +344,7 @@ def main(arguments: list[str] | None = None) -> int:
                 except ValueError as error:
                     report["error"] = str(error)
         print(json.dumps(report, indent=None if args.json else 2))
-        return 2 if "error" in report else 0
+        return report_exit(2 if "error" in report else 0, "platform")
     except (
         OSError,
         ValueError,
@@ -353,7 +354,7 @@ def main(arguments: list[str] | None = None) -> int:
         subprocess.SubprocessError,
     ) as exc:
         print(f"Forge stopped: {exc}", file=sys.stderr)
-        return 2
+        return report_exit(2, "platform")
 
 
 if __name__ == "__main__":

@@ -50,8 +50,9 @@ from forge_ci.synchronize import synchronize
 from forge_ci.test_discovery import discover
 from forge_ci.types_fix import fix_types
 from forge_core.diagnostic_store import DiagnosticStore
-from forge_core.diagnostics import command_summary
+from forge_core.diagnostics import command_summary, outcome_detail
 from forge_core.executions import performance_line, record, revision
+from forge_core.lifecycle import describe_exit
 from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
 from forge_core.quality_environment import setup_action
@@ -117,8 +118,10 @@ def main(
                 _correction_scope=_correction_scope,
                 _environment_checked=_environment_checked,
             )
-        outcome = "CANCELLED" if status == 130 else "FAIL" if status else "PASS"
-        print(f"{outcome} | {action} | exit {status}")
+        result = describe_exit(status, [])
+        if status:
+            print(outcome_detail(result))
+        print(f"{result.stage} | {action} | exit {status}")
         return status
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
