@@ -9,7 +9,7 @@ from pathlib import Path
 from forge_ci.policy import DEFAULT_MODULE_LIMIT, module_policy
 from forge_ci.registry import documentation_profile, static_profile
 from forge_ci.static_commands import markdown, mermaid, validator
-from forge_ci.static_policy import verify_static_policy
+from forge_ci.static_policy import verify_registered_policy
 
 
 def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list[str]]:
@@ -86,18 +86,7 @@ def main() -> int:
     root = Path.cwd()
     repository = sys.argv[1]
     try:
-        doxygen, interfaces, links, legends, legend_class = documentation_profile(
-            registry, repository
-        )
-        verify_static_policy(
-            root,
-            *static_profile(registry, repository),
-            doxygen=doxygen,
-            interfaces=interfaces,
-            markdown_links=links,
-            mermaid_legends=legends,
-            legend_class=legend_class,
-        )
+        verify_registered_policy(root, registry, repository)
         commands = plan(engine, registry, repository, root)
     except (OSError, ValueError, TypeError) as exc:
         print(f"Hosted static policy rejected: {exc}", file=sys.stderr)

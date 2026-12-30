@@ -74,3 +74,52 @@ def verify_static_policy(
     required = {"docs"} if mode == "disabled" else {"docs", "size"}
     if not isinstance(stages, list) or not required.issubset(stages):
         raise ValueError("Static policy mismatch: required validation stages")
+
+
+def verify_registered_policy(root: Path, registry: Path, repository: str) -> None:
+    """Use identical trusted requirements in release preflight and hosted checks."""
+    from forge_ci.registry import documentation_profile, static_profile
+
+    doxygen, interfaces, links, legends, legend_class = documentation_profile(registry, repository)
+    verify_static_policy(
+        root,
+        *static_profile(registry, repository),
+        doxygen=doxygen,
+        interfaces=interfaces,
+        markdown_links=links,
+        mermaid_legends=legends,
+        legend_class=legend_class,
+    )
+
+
+def certification_language(root: Path, registry: Path, repository: str) -> str:
+    """Authorize every required gate before scheduling any consumer execution."""
+    from forge_ci.language import repository_language
+    from forge_ci.registry import (
+        permits_native_validation,
+        permits_validation,
+        repository_entry,
+        static_profile,
+    )
+
+    if (root / "forge-ci.toml").is_symlink():
+        raise ValueError("Unsafe consumer configuration")
+    language = repository_language(root)
+    if language in ("python", "mixed") and not permits_validation(registry, repository):
+        raise ValueError("Python validation is not authorized")
+    if language != "python" and not permits_native_validation(registry, repository):
+        raise ValueError("Native validation is not authorized")
+    entry = repository_entry(registry, repository)
+    if language != "python" and "static" not in entry:
+        raise ValueError("Native certification requires a trusted static profile")
+    if "static" in entry:
+        scope, _, _ = static_profile(registry, repository)
+        if isinstance(scope, StaticRoots):
+            verify_registered_policy(root, registry, repository)
+            for name in (*scope.modules, *scope.native):
+                source = root.absolute() / name
+                if source.resolve() != source or not source.is_dir():
+                    raise ValueError("Unsafe or missing certification root")
+        elif language in ("c", "cpp"):
+            raise ValueError("Cannot skip registered Python checks")
+    return language

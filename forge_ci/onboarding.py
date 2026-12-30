@@ -36,7 +36,9 @@ def discover(root: Path, owner: str) -> list[dict[str, Any]]:
     return [entry for entry in result if not entry["isArchived"] and not entry["isFork"]]
 
 
-def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[str, Any]:
+def inspect(
+    root: Path, repository: str, *, branch: str | None = None, language_override: str | None = None
+) -> dict[str, Any]:
     """Inspect remote metadata and root files without executing consumer code."""
     if not valid_repository(repository):
         raise ValueError("Expected owner/repository")
@@ -77,8 +79,16 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         if native
         else "unknown"
     )
+    config = {}
+    if "forge-ci.toml" in names:
+        config = tomllib.loads(capture(
+            root, "gh", "api", f"repos/{repository}/contents/forge-ci.toml?ref={revision}",
+            "-H", "Accept: application/vnd.github.raw+json",
+        ))
+    if language_override is not None:
+        config["language"] = language_override
     extras: list[str] = []
-    if manifest:
+    if manifest and config.get("language", language) not in ("c", "cpp"):
         project_text = capture(
             root,
             "gh",
@@ -96,9 +106,7 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
     )
     plan: dict[str, Any] = {
         "workflows": workflows,
-        "manifest_present": manifest,
         "quality_extras": extras,
-        "needs_manifest": python and not manifest,
         "profile": "application"
         if python and not manifest and not any(path.endswith("/__init__.py") for path in paths)
         else "library",
@@ -107,6 +115,7 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         "revision": revision,
         "language": language,
         "cmake_projects": cmake,
+        "existing_files": sorted(paths & {"forge-ci.toml", "Doxyfile"}),
         "existing_configuration": "forge-ci.toml" in names,
         "existing_workflows": bool(workflows),
         "private": metadata["private"],
@@ -120,13 +129,8 @@ def inspect(root: Path, repository: str, *, branch: str | None = None) -> dict[s
         "certified": False,
     }
 
-    config = {}
-    if plan["existing_configuration"]:
-        config = tomllib.loads(capture(
-            root, "gh", "api", f"repos/{repository}/contents/forge-ci.toml?ref={revision}",
-            "-H", "Accept: application/vnd.github.raw+json",
-        ))
     resolve(plan, config)
+    plan["needs_manifest"] = plan["language"] in ("python", "mixed") and not manifest
     if plan["language"] in ("c", "cpp"):
         plan.update(needs_manifest=False, quality_extras=[])
     return plan
@@ -175,9 +179,9 @@ def main(arguments: list[str], *, root: Path) -> int:
         if args.action == "onboard":
             if args.use_gh_auth and not args.preflight:
                 raise ValueError("--use-gh-auth requires --preflight")
-            result = inspect(root, args.repository, branch=args.branch)
-            if args.language:
-                result["language"] = args.language
+            result = inspect(
+                root, args.repository, branch=args.branch, language_override=args.language
+            )
             if args.module_root:
                 result["module_roots"] = validate_roots(args.module_root)
             if args.native_root:
@@ -189,18 +193,17 @@ def main(arguments: list[str], *, root: Path) -> int:
             pure_native = result["language"] in ("c", "cpp")
             if pure_native:
                 result.update(needs_manifest=False, quality_extras=[])
-            elif args.language:
-                result["needs_manifest"] = not result["manifest_present"]
             args.module_root = next(iter(native if pure_native else modules), None)
-            args.docs = args.docs or ("interfaces" if pure_native or modules else None)
+            requested_docs = args.docs
+            args.docs = args.docs or result.get("docs") or ("interfaces" if pure_native or modules else None)
             result["docs"] = args.docs
             if args.assessment_checkout:
                 from forge_ci.onboarding_assessment import assess
 
                 result["standards_assessment"] = assess(
                     args.assessment_checkout,
-                    module_root=args.module_root,
-                    docs=args.docs,
+                    module_roots=modules,
+                    docs=requested_docs,
                 )
             if args.distribution or args.version:
                 from forge_ci.onboarding_templates import consumer_files
@@ -237,8 +240,8 @@ def main(arguments: list[str], *, root: Path) -> int:
                         settings["profile"] = "application"
                         settings["quality"]["stages"].remove("build")
                         files["forge-ci.toml"] = render_policy(settings)
-                if result.get("existing_configuration"):
-                    result["proposed_files"].pop("forge-ci.toml", None)
+                for name in result.get("existing_files", []):
+                    result["proposed_files"].pop(name, None)
                 result["template_warning"] = "Review existing files before installation"
             if args.checkout and not args.apply:
                 raise ValueError("--checkout requires --apply")

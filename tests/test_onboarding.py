@@ -97,7 +97,6 @@ def test_declared_native_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> Non
         "a" * 40,
         json.dumps([{"name": "pyproject.toml"}, {"name": "forge-ci.toml"}]),
         json.dumps({"tree": [{"type": "blob", "path": workflow}]}),
-        '[project.optional-dependencies]\ndev = []',
         'language = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
     ])
     monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
@@ -106,3 +105,25 @@ def test_declared_native_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> Non
     assert plan["native_roots"] == ["include", "src", "tests"]
     assert plan["workflows"] == [workflow]
     assert plan["quality_extras"] == []
+
+
+def test_override_scopes(tmp_path: Path, monkeypatch: MonkeyPatch, capsys) -> None:
+    """Explicit lists replace policy scopes without losing the selected branch policy."""
+    responses = iter([
+        json.dumps({"default_branch": "main", "private": False}),
+        "a" * 40,
+        json.dumps([{"name": "forge-ci.toml"}]),
+        json.dumps({"tree": [{"type": "blob", "path": "forge-ci.toml"}]}),
+        'language = "cpp"\n[native]\nsource_roots = ["original"]',
+    ])
+    monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
+    arguments = [
+        "onboard", "example/library", "--dry-run", "--language", "mixed",
+        "--module-root", "tools/builder", "--module-root", "python/library",
+        "--native-root", "include", "--native-root", "src",
+    ]
+    assert onboarding.main(arguments, root=tmp_path) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["language"] == "mixed"
+    assert result["module_roots"] == ["tools/builder", "python/library"]
+    assert result["native_roots"] == ["include", "src"]

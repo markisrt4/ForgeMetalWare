@@ -35,6 +35,13 @@ def resolve(plan: dict[str, Any], config: dict[str, Any]) -> None:
     plan["cmake_directory"] = validate_roots(
         [build.get("source_directory", ".")], allow_dot=True
     )[0]
+    documentation = config.get("documentation", {})
+    if not isinstance(documentation, dict):
+        raise ValueError("Invalid documentation policy")
+    if documentation.get("doxygen_docstrings", "doxygen_root" in config):
+        plan["docs"] = "docstrings"
+    elif documentation.get("interface_contracts"):
+        plan["docs"] = "interfaces"
     if "extras" in consumer:
         extras = consumer["extras"]
         if not isinstance(extras, list) or not all(isinstance(item, str) for item in extras):

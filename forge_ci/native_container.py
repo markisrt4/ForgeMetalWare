@@ -229,7 +229,12 @@ def main() -> int:
     if args.engine is None or args.repository is None or args.output is None:
         parser.error("Hosted validation requires engine, repository and output")
     engine = args.engine.resolve()
-    runtime, image = execution_policy(engine / "repositories.toml", args.repository)
+    from forge_ci.static_policy import certification_language
+
+    registry = engine / "repositories.toml"
+    if certification_language(root, registry, args.repository) == "python":
+        raise ValueError("Expected native or mixed consumer")
+    runtime, image = execution_policy(registry, args.repository)
     if runtime == "host":
         from forge_ci.native_dependencies import dependencies, testing_policy
 
