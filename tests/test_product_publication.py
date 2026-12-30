@@ -112,6 +112,7 @@ def hosted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict,
         Mock(return_value={"local": "verified", "hosted": [{"state": "verified", "run_id": 6}]}),
     )
     monkeypatch.setattr(product, "require_local", Mock())
+    monkeypatch.setattr(product, "require_historical_local", Mock())
     monkeypatch.setattr(product, "gate", Mock())
     monkeypatch.setattr(
         product, "verify_assets", Mock(return_value={"release_id": 20, "tag_revision": SHA})
@@ -447,6 +448,10 @@ def test_fresh_publication_retry(failed_publication, hosted, engine: str) -> Non
     assert result["plan"] == dict(original["plan"], engine_version=engine)
     assert result["prior_engine_version"] == "0.12.11"
     assert result["recovery_engine_version"] == engine
+    if engine == "0.12.12":
+        product.require_historical_local.assert_called_once_with(REPO, SHA, "0.12.11")
+    else:
+        product.require_historical_local.assert_not_called()
     receipt = latest("product-approval", REPO + "@" + VERSION)
     assert receipt["retry_approval"] == args.approve
     assert receipt["prior_request"] == original["request"]
