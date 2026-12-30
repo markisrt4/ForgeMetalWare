@@ -12,7 +12,7 @@ from forge_release.discovery import ReleaseContext
 from forge_release.evidence import database, latest
 from forge_release.milestones import history, save_phase
 from forge_release.operations import approval, monitor, workflow_schema
-from forge_release.product_publication import observe_product, publication_scope, verify_run
+from forge_release.product_publication import observe_product, observe_run, publication_scope, verify_run
 from forge_release.provider import GitHub
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
@@ -125,8 +125,7 @@ def certify_product(
             recovery="Inspect the original certification request and resume release",
             certification_request=correlation,
         )
-    row = provider.run(number)
-    verify_run(plan, row, number, correlation, "certification")
+    row = observe_run(provider, plan, number, correlation, "certification")
     if row["status"] != "completed":
         save("running", correlation, number)
         monitor(
@@ -138,8 +137,7 @@ def certify_product(
             args.json,
             display=display,
         )
-        row = provider.run(number)
-        verify_run(plan, row, number, correlation, "certification")
+        row = observe_run(provider, plan, number, correlation, "certification")
     state = "pending"
     if row["status"] == "completed":
         state = "failed"
@@ -154,8 +152,7 @@ def certify_product(
             verified = verify_assets(provider, plan, publication["run_id"], publication["request"])
             if any(publication[k] != v for k, v in verified.items()):
                 raise ValueError("Published artifacts changed during certification")
-            final = provider.run(number)
-            verify_run(plan, final, number, correlation, "certification")
+            final = observe_run(provider, plan, number, correlation, "certification")
             if (
                 final["status"] != "completed"
                 or final["conclusion"] != "success"
