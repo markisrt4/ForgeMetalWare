@@ -221,7 +221,7 @@ class ReleaseStatus:
                 body.append("\n  " + warning, style=theme.WARNING)
             for line in self.failures.get(number, []):
                 body.append("\n  " + line, style=theme.ERROR)
-            if run.get("html_url") and self.console.width >= 64:
+            if run.get("html_url"):
                 body.append("\n  " + safe(run["html_url"]), style=theme.NAVIGATION)
         if self.runs and any(run.get("status") != "completed" for run in self.runs.values()):
             body.append("\nCtrl+C stops watching (workflow continues)", style=theme.SECONDARY)

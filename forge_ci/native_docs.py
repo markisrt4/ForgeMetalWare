@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 import tomllib
+from typing import Any
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -349,7 +350,7 @@ def main() -> int:
         settings = tomllib.loads((root / "forge-ci.toml").read_text())
         severity = settings.get("severity")
         validate_severity(settings.get("severity", {}), parser)
-        config = {
+        config: dict[str, Any] = {
             key: settings[key] for key in ("schema_version", "native", "profile", "policy_version")
             if key in settings
         }

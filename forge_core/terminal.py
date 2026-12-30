@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from typing import cast
 
 try:
     from rich.console import Console, Group, RenderableType
@@ -133,7 +134,7 @@ def dashboard(
                         continue
                     report.capture_activity(line)
             if status is None:
-                return report.dashboard()
+                return cast(RenderableType, report.dashboard())
             release = status()
             if not any(event.outcome == "RUN" for event in report.events):
                 return release

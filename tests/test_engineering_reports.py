@@ -69,6 +69,8 @@ def test_upgrade(tmp_path: Path) -> None:
         path.write_text(content)
         if name.startswith(("scripts/", "ci/")) and name != "ci/forge.lock":
             path.chmod(0o755)
+        else:
+            path.chmod(0o644)
     lock = tmp_path / "ci/forge.lock"
     before = lock.read_bytes()
     installer = tmp_path / "scripts/install_forge_ci.sh"
