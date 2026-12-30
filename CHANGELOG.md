@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.11 (unreleased)
+
+- Accelerate native builds through persistent build trees, compiler
+  equivalence detection and incremental analysis.
+- Parallelize clang-tidy with bounded resource allocation and cancellation.
+- Coordinate Python, native and nested workloads using observed host capacity.
+- Improve test scheduling, fixture reuse and performance instrumentation.
+- Validate consumer setup arguments before provisioning.
+- Support explicit, verified consumer release-pin upgrades.
+- Isolate repository provisioning from recoverable host installation.
+- Share consumer provisioning policy across local and hosted environments.
+- Separate provisioning receipts from execution and release fingerprints.
+- Validate literal approved GitHub publication destinations.
+- Consolidate developer documentation and configuration guidance.
+- See [release notes](docs/releases/0.12.11.md).
+
+
 ## 0.12.10 (unreleased)
 
 - Add optional GoogleTest and GoogleMock policy, CTest discovery and targeted native execution.
