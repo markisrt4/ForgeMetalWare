@@ -246,15 +246,21 @@ def observe_product(
 
 
 def publication_plan(
-    provider: GitHub, context: ReleaseContext, *,
+    provider: GitHub,
+    context: ReleaseContext,
+    *,
     publication_retry: tuple[str, int] | None = None,
 ) -> Record:
     """Require the exact already-integrated candidate and every authenticated gate."""
     if context.contract_source == BUILTIN:
         raise ValueError("Use release for the DevCore distribution")
     plan = preflight(
-        provider, context.policy, context.source, context.revision,
-        context=context, publication_retry=publication_retry,
+        provider,
+        context.policy,
+        context.source,
+        context.revision,
+        context=context,
+        publication_retry=publication_retry,
     )
     if plan["target_revision"] != context.revision:
         raise ValueError("Publication requires an already integrated candidate")
