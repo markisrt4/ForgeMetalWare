@@ -392,3 +392,91 @@ def test_devcore_uses_combined_adapter(hosted) -> None:
     with pytest.raises(ValueError, match="DevCore"):
         product.publish_product(options(["publish-only"]))
     provider.dispatch.assert_not_called()
+
+
+@pytest.fixture
+def failed_publication(hosted):
+    provider, _plan, row = hosted
+    row["conclusion"] = "failure"
+    result = product.publish_product(approved())
+    provider.jobs.return_value = [
+        {
+            "name": "build",
+            "status": "completed",
+            "run_id": 17,
+            "conclusion": "failure",
+            "steps": [
+                {"name": "Set up job", "status": "completed", "conclusion": "success"},
+                {"name": "Authorize publication", "status": "completed", "conclusion": "failure"},
+                {"name": "Build", "status": "completed", "conclusion": "skipped"},
+            ],
+        },
+        {
+            "name": "publish",
+            "status": "completed",
+            "run_id": 17,
+            "conclusion": "skipped",
+        },
+    ]
+    provider.artifacts.return_value = []
+    return provider, row, result
+
+
+def test_fresh_publication_retry(failed_publication) -> None:
+    provider, row, original = failed_publication
+    args = options(["publish-only", "--retry-run", "17", "--json"])
+    with pytest.raises(ApprovalRequired) as exc:
+        product.publish_product(args)
+    provider.dispatch.assert_called_once()
+    args.approve = exc.value.token
+    old_row = dict(row)
+    new_row = dict(row, id=18, conclusion="success")
+
+    def dispatch(workflow, branch, inputs):
+        new_row["display_title"] = "Forge publication / " + inputs["ticket"]
+        return 18
+
+    provider.dispatch.side_effect = dispatch
+    provider.run.side_effect = lambda number: old_row if number == 17 else new_row
+    result = product.publish_product(args)
+    assert result["run_id"] == 18
+    assert result["request"] != original["request"]
+    assert result["plan"] == original["plan"]
+    assert result["publication"] == "publication-verified"
+    with product.closing(product.database()) as db:
+        attempts = product.SQLiteExecutionStore(db).related(
+            product.publication_key(result["plan"])
+        )
+    assert [(correlation, number) for _, correlation, number in attempts] == [
+        (original["request"], 17),
+        (result["request"], 18),
+    ]
+    with pytest.raises(ValueError):
+        product.publish_product(args)
+    assert provider.dispatch.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "conflict", ["artifact", "release", "tag", "publish", "build", "attempt", "active"]
+)
+def test_reject_unsafe_publication_retry(
+    failed_publication, monkeypatch: pytest.MonkeyPatch, conflict: str
+) -> None:
+    provider, row, _original = failed_publication
+    if conflict == "artifact":
+        provider.artifacts.return_value = [{"id": 1}]
+    elif conflict == "release":
+        provider.releases.return_value = [{"tag_name": TAG}]
+    elif conflict == "tag":
+        monkeypatch.setattr(product, "request", Mock(return_value=[{"ref": TAG}]))
+    elif conflict == "publish":
+        provider.jobs.return_value[1]["conclusion"] = "success"
+    elif conflict == "build":
+        provider.jobs.return_value[0]["steps"][-1]["conclusion"] = "success"
+    elif conflict == "attempt":
+        row["run_attempt"] = 2
+    elif conflict == "active":
+        row["status"] = "in_progress"
+    with pytest.raises(ValueError):
+        product.publish_product(options(["publish-only", "--retry-run", "17"]))
+    provider.dispatch.assert_called_once()
