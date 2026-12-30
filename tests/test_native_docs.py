@@ -145,8 +145,16 @@ def test_cmake_target(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(("action", "html"), [("docs", False), ("docs-build", True)])
-def test_cli_documentation(tmp_path: Path, action: str, html: bool) -> None:
+@pytest.mark.parametrize("hosted", [False, True])
+def test_cli_documentation(
+    tmp_path: Path, action: str, html: bool, hosted: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The public commands share policy and only docs-build requests HTML."""
+    for name in ("CI", "GITHUB_ACTIONS"):
+        if hosted:
+            monkeypatch.setenv(name, "true")
+        else:
+            monkeypatch.delenv(name, raising=False)
     import sys
 
     from forge_ci.cli import main
@@ -164,7 +172,7 @@ def test_cli_documentation(tmp_path: Path, action: str, html: bool) -> None:
     ):
         assert main(_environment_checked=True) == 0
         validate.assert_called_once_with(
-            tmp_path, ["src"], "Doxyfile", {}, profile="release", html=html, cache=True
+            tmp_path, ["src"], "Doxyfile", {}, profile="release", html=html, cache=not hosted
         )
 
 
