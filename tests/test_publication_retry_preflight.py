@@ -45,12 +45,17 @@ def test_retry_preflight(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     provider.releases.return_value = []
     monkeypatch.setattr(preflight_module, "checkout", lambda root: revision)
     monkeypatch.setattr(
-        preflight_module, "request",
-        lambda path: {"status": "identical" if previous == revision else "ahead"}
-        if "/compare/" in path else [],
+        preflight_module,
+        "request",
+        lambda path: (
+            {"status": "identical" if previous == revision else "ahead"}
+            if "/compare/" in path
+            else []
+        ),
     )
     monkeypatch.setattr(
-        preflight_module, "workflow_plan",
+        preflight_module,
+        "workflow_plan",
         lambda *args: {"publish.yml": {"correlated": True}, "certify.yml": {"correlated": True}},
     )
     monkeypatch.setattr(preflight_module, "repository_language", lambda root: "python")
@@ -74,10 +79,12 @@ def test_retry_preflight(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
         retry = ("wrong", 17)
     elif case == "wrong-run":
         retry = (correlation, 18)
+
     def check():
         return preflight_module.preflight(
             provider, {}, "release/0.3.0", revision, context=context, publication_retry=retry
         )
+
     if case == "exact":
         assert check()["state"] == "verified"
     else:
