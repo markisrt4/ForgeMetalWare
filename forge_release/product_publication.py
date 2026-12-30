@@ -5,6 +5,7 @@ import subprocess
 import zipfile
 import zlib
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 from forge_core.ecosystem import Record
@@ -176,7 +177,7 @@ def observe_product(
     with closing(database()) as db:
         store = SQLiteExecutionStore(db)
         attempts = store.related(key)
-        if len(attempts) != 1 or attempts[0][:2] != (key, correlation):
+        if not attempts or attempts[-1][1] != correlation:
             raise ValueError("Conflicting or missing publication reservation")
         result = reconcile(
             store,
@@ -303,12 +304,21 @@ def publish_product(
     provider = GitHub(context.repository)
     scope = publication_scope(context.repository, context.version)
     existing = latest("product-approval", scope)
+    retry = getattr(args, "retry_run", None)
+    if retry is not None and not existing:
+        raise ValueError("Retry requires an existing publication approval")
     if existing:
         prior = existing["plan"]
         if any(prior[k] != v for k, v in context.describe().items()):
             raise ValueError("Changed publication candidate. Inspect with observe-publication.")
-        return observe_product(provider, context.version, args.timeout, args.json, display=display)
+        if retry is None:
+            return observe_product(provider, context.version, args.timeout, args.json, display=display)
+        if release is not None:
+            raise ValueError("Use publish-only for publication recovery")
+        verify_retry_eligibility(provider, existing, retry)
     plan = publication_plan(provider, context)
+    if retry is not None and plan != existing["plan"]:
+        raise ValueError("Retry publication plan differs from original approval")
     if release is not None:
         approval(args, dict(release, operation="release", publish=True))
         expected = dict(
@@ -322,7 +332,9 @@ def publish_product(
             raise ValueError("Publication differs from approved integration")
         token = f"publish-only:{context.repository}:{fingerprint(plan)}"
     else:
-        token = approval(args, plan)
+        token = approval(args, plan if retry is None else dict(plan, retry_run=retry))
+        if retry is not None:
+            token = f"publish-only:{context.repository}:{fingerprint(plan)}"
     if publication_plan(provider, context) != plan:
         raise ValueError("Publication inputs changed after approval")
     key = publication_key(plan)
@@ -331,6 +343,8 @@ def publish_product(
 
     def send(correlation: str) -> int:
         receipt = {"plan": plan, "approval": token, "request": correlation}
+        if retry is not None:
+            receipt["retry_run"] = retry
         if release is not None:
             receipt["release_approval"] = args.approve
         record("product-approval", scope, receipt)
@@ -365,8 +379,15 @@ def publish_product(
 
     with closing(database()) as db:
         store = SQLiteExecutionStore(db)
-        if store.related(key):
-            raise ValueError("Existing version reservation. Inspect with observe-publication.")
+        attempts = store.related(key)
+        if retry is None:
+            if attempts:
+                raise ValueError("Existing version reservation. Inspect with observe-publication.")
+        else:
+            if not attempts or attempts[-1][1:] != (existing["request"], retry):
+                raise ValueError("Retry requires the latest confirmed publication reservation")
+            key = replace(key, base_sha=str(retry))
+            verify_retry_eligibility(provider, existing, retry)
         result = submit(store, key, send, lambda _: [])
     receipt = latest("product-approval", scope)
     if not receipt or receipt["approval"] != token or receipt["request"] != result.correlation:
