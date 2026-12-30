@@ -20,6 +20,7 @@ from forge_ci.policy import (
     validation_stages,
 )
 from forge_ci.static_commands import markdown, mermaid, validator
+from forge_ci_engine.parallel import worker_policy
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,11 @@ class PythonPolicy:
     discovery: str
     provisioning: dict[str, Any]
     constraint_path: Path | None
+
+    @property
+    def requires_build(self) -> bool:
+        """Determine whether setup must install the packaging frontend."""
+        return not self.application or "build" in self.stages
 
 
 def parse_python_policy(
@@ -233,8 +239,10 @@ def parse_python_policy(
     always_run = testing.get("always_run", [])
     if not isinstance(always_run, list) or not all(isinstance(p, str) and p for p in always_run):
         parser.error("testing.always_run requires a list of pytest node patterns")
-    if type(testing.get("parallel", False)) is not bool:
-        parser.error("testing.parallel requires a boolean")
+    try:
+        worker_policy(testing)
+    except ValueError as error:
+        parser.error(str(error))
     if not isinstance(testing.get("incremental", True), bool):
         parser.error("testing.incremental requires a boolean")
     gui = GuiConfig.parse(testing["gui"]) if "gui" in testing else None

@@ -11,25 +11,32 @@ from forge_ci_engine.history import history
 from forge_core.resources import detect
 
 
-def allocation(
-    settings: dict[str, Any], requested: str | None, isolated: bool
-) -> tuple[list[str], str]:
-    """Only suites declared independent may distribute tests automatically."""
+def worker_policy(settings: dict[str, Any]) -> tuple[int | None, int, str, bool, list[str]]:
+    """Validate scheduling options without probing the host or starting workers."""
     maximum = settings.get("max_workers")
     memory = settings.get("worker_mib", 768)
     strategy = settings.get("distribution", "loadscope")
     compatible = settings.get("parallel", False)
     exclusive = settings.get("exclusive", [])
+    if type(compatible) is not bool:
+        raise ValueError("testing.parallel requires a boolean")
     if (
         type(memory) is not int
         or memory < 1
         or ("max_workers" in settings and (type(maximum) is not int or maximum < 1))
-        or type(compatible) is not bool
         or strategy not in ("load", "loadscope", "loadfile", "worksteal")
         or not isinstance(exclusive, list)
         or not all(isinstance(x, str) and x for x in exclusive)
     ):
         raise ValueError("Invalid worker budget, distribution or isolation configuration")
+    return maximum, memory, strategy, compatible, exclusive
+
+
+def allocation(
+    settings: dict[str, Any], requested: str | None, isolated: bool
+) -> tuple[list[str], str]:
+    """Only suites declared independent may distribute tests automatically."""
+    maximum, memory, strategy, compatible, exclusive = worker_policy(settings)
     explicit = None
     if requested is not None and requested != "auto":
         if not requested.isdecimal() or int(requested) < 1:

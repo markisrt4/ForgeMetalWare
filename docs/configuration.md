@@ -242,3 +242,26 @@ select declared dev and quality groups when no consumer selection exists.
 Custom installers may use requirements files instead of those groups.
 `install-project: 'false'` skips project installation and revision checks
 while retaining bootstrap verification and pip checks.
+
+## Provisioning receipts and execution configuration
+
+Starting with 0.12.11, the environment baseline and editable-install check
+use the same versioned provisioning fingerprint. On upgrade, refresh older
+baselines once through the setup command used for that checkout. Use
+`forge-ci consumer-setup` for configured consumers, `forge-ci setup` with
+the original extras for direct Python installs, or `forge-ci setup-tools`
+for tool-only environments. Verification never rewrites a legacy receipt.
+An old or mismatched receipt cannot authorize reuse.
+
+Changing pytest distribution, worker memory, worker count, display mode or
+diagnostics does not require provisioning. Invalid configuration still fails
+validation. Enabling parallel or incremental testing can change the required
+plugins. The receipt also covers configured and installed extras, packaging
+and native tool requirements, setup commands, constraints, dependency files,
+interpreter, installed distribution metadata and tool versions. Extra order
+and TOML comments in `forge-ci.toml` do not affect the provisioning plan.
+
+Stage-cache keys and incremental pytest contexts retain the complete
+`forge-ci.toml` content. Release evidence independently binds the exact
+policy files, revision and portable environment fingerprint. A matching
+local provisioning receipt alone cannot authorize cached or release results.

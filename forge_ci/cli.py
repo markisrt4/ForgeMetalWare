@@ -812,7 +812,7 @@ def _main(
     if args.action == "build" or (
         args.action in {"validate", "fix", "setup", "setup-tools", "doctor"}
         and not skip_package
-        and (not application or "build" in stages)
+        and policy.requires_build
     ):
         verify_command.append("--require-build")
     from forge_ci_engine.incremental import MANIFEST, PytestRun, available
@@ -1169,7 +1169,7 @@ def _main(
         from forge_ci.provision import tool_requirements
         from forge_ci.verify_tools import missing_requirements
 
-        pins = tool_requirements(testing, build=not application or "build" in stages)
+        pins = tool_requirements(testing, build=policy.requires_build)
         if missing := missing_requirements(pins):
             plan.insert(plan.index(sync_command) + 1, [*tool_install, *missing])
         for pin in pins:

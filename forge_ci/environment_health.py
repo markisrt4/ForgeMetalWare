@@ -13,11 +13,25 @@ from importlib.machinery import PathFinder
 from pathlib import Path
 
 from forge_ci.environment import baseline_path, in_host_runtime, is_termux
-from forge_ci_engine.environment import fingerprint
+from forge_ci_engine.environment import fingerprint as environment_fingerprint
 from forge_core.clipboard import clipboard_command
 from forge_core.qualification import provisioned_extras as provisioned_extras  # noqa: PLC0414
 from forge_core.quality_environment import setup_action
 from forge_core.toolchain import tool_versions
+
+
+def fingerprint(
+    root: Path,
+    *,
+    tools: dict[str, str] | None = None,
+    selection: tuple[str, ...] | None = None,
+) -> str:
+    """Bind local receipts and editable-install reuse to the same setup requirements."""
+    from forge_ci.consumer_policy import provisioning_inputs
+
+    return environment_fingerprint(
+        root, tools=tools, selection=selection, provisioning=provisioning_inputs
+    )
 
 
 def host_readiness() -> int:
