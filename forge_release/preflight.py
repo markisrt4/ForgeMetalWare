@@ -53,6 +53,7 @@ def preflight(
     revision: str,
     *,
     context: ReleaseContext | None = None,
+    publication_retry: tuple[str, int] | None = None,
 ) -> Record:
     """Resolve stable approval inputs separately from volatile qualification progress."""
     root = Path.cwd()
@@ -132,7 +133,13 @@ def preflight(
                             context.version,
                             operation,
                         )
-                        if store.related(key):
+                        attempts = store.related(key)
+                        if attempts and not (
+                            operation == "publish"
+                            and publication_retry is not None
+                            and attempts[-1][1:] == publication_retry
+                            and previous == revision
+                        ):
                             raise ValueError(
                                 "Existing release reservation. Resume the original release before integration."
                             )
