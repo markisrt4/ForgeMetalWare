@@ -58,17 +58,25 @@ def verify_run(
 ) -> None:
     """Bind the exact workflow, tenant, branch, commit, first attempt and request."""
     workflow = plan[role]["workflow"]
-    if (
-        positive(row["id"]) != number
-        or row["event"] != "workflow_dispatch"
-        or row["head_sha"] != plan["revision"]
-        or row["head_branch"] != plan["target"]
-        or row["path"] != ".github/workflows/" + workflow
-        or positive(row["workflow_id"]) != plan["workflows"][workflow]["id"]
-        or positive(row["run_attempt"]) != 1
-        or row["display_title"] != f"Forge {role} / " + correlation
-    ):
-        raise ValueError("Publication run identity mismatch")
+    expected = {
+        "id": number,
+        "event": "workflow_dispatch",
+        "head_sha": plan["revision"],
+        "head_branch": plan["target"],
+        "path": ".github/workflows/" + workflow,
+        "workflow_id": plan["workflows"][workflow]["id"],
+        "run_attempt": 1,
+        "display_title": f"Forge {role} / " + correlation,
+    }
+    for field, value in expected.items():
+        actual = row.get(field)
+        if field in {"id", "workflow_id", "run_attempt"}:
+            actual = positive(actual)
+        if actual != value:
+            raise ValueError(
+                f"Publication run identity mismatch: {field}: "
+                f"expected {value!r}, observed {actual!r}"
+            )
     for key in ("repository", "head_repository"):
         repo = row[key]
         if (
@@ -76,7 +84,7 @@ def verify_run(
             or positive(repo["id"]) != plan["repository_id"]
             or positive(repo["owner"]["id"]) != plan["owner_id"]
         ):
-            raise ValueError("Publication run tenant mismatch")
+            raise ValueError(f"Publication run tenant mismatch: {key}")
 
 
 def observe_product(
