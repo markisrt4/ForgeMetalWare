@@ -52,7 +52,12 @@ NATIVE = {
     "setup-tools",
 }
 NATIVE_ACTIONS = NATIVE | {
-    "quality", "static", "init", "policy-preflight", "sync-tools", "create-env",
+    "quality",
+    "static",
+    "init",
+    "policy-preflight",
+    "sync-tools",
+    "create-env",
 }
 STAGES = frozenset(MANDATORY_STAGES)
 REPORTS = ("size", "architecture", "responsibility")
@@ -102,7 +107,11 @@ def inventory(kind: str) -> dict[str, str]:
                 status = "inapplicable"
             elif not shutil.which("clang++"):
                 status = "missing_prerequisites"
-        elif action in {"docs", "docs-build"} and kind in {"c", "cpp"} and not shutil.which("doxygen"):
+        elif (
+            action in {"docs", "docs-build"}
+            and kind in {"c", "cpp"}
+            and not shutil.which("doxygen")
+        ):
             status = "missing_prerequisites"
         elif action == "cpp-naming" and kind != "cpp":
             status = "inapplicable"
@@ -120,11 +129,7 @@ def inventory(kind: str) -> dict[str, str]:
                 )
             ):
                 status = "missing_prerequisites"
-        elif (
-            kind in {"cpp", "c"}
-            and action in QUALITY_ACTIONS
-            and action not in NATIVE_ACTIONS
-        ):
+        elif kind in {"cpp", "c"} and action in QUALITY_ACTIONS and action not in NATIVE_ACTIONS:
             status = "unimplemented"
         elif (
             kind != "python"
@@ -133,12 +138,10 @@ def inventory(kind: str) -> dict[str, str]:
         ):
             status = "missing_prerequisites"
         elif (
-            kind == "mixed"
-            and action in QUALITY_ACTIONS
-            and action not in NATIVE_ACTIONS
+            (kind == "mixed" and action in QUALITY_ACTIONS and action not in NATIVE_ACTIONS)
+            or kind in {"cpp", "c"}
+            and action in {"metrics", "dependencies"}
         ):
-            status = "partial"
-        elif kind in {"cpp", "c"} and action in {"metrics", "dependencies"}:
             status = "partial"
         elif action in {"open-pr", "pr", "watch-ci", "ci-logs"} and not shutil.which("gh"):
             status = "missing_prerequisites"

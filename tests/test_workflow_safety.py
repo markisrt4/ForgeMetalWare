@@ -382,7 +382,14 @@ def test_self_correction_scope_and_order() -> None:
     workflow = WORKFLOW.with_name("self-quality.yml").read_text()
     correct = workflow.split("\n  correct:\n")[1]
     roots = correct.split('export CORRECTION_ROOTS="')[1].split('"')[0].split()
-    assert {"forge_ci", "forge_ci_engine", "forge_core", "forge_release", "forge_design", "forge_audit"} <= set(roots)
+    assert {
+        "forge_ci",
+        "forge_ci_engine",
+        "forge_core",
+        "forge_release",
+        "forge_design",
+        "forge_audit",
+    } <= set(roots)
     assert 'roots = set(os.environ["CORRECTION_ROOTS"].split())' in correct
     assert "path.parts[0] not in roots" in correct
     steps = [

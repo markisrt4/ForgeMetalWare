@@ -448,9 +448,7 @@ def test_fresh_publication_retry(failed_publication) -> None:
     assert receipt["retry_run"] == 17
     assert result["publication"] == "publication-verified"
     with product.closing(product.database()) as db:
-        attempts = product.SQLiteExecutionStore(db).related(
-            product.publication_key(result["plan"])
-        )
+        attempts = product.SQLiteExecutionStore(db).related(product.publication_key(result["plan"]))
     assert [(correlation, number) for _, correlation, number in attempts] == [
         (original["request"], 17),
         (result["request"], 18),

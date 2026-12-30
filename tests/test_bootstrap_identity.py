@@ -114,7 +114,9 @@ def test_offline_dependency_rejection(tmp_path: Path, fault: str) -> None:
         FORGE_CI_WHEELS_SHA256=DIGEST if fault == "trust" else hashlib.sha256(manifest).hexdigest(),
     )
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "0.12.12", str(tmp_path)], env=env, capture_output=True,
+        ["bash", str(BOOTSTRAP), "0.12.12", str(tmp_path)],
+        env=env,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert not (tmp_path / ".venv-quality").exists()

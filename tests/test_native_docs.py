@@ -194,7 +194,9 @@ def test_fresh_qualification(tmp_path: Path, profile: str, scope: str) -> None:
         '[native]\nsource_roots = ["src"]\n[native.documentation]\nconfig = "Doxyfile"\n'
     )
     with (
-        patch.object(sys, "argv", ["forge-ci", "--repo", str(tmp_path), "validate", "--profile", profile]),
+        patch.object(
+            sys, "argv", ["forge-ci", "--repo", str(tmp_path), "validate", "--profile", profile]
+        ),
         patch("forge_ci.environment_health.host_readiness", return_value=0),
         patch("forge_ci.native_diagnostics.validate_native", return_value=0) as stages,
         patch("forge_ci.native_docs.documentation", return_value=0) as validate,
@@ -202,8 +204,13 @@ def test_fresh_qualification(tmp_path: Path, profile: str, scope: str) -> None:
         assert main(_environment_checked=True) == 0
         assert dict(stages.call_args.args[1])["Native documentation"]() == 0
         validate.assert_called_once_with(
-            tmp_path, ["src"], "Doxyfile", {"annotations": "error"},
-            profile=scope, html=False, cache=False,
+            tmp_path,
+            ["src"],
+            "Doxyfile",
+            {"annotations": "error"},
+            profile=scope,
+            html=False,
+            cache=False,
         )
 
 

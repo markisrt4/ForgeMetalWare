@@ -73,7 +73,7 @@ class ReleaseStatus:
     @classmethod
     def create(
         cls, plain: bool, repository: str, revision: str, version: str = ""
-    ) -> "ReleaseStatus | None":
+    ) -> ReleaseStatus | None:
         """Leave JSON, CI and noninteractive modes untouched."""
         from forge_core.terminal import enabled
 

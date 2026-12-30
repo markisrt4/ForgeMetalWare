@@ -29,7 +29,7 @@ class WorkActivity:
     def begin(self, operation: str, workers: int, total: int | None = None) -> None:
         """Start a nested operation with a known capacity."""
         with self.lock:
-            received = []
+            self.remote = []
             self.operation = operation
             self.clock = Timeline()
             self.clock.transition(StageEvent(operation, "RUN"), time.monotonic())
@@ -65,7 +65,8 @@ class WorkActivity:
                 if len(received) == 1 and re.match(r"gw[0-9]+ ", received[0]):
                     worker = received[0].partition(" ")[0]
                     previous = [
-                        row for row in self.remote
+                        row
+                        for row in self.remote
                         if row.startswith("gw") and row.partition(" ")[0] != worker
                     ]
                     self.remote = [*received, *previous[:5]]
@@ -84,7 +85,7 @@ class WorkActivity:
         elif match := re.match(r"\[\s*\d{1,3}%\]\s+Building (.+)", line):
             self.last = sanitize(match[1])[:120]
         elif line.startswith("clang-tidy ") and " cached in " in line:
-            received = []
+            self.remote = []
             self.cache = sanitize(line)[:160]
             self.operation = self.allocation = self.last = ""
 

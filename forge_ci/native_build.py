@@ -109,7 +109,12 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         if binary:
             info = Path(binary).stat()
             tools[binary] = (info.st_size, info.st_mtime_ns, info.st_ino)
-    context: list[object] = [configure, platform.machine(), tools, {k: environment.get(k) for k in inputs}]
+    context: list[object] = [
+        configure,
+        platform.machine(),
+        tools,
+        {k: environment.get(k) for k in inputs},
+    ]
     # CMake owns listfile regeneration. This -S/-B invocation uses no preset.
     for directory in dict.fromkeys((root, source)):
         for name in ("conan.lock", "vcpkg.json", "vcpkg-configuration.json", "dependencies.lock"):

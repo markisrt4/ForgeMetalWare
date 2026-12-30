@@ -265,7 +265,8 @@ def dashboard(self: LiveReport) -> Any:
     if self.native_progress:
         work_lines.insert(0, self.native_progress)
     recent = [
-        line for line in self.recent_lines()
+        line
+        for line in self.recent_lines()
         if line.strip()
         and not any(line.endswith(work) for work in work_lines)
         and not (self.pytest_active and re.fullmatch(r"[.FsxXE]+\s*\[\s*\d+%\]", line.strip()))

@@ -94,7 +94,15 @@ def test_upgrade(tmp_path: Path) -> None:
         (assets / name).write_bytes(b"fixture")
         manifest += hashlib.sha256(b"fixture").hexdigest() + "  " + name + "\n"
     (assets / "SHA256SUMS").write_text(manifest)
-    args = ["upgrade", "--locked", "--offline", str(assets), "--version", "0.12.12", "--manifest-sha256"]
+    args = [
+        "upgrade",
+        "--locked",
+        "--offline",
+        str(assets),
+        "--version",
+        "0.12.12",
+        "--manifest-sha256",
+    ]
     assert consumer.main(tmp_path, [*args, "b" * 64]) == 1
     assert lock.read_bytes() == before
     args.append(hashlib.sha256(manifest.encode()).hexdigest())
@@ -158,17 +166,27 @@ def test_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("a", "b"):
         (build / name).touch()
         targets.append({"id": name, "jsonFile": name})
-        (reply / name).write_text(json.dumps({
-            "type": "EXECUTABLE", "id": name,
-            "sources": [{"path": f"tests/{name}.cpp"}],
-            "artifacts": [{"path": name}],
-        }))
-        tests.append({"name": name, "properties": [], "state": "available",
-                      "command": [str(build / name)]})
-    (reply / "model").write_text(json.dumps({
-        "paths": {"source": str(tmp_path), "build": str(build)},
-        "configurations": [{"name": "Debug", "targets": targets}],
-    }))
+        (reply / name).write_text(
+            json.dumps(
+                {
+                    "type": "EXECUTABLE",
+                    "id": name,
+                    "sources": [{"path": f"tests/{name}.cpp"}],
+                    "artifacts": [{"path": name}],
+                }
+            )
+        )
+        tests.append(
+            {"name": name, "properties": [], "state": "available", "command": [str(build / name)]}
+        )
+    (reply / "model").write_text(
+        json.dumps(
+            {
+                "paths": {"source": str(tmp_path), "build": str(build)},
+                "configurations": [{"name": "Debug", "targets": targets}],
+            }
+        )
+    )
     (reply / "index-a.json").write_text(
         json.dumps({"reply": {"codemodel-v2": {"jsonFile": "model"}}})
     )

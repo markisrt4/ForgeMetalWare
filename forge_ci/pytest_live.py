@@ -52,7 +52,9 @@ def pytest_runtest_logreport(report: TestReport) -> None:
         and report.when == "call"
         and os.getenv("FORGE_PYTEST_WORKERS") == "1"
     ):
-        detail = f"{worker} {report.outcome} {sanitize(report.nodeid)[:120]} ({report.duration:.2f}s)"
+        detail = (
+            f"{worker} {report.outcome} {sanitize(report.nodeid)[:120]} ({report.duration:.2f}s)"
+        )
         _reporter.ensure_newline()
         _reporter.write_line("Forge live " + json.dumps({"work": [detail]}))
     if report.failed:

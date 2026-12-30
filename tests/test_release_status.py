@@ -358,7 +358,9 @@ enabled = true
         dict(consumer, id=100, run_attempt=1, conclusion="failure"),
         consumer,
         consumer,
-        dict(consumer, id=102, display_title=consumer["display_title"].replace("library", "missing")),
+        dict(
+            consumer, id=102, display_title=consumer["display_title"].replace("library", "missing")
+        ),
     ]
     report = monitor(provider, REPO, [42], SHA, 1, True)
     assert set(report) == {"state", "elapsed", "runs"}
@@ -418,7 +420,9 @@ def test_consumer_states(status: str, conclusion: str | None, expected: str) -> 
     assert summary["completed"] == int(expected in {"failed", "skipped"})
 
 
-def test_direct_recovery_watch_preserves_unresolved_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_direct_recovery_watch_preserves_unresolved_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A broken dependency graph cannot make registered consumers disappear."""
     monkeypatch.setattr("forge_release.operations.record", Mock())
     provider = Mock()

@@ -9,7 +9,6 @@ from typing import Any
 
 from forge_core import theme
 
-
 plain_fallback = ContextVar("plain_fallback", default=False)
 
 
@@ -88,9 +87,20 @@ def operation_lines(observations: list[dict[str, Any]]) -> list[str]:
                 label = "" if key == "seconds" else key.removesuffix("_seconds") + " "
                 fields.append(f"{label}{item[key]:.2f}s")
         for key in (
-            "outcome", "workers", "allocated", "executed", "reused", "invalidated",
-            "passed", "failures", "skipped", "disabled",
-            "hits", "misses", "bypassed", "decision",
+            "outcome",
+            "workers",
+            "allocated",
+            "executed",
+            "reused",
+            "invalidated",
+            "passed",
+            "failures",
+            "skipped",
+            "disabled",
+            "hits",
+            "misses",
+            "bypassed",
+            "decision",
         ):
             if key in item:
                 fields.append(f"{key}={item[key]}")

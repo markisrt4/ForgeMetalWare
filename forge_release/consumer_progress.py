@@ -67,7 +67,9 @@ class ConsumerProgress:
                     targets = release_targets(path, owner)
                     self.targets = {name: branch for name, branch, _ in targets}
                     self.excluded = {
-                        name: "no release enrollment" for name in entries if name not in self.targets
+                        name: "no release enrollment"
+                        for name in entries
+                        if name not in self.targets
                     }
                     self.unresolved.clear()
                     self.loaded = True

@@ -192,7 +192,9 @@ def parse_native_policy(
             or "config" not in native_docs
             or not isinstance(native_docs["config"], str)
         ):
-            parser.error("Native documentation requires a config path and optional development/release profile")
+            parser.error(
+                "Native documentation requires a config path and optional development/release profile"
+            )
         path = root / native_docs["config"]
         if (
             Path(native_docs["config"]).is_absolute()

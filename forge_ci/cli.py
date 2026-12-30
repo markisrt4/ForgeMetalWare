@@ -216,8 +216,10 @@ def _main(
     complete = validation_profile(
         parser, args, arguments[:separator], hosted, _publication is not None, bool(forwarded)
     )
-    if requested_action in {"fix", "quality"} and args.action == "validate" and not (
-        args.check or args.no_fix
+    if (
+        requested_action in {"fix", "quality"}
+        and args.action == "validate"
+        and not (args.check or args.no_fix)
     ):
         reason = "hosted validation" if hosted else "release certification"
         if requested_action == "fix":
@@ -632,9 +634,9 @@ def _main(
             config = {key: value for key, value in config.items() if key != "native"}
             config["language"] = "python"
         if config.get("language") in ("c", "cpp"):
+            from forge_ci.capabilities import NATIVE
             from forge_ci.cpp_naming import validate as validate_cpp_naming
             from forge_ci.environment_health import host_readiness
-            from forge_ci.capabilities import NATIVE
             from forge_ci.native_adapter import format_sources
             from forge_ci.native_diagnostics import validate_native
             from forge_ci.native_docs import documentation
@@ -646,11 +648,15 @@ def _main(
             roots, variants = native_policy.roots, native_policy.variants
             native_docs = native_policy.documentation
             mandatory = complete or hosted or _publication is not None
+
             def native_documentation() -> int:
                 policy = native_docs or {"config": "Doxyfile"}
                 scope = policy.get("profile", "development")
                 return documentation(
-                    root, roots, policy["config"], severity,
+                    root,
+                    roots,
+                    policy["config"],
+                    severity,
                     profile="release" if args.profile == "release" else scope,
                     html=args.action == "docs-build",
                     cache=not (mandatory or args.force or args.no_cache_results or args.clean),
@@ -1665,8 +1671,12 @@ def _main(
             observations=observations,
         )
         summary_text = validation_summary(
-            results, status, fix_only=correction_only, candidate=_candidate,
-            elapsed=renderer.duration(), observations=observations,
+            results,
+            status,
+            fix_only=correction_only,
+            candidate=_candidate,
+            elapsed=renderer.duration(),
+            observations=observations,
         )
         summary_text += performance_line(renderer.performance_records)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)

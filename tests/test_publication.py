@@ -165,6 +165,7 @@ def test_managed_ruff_publication(
     monkeypatch.setenv("FORGE_CLIPBOARD_MODE", "off")
     (checkout / "forge-ci.toml").write_text('schema_version=1\nlanguage="python"\n')
     (checkout / "forge-maintenance.toml").write_text("apply=true\npublish=true\n")
+    (checkout / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.1.0"\n')
     original = "import os\nvalue=1\n"
     source = checkout / "source.py"
     source.write_text(original)

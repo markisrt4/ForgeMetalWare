@@ -88,7 +88,6 @@ def verify_run(
             raise ValueError(f"Publication run tenant mismatch: {key}")
 
 
-
 def verify_retry_eligibility(provider: GitHub, receipt: Record, number: int) -> None:
     """Fail closed unless the original attempt stopped before publication."""
     plan = receipt["plan"]
@@ -312,7 +311,9 @@ def publish_product(
         if any(prior[k] != v for k, v in context.describe().items()):
             raise ValueError("Changed publication candidate. Inspect with observe-publication.")
         if retry is None:
-            return observe_product(provider, context.version, args.timeout, args.json, display=display)
+            return observe_product(
+                provider, context.version, args.timeout, args.json, display=display
+            )
         if release is not None:
             raise ValueError("Use publish-only for publication recovery")
         verify_retry_eligibility(provider, existing, retry)
@@ -344,7 +345,7 @@ def publish_product(
     workflow = spec["workflow"]
 
     def send(correlation: str) -> int:
-        receipt = {"plan": plan, "approval": token, "request": correlation}
+        receipt: Record = {"plan": plan, "approval": token, "request": correlation}
         if retry is not None:
             receipt["retry_run"] = retry
             receipt["retry_approval"] = retry_token

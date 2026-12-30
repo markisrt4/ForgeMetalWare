@@ -141,7 +141,8 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
         _validate_setup(root, settings)
         if settings["language"] in ("python", "mixed"):
             validation_stages(
-                settings.get("quality", {}), strict=True,
+                settings.get("quality", {}),
+                strict=True,
                 application=settings.get("profile") == "application",
             )
 
@@ -162,8 +163,11 @@ def review(root: Path, args: argparse.Namespace) -> dict[str, str]:
     agents = reconcile(root, diff=diff)
     installer = "scripts/install_forge_ci.sh"
     if (
-        args.action == "sync" and original is not None and not agents
-        and set(changes) == {installer} and (root / installer).is_file()
+        args.action == "sync"
+        and original is not None
+        and not agents
+        and set(changes) == {installer}
+        and (root / installer).is_file()
         and stat.S_IMODE((root / installer).stat().st_mode) == 0o755
     ):
         old = (root / installer).read_bytes()
@@ -294,7 +298,9 @@ def main(root: Path, arguments: list[str]) -> int:
     return int(
         any(
             value not in {"created", "updated", "would update canonical installer"}
-            for row in report.values() for key, value in row.items() if not key.startswith("pin.")
+            for row in report.values()
+            for key, value in row.items()
+            if not key.startswith("pin.")
         )
     )
 

@@ -9,9 +9,9 @@ import re
 import subprocess
 import tempfile
 import tomllib
-from typing import Any
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 from forge_ci.cpp_naming import TOKEN
 from forge_ci.environment import platform_tool
@@ -19,7 +19,12 @@ from forge_ci.native_adapter import sources
 from forge_ci.native_diagnostics import progress, run_logged
 from forge_ci.native_doc_generation import REQUIRED
 from forge_ci.native_policy import parse_native_policy
-from forge_ci.policy import DOCUMENTATION_WARNING, documentation_status, severity_options, validate_severity
+from forge_ci.policy import (
+    DOCUMENTATION_WARNING,
+    documentation_status,
+    severity_options,
+    validate_severity,
+)
 from forge_core.process_control import run_owned
 
 
@@ -31,17 +36,24 @@ def _fingerprint(files: list[Path], settings: str, tool: str) -> str:
         return ""
     package = Path(__file__).parent
     validators = [
-        package / name for name in (
-            "native_docs.py", "native_doc_generation.py", "native_policy.py",
-            "native_adapter.py", "cpp_naming.py", "policy.py",
+        package / name
+        for name in (
+            "native_docs.py",
+            "native_doc_generation.py",
+            "native_policy.py",
+            "native_adapter.py",
+            "cpp_naming.py",
+            "policy.py",
         )
     ]
-    validators.extend([
-        package.parent / "forge_core/documentation.py",
-        package.parent / "forge_ci_engine/source_scope.py",
-        package / "native_diagnostics.py",
-        package / "environment.py",
-    ])
+    validators.extend(
+        [
+            package.parent / "forge_core/documentation.py",
+            package.parent / "forge_ci_engine/source_scope.py",
+            package / "native_diagnostics.py",
+            package / "environment.py",
+        ]
+    )
     for file in [Path(tool).resolve(), *validators, *files]:
         digest.update(str(file).encode())
         digest.update(hashlib.sha256(file.read_bytes()).digest())
@@ -136,8 +148,11 @@ def _inventory(directory: Path, root: Path, profile: str, files: list[Path]) -> 
         ref = item.attrib["refid"]
         path = directory / f"{ref}.xml"
         if (
-            not ref or Path(ref).name != ref or path.parent != directory
-            or path.resolve() != path or not path.is_file()
+            not ref
+            or Path(ref).name != ref
+            or path.parent != directory
+            or path.resolve() != path
+            or not path.is_file()
         ):
             raise ValueError("Unsafe Doxygen XML reference")
         compound = ET.parse(path).find("compounddef")
@@ -182,7 +197,12 @@ def documentation(
 ) -> int:
     """Validate all tracked declarations. Release additionally covers private API."""
     path = root / config
-    if Path(config).is_absolute() or path.resolve() != path or not path.is_relative_to(root) or not path.is_file():
+    if (
+        Path(config).is_absolute()
+        or path.resolve() != path
+        or not path.is_relative_to(root)
+        or not path.is_file()
+    ):
         raise ValueError("Doxygen configuration must be a repository-local file")
     if profile not in {"development", "release"}:
         raise ValueError("Expected development or release documentation profile")
@@ -242,7 +262,8 @@ def documentation(
     )
     stamp = output / f"{profile}.sha256"
     if (
-        stamp.is_symlink() or (stamp.exists() and not stamp.is_file())
+        stamp.is_symlink()
+        or (stamp.exists() and not stamp.is_file())
         or (output / "html").is_symlink()
     ):
         raise ValueError("Unsafe documentation output")
@@ -266,7 +287,10 @@ def documentation(
             if policy.exists():
                 tracked.append(policy)
             for source in inputs:
-                if re.search(rb"[@\\](?:include|snippet|verbinclude|htmlinclude|dontinclude|image)\b", source.read_bytes()):
+                if re.search(
+                    rb"[@\\](?:include|snippet|verbinclude|htmlinclude|dontinclude|image)\b",
+                    source.read_bytes(),
+                ):
                     return ""
             options = json.dumps([config, profile, roots, severity], sort_keys=True)
             return _fingerprint(tracked, settings + options, executable)
@@ -326,10 +350,7 @@ def documentation(
                 return 1
             return documentation_status(warnings + issues, severity_options(severity))
         if key:
-            if (
-                path.read_text(encoding="utf-8") != content
-                or identity(sources(root, roots)) != key
-            ):
+            if path.read_text(encoding="utf-8") != content or identity(sources(root, roots)) != key:
                 raise ValueError("Documentation inputs changed during validation. Retry.")
             candidate = scan / "success"
             candidate.write_text(key)
@@ -351,7 +372,8 @@ def main() -> int:
         severity = settings.get("severity")
         validate_severity(settings.get("severity", {}), parser)
         config: dict[str, Any] = {
-            key: settings[key] for key in ("schema_version", "native", "profile", "policy_version")
+            key: settings[key]
+            for key in ("schema_version", "native", "profile", "policy_version")
             if key in settings
         }
         language = settings.get("language")
@@ -360,8 +382,13 @@ def main() -> int:
         policy = native.documentation or {}
         scope = args.profile or policy.get("profile", "development")
         status = documentation(
-            root, native.roots, policy.get("config", "Doxyfile"), severity,
-            output=args.output.absolute(), profile=scope, cache=scope != "release",
+            root,
+            native.roots,
+            policy.get("config", "Doxyfile"),
+            severity,
+            output=args.output.absolute(),
+            profile=scope,
+            cache=scope != "release",
         )
         return 0 if status == DOCUMENTATION_WARNING else status
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as exc:

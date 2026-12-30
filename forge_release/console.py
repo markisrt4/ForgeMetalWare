@@ -101,7 +101,9 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--revision", default="")
     parser.add_argument("--workflow", default="", help="Workflow filename")
     parser.add_argument("--run", type=int, action="append", default=[])
-    parser.add_argument("--retry-run", type=int, help="Failed certification recovery or independent publication run")
+    parser.add_argument(
+        "--retry-run", type=int, help="Failed certification recovery or independent publication run"
+    )
     parser.add_argument("--gate", type=int)
     long_watch = action in {
         "dashboard",
