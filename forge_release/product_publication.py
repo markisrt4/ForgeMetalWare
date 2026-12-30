@@ -245,11 +245,17 @@ def observe_product(
     return outcome(receipt, "publication-verified", **verified)
 
 
-def publication_plan(provider: GitHub, context: ReleaseContext) -> Record:
+def publication_plan(
+    provider: GitHub, context: ReleaseContext, *,
+    publication_retry: tuple[str, int] | None = None,
+) -> Record:
     """Require the exact already-integrated candidate and every authenticated gate."""
     if context.contract_source == BUILTIN:
         raise ValueError("Use release for the DevCore distribution")
-    plan = preflight(provider, context.policy, context.source, context.revision, context=context)
+    plan = preflight(
+        provider, context.policy, context.source, context.revision,
+        context=context, publication_retry=publication_retry,
+    )
     if plan["target_revision"] != context.revision:
         raise ValueError("Publication requires an already integrated candidate")
     if plan["downstream"]:
@@ -334,7 +340,8 @@ def publish_product(
         if release is not None:
             raise ValueError("Use publish-only for publication recovery")
         verify_retry_eligibility(provider, existing, retry)
-    plan = publication_plan(provider, context)
+    predecessor = (existing["request"], retry) if retry is not None else None
+    plan = publication_plan(provider, context, publication_retry=predecessor)
     if retry is not None:
         prior = existing["plan"]
         if existing["approval"] != f"publish-only:{context.repository}:{fingerprint(prior)}":
@@ -369,7 +376,7 @@ def publish_product(
         if retry is not None:
             retry_token = token
             token = f"publish-only:{context.repository}:{fingerprint(plan)}"
-    if publication_plan(provider, context) != plan:
+    if publication_plan(provider, context, publication_retry=predecessor) != plan:
         raise ValueError("Publication inputs changed after approval")
     key = publication_key(plan)
     spec = plan["publication"]
