@@ -319,6 +319,7 @@ def publish_product(
     plan = publication_plan(provider, context)
     if retry is not None and plan != existing["plan"]:
         raise ValueError("Retry publication plan differs from original approval")
+    retry_token = None
     if release is not None:
         approval(args, dict(release, operation="release", publish=True))
         expected = dict(
@@ -334,6 +335,7 @@ def publish_product(
     else:
         token = approval(args, plan if retry is None else dict(plan, retry_run=retry))
         if retry is not None:
+            retry_token = token
             token = f"publish-only:{context.repository}:{fingerprint(plan)}"
     if publication_plan(provider, context) != plan:
         raise ValueError("Publication inputs changed after approval")
@@ -345,6 +347,10 @@ def publish_product(
         receipt = {"plan": plan, "approval": token, "request": correlation}
         if retry is not None:
             receipt["retry_run"] = retry
+            receipt["retry_approval"] = retry_token
+            receipt["prior_request"] = existing["request"]
+            if "release_approval" in existing:
+                receipt["release_approval"] = existing["release_approval"]
         if release is not None:
             receipt["release_approval"] = args.approve
         record("product-approval", scope, receipt)
@@ -365,6 +371,8 @@ def publish_product(
             or provider.branch_revision(plan["target"]) != context.revision
         ):
             raise ValueError("Publication branch moved")
+        if retry is not None:
+            verify_retry_eligibility(provider, existing, retry)
         logical: Record = {
             "revision": context.revision,
             "version": context.version,
