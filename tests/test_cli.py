@@ -580,8 +580,12 @@ def test_quick_omits_package_by_default(tmp_path: Path, monkeypatch: MonkeyPatch
 
 
 @mark.parametrize("publication", [False, True])
-def test_validation_architecture_runs_once(tmp_path: Path, publication: bool) -> None:
+def test_validation_architecture_runs_once(
+    tmp_path: Path, publication: bool, monkeypatch: MonkeyPatch
+) -> None:
     """Keep distinct arguments and consumer hooks without launching scripts directly."""
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     (tmp_path / "pyproject.toml").touch()
     (tmp_path / "forge-ci.toml").write_text(
         'schema_version = 1\nlanguage = "python"\n'
