@@ -363,3 +363,47 @@ def test_live_session_restores_after_start_failure() -> None:
         assert view is None
         raise ValueError("execution")
     live.stop.assert_called_once_with()
+
+
+def test_nested_stage_restores_parent_work() -> None:
+    report = LiveReport(plain=True)
+    report.stage(StageEvent("outer", "RUN"))
+    report.work.begin("build", 3)
+    report.capture_activity(b"[1/4] Building CXX object parent.o\n")
+    report.stage(StageEvent("inner", "RUN"))
+    report.capture_activity(b'Forge live {"work": ["gw1 passed test_child"]}\n')
+    assert report.work.lines(0) == ["gw1 passed test_child"]
+    report.stage(StageEvent("inner", "PASS"))
+    assert report.work.done == 1 and report.work.total == 4
+    assert "parent.o" in report.work.last
+
+
+def test_indeterminate_progress_and_repeated_completion() -> None:
+    from forge_core.lifecycle import Timeline, stage_progress
+
+    clock = Timeline()
+    clock.transition(StageEvent("compile", "RUN"), 1)
+    clock.transition(StageEvent("compile", "PASS"), 3)
+    assert clock.transition(StageEvent("compile", "PASS"), 9).elapsed == 2
+    assert stage_progress(["PASS", "RUN", "WAIT", "unknown", "CANCELLED"]) == {
+        "completed": 2,
+        "total": 5,
+    }
+
+
+def test_dashboard_start_failure_streams_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from forge_core import terminal
+    from forge_core.live_report import terminal_stream
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    live = Mock()
+    live.start.side_effect = OSError("disconnected")
+    monkeypatch.setattr(terminal, "Live", Mock(return_value=live))
+    with terminal.dashboard("Validation") as view:
+        assert view is None
+        assert not terminal.enabled()
+        assert not terminal_stream.get()
+        assert LiveReport().live is None
+    live.stop.assert_called_once_with()

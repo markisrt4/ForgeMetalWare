@@ -50,7 +50,7 @@ def pytest_runtest_logreport(report: TestReport) -> None:
         and isinstance(worker, str)
         and re.fullmatch(r"gw[0-9]+", worker)
         and report.when == "call"
-        and (os.getenv("FORGE_TERMINAL_OWNER") or os.getenv("FORGE_STAGE_STREAM") == "1")
+        and os.getenv("FORGE_PYTEST_WORKERS") == "1"
     ):
         detail = f"{worker} {report.outcome} {sanitize(report.nodeid)[:120]} ({report.duration:.2f}s)"
         _reporter.ensure_newline()

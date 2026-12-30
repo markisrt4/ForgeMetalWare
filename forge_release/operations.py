@@ -11,7 +11,7 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
-from forge_release.consumer_progress import ConsumerProgress
+from forge_release.consumer_progress import ConsumerProgress, certification_anchor
 from forge_release.evidence import database, fingerprint, record, require_local, tooling
 from forge_release.provider import Provider, dispatch_inputs
 from forge_release.release_status import ReleaseStatus
@@ -305,12 +305,9 @@ def monitor(
                 if state == "failed" and display.active_phase:
                     display.mark(display.active_phase, "FAIL")
             for index, observed in enumerate(observations):
-                path = observed.get("path")
-                if path != ".github/workflows/package-release.yml" and not (
-                    original_run and path == ".github/workflows/resume-release.yml"
-                ):
+                anchor = certification_anchor(observed, original_run)
+                if anchor is None:
                     continue
-                anchor = original_run or observed["id"]
                 scope = scopes.setdefault(anchor, ConsumerProgress(repo))
                 scope.observe_consumers(
                     provider,

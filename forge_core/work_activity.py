@@ -52,6 +52,15 @@ class WorkActivity:
                 snapshot = json.dumps({"work": self.lines(time.monotonic())})
                 print("Forge live " + snapshot, flush=True)
 
+    def receive(self, lines: object) -> None:
+        """Keep streamed work independent of concurrent resource measurements."""
+        if isinstance(lines, list):
+            self.remote = [
+                " ".join(sanitize(line).split())[:180]
+                for line in lines[:6]
+                if isinstance(line, str)
+            ]
+
     def observe(self, line: str) -> None:
         """Accept explicit build counters and scheduling diagnostics only."""
         if match := re.match(r"Native (build|analysis|ctest) .*? allocated=(\d{1,8})\b", line):
@@ -81,8 +90,8 @@ class WorkActivity:
             if self.cache:
                 lines.append(self.cache)
             if self.active:
-                worker = next(iter(self.active))
-                lines.append(f"{len(self.active)} active · {worker} · {self.active[worker]}")
+                for worker, item in list(self.active.items())[:4]:
+                    lines.append(f"{len(self.active)} active · {item} · {worker}")
             elif self.last:
                 lines.append(self.last)
             return lines

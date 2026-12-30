@@ -15,7 +15,7 @@ from threading import Lock
 from typing import Any
 
 from forge_core.diagnostics import hidden_activity
-from forge_core.lifecycle import Timeline
+from forge_core.lifecycle import Timeline, plain_fallback
 from forge_core.live_layout import STAGE_LABELS, dashboard, display_stage
 from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
@@ -61,6 +61,7 @@ class LiveReport(LiveProgress):
         self.revalidating = False
         self.history = False
         self.timeline = Timeline()
+        self.stage_work: dict[str, WorkActivity] = {}
         self.stage_times = self.timeline.starts
         self.finished: float | None = None
         self.show_pytest = show_pytest
@@ -76,7 +77,12 @@ class LiveReport(LiveProgress):
             return
         if stages and (os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER")):
             self.plan(stages)
-        if plain or os.getenv("FORGE_STAGE_STREAM") == "1" or os.getenv("FORGE_TERMINAL_OWNER"):
+        if (
+            plain
+            or plain_fallback.get()
+            or os.getenv("FORGE_STAGE_STREAM") == "1"
+            or os.getenv("FORGE_TERMINAL_OWNER")
+        ):
             return
         if any(
             os.environ.get(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS")
@@ -187,6 +193,7 @@ class LiveReport(LiveProgress):
             print("FORGE_PLAN " + json.dumps(stages), flush=True)
         for name in stages:
             if self.revalidating:
+                self.timeline.finished.pop(name, None)
                 self.events = [event for event in self.events if event.name != name]
             if not any(event.name == name for event in self.events):
                 self.events.append(StageEvent(name, "WAIT"))
@@ -200,21 +207,24 @@ class LiveReport(LiveProgress):
         event = self.timeline.transition(event, now)
         if event.outcome == "RUN":
             self.cancelling = False
-            self.work = WorkActivity()
+            self.work = self.stage_work.setdefault(event.name, WorkActivity())
         elif event.outcome == "CANCELLED":
             self.cancelling = False
-        if event.outcome not in {"WAIT", "RUN"} and (
-            self.work.operation in self.work.clock.starts
-        ):
-            self.work.clock.transition(StageEvent(self.work.operation, event.outcome), now)
-        if event.outcome not in {"RUN", "WAIT"}:
-            self.work.remote = []
+        if event.outcome not in {"WAIT", "RUN"}:
+            finished = self.stage_work.pop(event.name, None)
+            if finished is not None:
+                if finished.operation in finished.clock.starts:
+                    finished.clock.transition(StageEvent(finished.operation, event.outcome), now)
+                finished.remote = []
+                if finished is self.work and self.stage_work:
+                    self.work = next(reversed(self.stage_work.values()))
         with self.performance_lock:
             if event.outcome == "RUN":
                 self.performance_generation += 1
                 self.performance_stage = event.name
                 self.performance_latest = {}
             elif event.name == self.performance_stage and event.outcome != "WAIT":
+                self.performance_stage = next(reversed(self.stage_work), event.name)
                 self.performance_generation += 1
                 self.performance_latest = {}
         if self.parent is not None:
@@ -327,10 +337,7 @@ class LiveReport(LiveProgress):
             if kind == "live":
                 work = data.get("work")
                 if isinstance(work, list):
-                    self.work.remote = [
-                        " ".join(sanitize(line).split())[:180]
-                        for line in work[:3] if isinstance(line, str)
-                    ]
+                    self.work.receive(work)
                 else:
                     self.performance_latest = data
             elif len(self.performance_records) < 1024:

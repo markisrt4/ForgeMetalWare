@@ -26,7 +26,7 @@ else:
 
 from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostics import hidden_activity
-from forge_core.lifecycle import live_session
+from forge_core.lifecycle import live_session, plain_fallback
 from forge_core.live_report import LiveReport, StageEvent, terminal_stream
 from forge_core.redaction import sanitize
 
@@ -37,6 +37,7 @@ def enabled() -> bool:
     """Keep automation and redirected streams untouched."""
     return (
         interactive
+        and not plain_fallback.get()
         and sys.stdout.isatty()
         and sys.stderr.isatty()
         and os.getenv("TERM") != "dumb"
@@ -59,8 +60,13 @@ def tail(path: Path, rows: int) -> list[str]:
 
 
 @contextmanager
-def dashboard(title: str, status: Callable[[], RenderableType] | None = None) -> Iterator[Live]:
+def dashboard(
+    title: str, status: Callable[[], RenderableType] | None = None
+) -> Iterator[Live | None]:
     """Redirect inherited descriptors, including grandchildren, until terminal restoration."""
+    if not interactive or plain_fallback.get():
+        yield None
+        return
     owner = _active.get()
     if owner is not None:
         yield owner
@@ -152,7 +158,13 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
         )
         stdout_inherit = os.get_inheritable(1)
         stderr_inherit = os.get_inheritable(2)
+
+        def restore_streams() -> None:
+            os.dup2(output.fileno(), 1, inheritable=stdout_inherit)
+            os.dup2(error.fileno(), 2, inheritable=stderr_inherit)
+
         previous_owner = os.environ.get("FORGE_TERMINAL_OWNER")
+        streaming = False
         try:
             os.environ["FORGE_TERMINAL_OWNER"] = str(os.getpid())
             if handle:
@@ -173,7 +185,12 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
             try:
                 with live_session(live) as view:
                     report.live = view
-                    if view is not None and status is None and report.provision is None:
+                    if view is None:
+                        streaming = True
+                        restore_streams()
+                        os.environ.pop("FORGE_TERMINAL_OWNER", None)
+                        terminal_stream.set(False)
+                    elif status is None and report.provision is None:
                         report.enable_keys()
                     yield view
             finally:
@@ -188,13 +205,13 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
                 sys.stdout.flush()
                 sys.stderr.flush()
             finally:
-                os.dup2(output.fileno(), 1, inheritable=stdout_inherit)
-                os.dup2(error.fileno(), 2, inheritable=stderr_inherit)
+                restore_streams()
                 if handle:
                     signal.signal(signal.SIGTERM, signal.SIG_DFL)
                 if previous_owner is None:
                     os.environ.pop("FORGE_TERMINAL_OWNER", None)
                 else:
                     os.environ["FORGE_TERMINAL_OWNER"] = previous_owner
-            console.print(Text("\n".join(tail(path, 8))))
-            console.print(Text(f"{title} | {time.monotonic() - started:.1f}s | Log {path}"))
+            if not streaming:
+                console.print(Text("\n".join(tail(path, 8))))
+                console.print(Text(f"{title} | {time.monotonic() - started:.1f}s | Log {path}"))

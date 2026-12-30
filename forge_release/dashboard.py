@@ -38,7 +38,16 @@ def report_lines(data: Record, depth: int = 0) -> list[str]:
     lines: list[str] = []
     for key, value in data.items():
         label = str(key).replace("_", " ")
-        if isinstance(value, dict):
+        if (
+            key == "certification_progress"
+            and isinstance(value, dict)
+            and {"repositories", "total", "completed", "history_available", "audit_available"}
+            <= value.keys()
+        ):
+            from forge_release.consumer_progress import coverage_lines
+
+            lines.extend("  " * depth + line for line in coverage_lines(value))
+        elif isinstance(value, dict):
             lines.append("  " * depth + label)
             lines.extend(report_lines(value, depth + 1) or ["  " * (depth + 1) + "None"])
         elif isinstance(value, list):

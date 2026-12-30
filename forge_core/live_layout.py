@@ -10,6 +10,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from forge_core import theme
+from forge_core.lifecycle import stage_progress
 from forge_core.live_progress import StageEvent
 
 if TYPE_CHECKING:
@@ -91,8 +92,8 @@ def dashboard(self: LiveReport) -> Any:
     completed = theme.completed_count(event.outcome for event in events)
     total = len(events)
     progress_events = [event for event in events if event.name in self.planned_names]
-    progress_total = len(progress_events)
-    progress_completed = theme.completed_count(event.outcome for event in progress_events)
+    progress = stage_progress([event.outcome for event in progress_events])
+    progress_total, progress_completed = progress["total"], progress["completed"]
     progress_style = (
         theme.WARNING
         if self.cancelling or counts["CANCELLED"]
@@ -244,13 +245,23 @@ def dashboard(self: LiveReport) -> Any:
         ):
             value = metrics.get(key)
             if isinstance(value, (int, float)):
-                parts.append(f"{label} {value / scale:.1f}{unit}")
+                if narrow:
+                    short = {"Tree CPU": "CPU", "RAM avail": "free", "Tree RSS": "RSS", "Temp": "T"}
+                    parts.append(f"{short[label]} {value / scale:.0f}{unit.strip()}")
+                else:
+                    parts.append(f"{label} {value / scale:.1f}{unit}")
         if parts:
-            performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
+            if narrow:
+                performance = [
+                    rich_text(" ".join(parts[i : i + 2]), no_wrap=True, overflow="ellipsis")
+                    for i in range(0, len(parts), 2)
+                ]
+            else:
+                performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
 
-    activity = self.work.lines(now)
+    work_lines = self.work.lines(now)
     performance[:0] = [
-        rich_text(line, no_wrap=True, overflow="ellipsis") for line in activity
+        rich_text(line, no_wrap=True, overflow="ellipsis") for line in work_lines
     ]
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
@@ -291,7 +302,11 @@ def dashboard(self: LiveReport) -> Any:
             stats,
         ]
         if height >= 12:
-            rows.extend(performance[: max(1, height - 11)])
+            available = max(1, height - 11)
+            if len(performance) > available and available > 1 and metrics:
+                rows.extend([*performance[: available - 1], performance[-1]])
+            else:
+                rows.extend(performance[:available])
             rows.append(grid)
         if height >= 9 and self.planned and progress_total:
             rows.insert(
@@ -333,7 +348,7 @@ def dashboard(self: LiveReport) -> Any:
             self.pytest_status() if self.pytest_active else " ",
             style=theme.SECONDARY,
         ),
-        bar(total=100, completed=0, complete_style=progress_style)
+        bar(total=None, pulse=True, pulse_style=progress_style)
         if self.pytest_active
         else rich_text(" "),
     ]

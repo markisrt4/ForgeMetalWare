@@ -1423,9 +1423,14 @@ def _main(
                     "forge_ci_engine.testmon_adapter",
                 ]
             if cache_stage == "pytest" and (
-                live_tests or renderer.live is not None or os.getenv("FORGE_STAGE_STREAM") == "1"
+                live_tests
+                or renderer.live is not None
+                or renderer.forward_progress
+                or os.getenv("FORGE_STAGE_STREAM") == "1"
             ):
                 executable_command[3:3] = ["-p", "forge_ci.pytest_live"]
+                if not live_tests:
+                    stage_environment = dict(stage_environment, FORGE_PYTEST_WORKERS="1")
             if live_tests:
                 executable_command = [
                     *executable_command[:3],

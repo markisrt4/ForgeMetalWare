@@ -2,9 +2,15 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+
+from forge_core import theme
+
+
+plain_fallback = ContextVar("plain_fallback", default=False)
 
 
 @dataclass(frozen=True)
@@ -30,7 +36,7 @@ class Timeline:
             self.finished.pop(name, None)
             self.starts.setdefault(name, now)
         elif event.outcome != "WAIT":
-            elapsed = event.elapsed or (self.elapsed(name, now) if name in self.starts else 0.0)
+            elapsed = event.elapsed or self.elapsed(name, now)
             self.starts.pop(name, None)
             self.finished[name] = elapsed
             return StageEvent(name, event.outcome, elapsed)
@@ -58,6 +64,11 @@ def hosted_seconds(row: dict[str, Any]) -> float | None:
         return None
 
 
+def stage_progress(outcomes: list[str]) -> dict[str, int]:
+    """Count terminal observations without estimating work from elapsed time."""
+    return {"completed": theme.completed_count(outcomes), "total": len(outcomes)}
+
+
 def execution_state(status: int, outcomes: list[str]) -> str:
     """Describe an existing exit status without assigning one."""
     if status == 130:
@@ -78,6 +89,7 @@ def operation_lines(observations: list[dict[str, Any]]) -> list[str]:
                 fields.append(f"{label}{item[key]:.2f}s")
         for key in (
             "outcome", "workers", "allocated", "executed", "reused", "invalidated",
+            "passed", "failures", "skipped", "disabled",
             "hits", "misses", "bypassed", "decision",
         ):
             if key in item:
@@ -94,9 +106,17 @@ def live_session(live: Any) -> Iterator[Any]:
         try:
             live.start(refresh=True)
         except (OSError, RuntimeError, ValueError):
-            yield None
+            with suppress(Exception):
+                live.stop()
+            live = None
+            token = plain_fallback.set(True)
+            try:
+                yield None
+            finally:
+                plain_fallback.reset(token)
         else:
             yield live
     finally:
-        with suppress(Exception):
-            live.stop()
+        if live is not None:
+            with suppress(Exception):
+                live.stop()

@@ -13,6 +13,23 @@ from forge_release.provider import Provider
 from forge_release.registry import _repositories, release_targets, valid_repository
 
 
+def certification_anchor(run: Record, original: int | None) -> int | None:
+    """Identify a watched release without authorizing a dispatch or retry."""
+    path = run.get("path")
+    if path == ".github/workflows/package-release.yml":
+        return int(run["id"])
+    if path == ".github/workflows/resume-release.yml":
+        if original is not None:
+            return original
+        title = str(run.get("display_title", ""))
+        match = re.match(
+            r"^Resume release / (?:certification|rollout) / [^/]+ / ([1-9]\d{0,18}) / ", title
+        )
+        if match:
+            return int(match[1])
+    return None
+
+
 class ConsumerProgress:
     """Keep coverage independent from qualification and publication decisions."""
 
@@ -27,7 +44,9 @@ class ConsumerProgress:
         self.consumers: dict[str, Record] = {}
         self.attempts: dict[str, dict[int, int]] = {}
         self.anchor: int | None = None
+        self.unresolved: set[str] = set()
         self.loaded = False
+        self.inventory: set[str] = set()
         self.audited = False
         self.stale = False
         self.complete = False
@@ -41,21 +60,26 @@ class ConsumerProgress:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "repositories.toml"
             if not self.loaded:
-                path.write_bytes(read(revision))
-                targets = release_targets(path, owner)
-                self.targets = {name: branch for name, branch, _ in targets}
-                self.excluded = {
-                    name: "no release enrollment"
-                    for name in _repositories(path)
-                    if name not in self.targets
-                }
-                self.loaded = True
+                with suppress(OSError, ValueError, TypeError, KeyError):
+                    path.write_bytes(read(revision))
+                    entries = _repositories(path)
+                    self.unresolved = set(entries)
+                    targets = release_targets(path, owner)
+                    self.targets = {name: branch for name, branch, _ in targets}
+                    self.excluded = {
+                        name: "no release enrollment" for name in entries if name not in self.targets
+                    }
+                    self.unresolved.clear()
+                    self.loaded = True
             if not self.audited:
                 path.write_bytes(read(revision, audit=True))
-                for name in _repositories(path):
-                    if name not in self.targets:
-                        self.excluded.setdefault(name, "inventory only, missing registry entry")
+                self.inventory = set(_repositories(path))
                 self.audited = True
+            if self.loaded:
+                for name in self.inventory - self.targets.keys():
+                    self.excluded.setdefault(name, "inventory only, missing registry entry")
+            else:
+                self.unresolved.update(self.inventory)
 
     def observe_consumers(
         self,
@@ -76,7 +100,7 @@ class ConsumerProgress:
             if not revision:
                 anchor = anchor or provider.run(original_run)
                 revision = anchor.get("head_sha", "")
-            if not self.audited and revision:
+            if revision and not (self.loaded and self.audited):
                 with suppress(Exception):
                     self.load(provider, revision)
             if anchor is None:
@@ -93,8 +117,19 @@ class ConsumerProgress:
                 latest = max(runs, key=lambda item: item["id"])
                 same = [r for r in runs if r["display_title"] == latest["display_title"]]
                 previous = self.consumers.get(name)
-                if previous is None or latest["id"] >= previous["id"]:
-                    self.consumers[name] = select_run(same) or latest
+                selected = select_run(same) or latest
+                if previous and latest["id"] < previous["id"]:
+                    continue
+                if previous and selected["id"] == previous["id"]:
+                    before = int(previous.get("run_attempt") or 1)
+                    after = int(selected.get("run_attempt") or 1)
+                    if after < before or (
+                        before == after
+                        and previous.get("status") == "completed"
+                        and selected.get("status") != "completed"
+                    ):
+                        continue
+                self.consumers[name] = selected
         except Exception:
             self.stale = True
 
@@ -116,6 +151,8 @@ class ConsumerProgress:
             or row.get("head_repository", {}).get("full_name") != self.repository
         ):
             return
+        if not isinstance(row.get("status"), str):
+            raise TypeError("Missing workflow status")
         number = int(row["id"])
         attempts = self.attempts.setdefault(name, {})
         attempts[number] = max(attempts.get(number, 1), int(row.get("run_attempt") or 1))
@@ -130,10 +167,13 @@ class ConsumerProgress:
         targets = self.targets.copy()
         excluded = self.excluded.copy()
         consumers = self.consumers.copy()
-        for name in sorted(targets.keys() | excluded.keys() | consumers.keys()):
+        unresolved = self.unresolved.copy()
+        for name in sorted(targets.keys() | excluded.keys() | consumers.keys() | unresolved):
             run = consumers.get(name)
             reason = ""
-            if name in excluded or (self.loaded and name not in targets):
+            if name in unresolved and run is None:
+                state, reason = "unavailable", "release enrollment could not be verified"
+            elif name in excluded or (self.loaded and name not in targets):
                 state = "excluded"
                 reason = excluded.get(name, "missing enrollment")
             elif run is None:

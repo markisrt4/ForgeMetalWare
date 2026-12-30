@@ -6,7 +6,7 @@ from typing import Any
 
 from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
 from forge_core.diagnostics import command_summary
-from forge_core.lifecycle import execution_state, operation_lines
+from forge_core.lifecycle import execution_state, operation_lines, stage_progress
 
 
 def prerequisite(command: list[str], action: str) -> bool:
@@ -110,7 +110,11 @@ def validation_summary(
     cancelled = sum(row[1] == "CANCELLED" for row in results)
     if cancelled:
         lines.append(f"Cancelled: {cancelled}")
-    overall = execution_state(status, [row[1] for row in results])
+    outcomes = [row[1] for row in results]
+    overall = execution_state(status, outcomes)
+    progress = stage_progress(outcomes)
+    if progress["total"]:
+        lines.append(f"Stages completed: {progress['completed']}/{progress['total']}")
     if elapsed is not None:
         lines.append(f"Total elapsed: {elapsed:.2f}s")
     lines.extend(operation_lines(observations or []))

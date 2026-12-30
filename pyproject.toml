@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "forge-ci"
 version = "0.12.12"
 requires-python = ">=3.11"
-description = "ForgeMetalWare development and release tools"
+description = "Forge DevCore development, validation and release tools"
 dependencies = ["packaging>=24", "rich>=13", "PyYAML>=6"]
 
 [project.optional-dependencies]

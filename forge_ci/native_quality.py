@@ -257,6 +257,7 @@ def test_native(
         )
         wall_seconds = time.monotonic() - started
         if result.returncode == 130:
+            observe("ctest", seconds=wall_seconds, workers=workers, status=130)
             return 130
         if fresh.is_file() and fresh.stat().st_mtime_ns < created_ns:
             raise ValueError("Stale CTest JUnit report")
@@ -270,8 +271,16 @@ def test_native(
         wall_seconds=wall_seconds,
     )
     report_tests(summary)
-    return result.returncode or int(
+    status = result.returncode or int(
         bool(summary["failures"])
         or not summary["passed"]
         or (mandatory and bool(summary["skipped"]))
     )
+    observe(
+        "ctest",
+        seconds=wall_seconds,
+        workers=workers,
+        status=status,
+        **{key: summary[key] for key in ("passed", "failures", "skipped", "disabled")},
+    )
+    return status

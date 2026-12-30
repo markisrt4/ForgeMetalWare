@@ -21,6 +21,13 @@ def render(executions: list[dict[str, Any]]) -> str:
         performance = execution.get("performance") or {}
         if "seconds" in execution:
             lines.append(f"  {execution.get('outcome', '')} · {execution['seconds']:.2f}s")
+        if progress := execution.get("progress"):
+            lines.append(f"  Stages completed: {progress['completed']}/{progress['total']}")
+        for result in execution.get("stages") or []:
+            if isinstance(result, dict) and isinstance(result.get("seconds"), (int, float)):
+                lines.append(
+                    f"  {result.get('outcome', '')} {result.get('name', '')} · {result['seconds']:.2f}s"
+                )
         lines.extend(operation_lines(performance.get("observations") or []))
         stages = performance.get("stages") or {}
         if not stages:

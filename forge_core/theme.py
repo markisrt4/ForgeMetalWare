@@ -45,7 +45,7 @@ STATUS_STYLES = {
 
 def completed_count(states: Iterable[str]) -> int:
     """Count terminal states consistently across CI and release displays."""
-    return sum(state not in {"WAIT", "RUN"} for state in states)
+    return sum(state in STATUS_STYLES and state not in {"WAIT", "RUN"} for state in states)
 
 
 def progress_label(completed: int, total: int) -> str:

@@ -58,6 +58,11 @@ class LiveProgress:
                 self.partial = ""
             self.pending_cr = character == "\r"
             if character == "\n":
+                if self.partial.startswith('Forge live {"work":'):
+                    try:
+                        self.work.receive(json.loads(self.partial[11:]).get("work"))
+                    except (ValueError, AttributeError):
+                        pass
                 self.observe_pytest(self.partial)
                 if not self.test_record(self.partial):
                     self.observe_test_completion(self.partial)

@@ -9,6 +9,25 @@ Full subprocess logs remain separate from the live display. Failed and advisory
 stages are retained in the Git worktree metadata directory in a SQLite database.
 Native output streams from a separate log reader.
 
+## Reading execution progress
+
+Stage completion counts terminal outcomes, including skipped and cancelled
+stages. Check the overall result and exit code for success. Nested operations
+can overlap, so their times need not add up to the wall time. The retained
+report includes stage durations, completion counts and measured operations.
+
+```sh
+python -m forge_ci.performance_report --last
+python -m forge_ci.performance_report --last --json
+```
+
+An allocation shows the scheduler's limit. Analysis assignments come from
+the executor threads. A pytest worker result describes a completed call.
+Compilation counters come from build output. An indeterminate bar means
+there is no measured percentage. Cache misses and bypasses are separate.
+Narrow displays abbreviate sampled CPU, available memory, resident memory
+and temperature. If the display cannot start, output streams directly.
+
 ## Clipboard operations
 
 - `forge-clipboard`: copy active diagnostics from an interactive terminal.

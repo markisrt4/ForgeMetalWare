@@ -75,13 +75,9 @@ class ReleaseStatus:
         cls, plain: bool, repository: str, revision: str, version: str = ""
     ) -> "ReleaseStatus | None":
         """Leave JSON, CI and noninteractive modes untouched."""
-        if (
-            plain
-            or os.getenv("FORGE_TERMINAL_OWNER")
-            or not sys.stdout.isatty()
-            or os.getenv("TERM") == "dumb"
-            or any(os.getenv(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS"))
-        ):
+        from forge_core.terminal import enabled
+
+        if plain or not enabled():
             return None
         try:
             from rich.console import Console

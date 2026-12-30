@@ -416,3 +416,58 @@ def test_consumer_states(status: str, conclusion: str | None, expected: str) -> 
     summary = scope.coverage()
     assert summary["repositories"]["client"]["state"] == expected
     assert summary["completed"] == int(expected in {"failed", "skipped"})
+
+
+def test_direct_recovery_watch_preserves_unresolved_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A broken dependency graph cannot make registered consumers disappear."""
+    monkeypatch.setattr("forge_release.operations.record", Mock())
+    provider = Mock()
+    recovery = dict(
+        run("completed", "failure"),
+        path=".github/workflows/resume-release.yml",
+        display_title="Resume release / certification / 0.12.12 / 17 / initial / request",
+    )
+    provider.run.side_effect = [recovery, {"created_at": "2026-01-01T00:00:00Z"}]
+    provider.registry_content.side_effect = [
+        b"""schema_version = 1
+[repositories.library]
+release = {branch="main", pins="installer"}
+[release_dependencies]
+library = ["missing"]
+""",
+        b"schema_version=1\n[repositories.inventory]\n",
+    ]
+    provider.history.return_value = []
+    report = monitor(provider, REPO, [42], SHA, 1, True)
+    provider.run.assert_called_with(17)
+    assert report["state"] == "failed"
+    coverage = report["runs"][0]["certification_progress"]
+    assert coverage["total"] is None
+    assert set(coverage["repositories"]) == {"library", "inventory"}
+    assert all(row["state"] == "unavailable" for row in coverage["repositories"].values())
+    provider.dispatch.assert_not_called()
+
+
+def test_retry_does_not_regress_to_stale_attempt() -> None:
+    from forge_release.consumer_progress import ConsumerProgress
+
+    provider = Mock()
+    provider.run.return_value = {"created_at": "2026-01-01T00:00:00Z"}
+    row = dict(
+        run("in_progress"),
+        head_repository={"full_name": REPO},
+        head_branch="main",
+        event="workflow_dispatch",
+        display_title=f"Forge CI / library / main / {SHA} / release-17-library-{SHA}",
+        run_attempt=2,
+    )
+    provider.history.side_effect = [
+        [row],
+        [dict(row, status="completed", conclusion="failure", run_attempt=1)],
+    ]
+    scope = ConsumerProgress(REPO)
+    scope.observe_consumers(provider, 17)
+    scope.observe_consumers(provider, 17)
+    result = scope.coverage()["repositories"]["library"]
+    assert result["state"] == "running"
+    assert result["retries"] == 1
