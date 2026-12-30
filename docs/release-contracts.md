@@ -175,7 +175,12 @@ Run `forge-release release` on the eligible candidate. The operation checks
 and reuses authenticated gates, monitors existing runs and dispatches missing
 gates. Integration requires the target commit in the local Git history and
 proof of ancestry. The GitHub HTTPS push uses the authenticated gh credential
-helper and a lease on that exact target. A moving target requires fresh
+helper and a lease on that exact target. Forge checks the approved HTTPS URL
+directly, including Git push-only rewrite rules. No `forge-approved` remote
+needs to be configured. If destination validation fails before integration,
+keep the checkout, qualification key and execution store intact. Review the
+Git URL rules and repeat release on the unchanged candidate. Forge rechecks
+existing evidence and runs any missing gates. A moving target requires fresh
 approval. Keep the source available through publication. The product workflow
 must independently enforce its revision, permissions and immutable version.
 

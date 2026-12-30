@@ -885,7 +885,7 @@ def test_certification_preflight_capability(
     provider.integrate.assert_not_called()
 
 
-@pytest.mark.parametrize("interruption", ["none", "lost", "failed", "drift"])
+@pytest.mark.parametrize("interruption", ["none", "lost", "failed", "drift", "blocked"])
 def test_independent_lifecycle(
     product: Path, monkeypatch: pytest.MonkeyPatch, interruption: str
 ) -> None:
@@ -970,6 +970,19 @@ def test_independent_lifecycle(
             console.execute(args)
         provider.guarded_ref.assert_not_called()
         return
+    if interruption == "blocked":
+        from forge_release.milestones import history
+
+        provider.guarded_ref.side_effect = ValueError("Refusing rewritten push destination")
+        with pytest.raises(ValueError, match="rewritten push destination"):
+            console.execute(args)
+        assert heads["main"] == TARGET
+        assert history("qualification", context.describe())["runs"] == [7]
+        assert not history("integration", context.describe())
+        provider.dispatch.assert_not_called()
+        provider.guarded_ref.assert_called_once_with("main", TARGET, context.revision)
+        provider.guarded_ref.reset_mock()
+        provider.guarded_ref.side_effect = integrate
     report = console.execute(args)
     if interruption == "lost":
         assert report["certification"] == "unresolved"

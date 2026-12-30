@@ -146,6 +146,46 @@ def dispatch_inputs(schema: Record, supplied: Record) -> Record:
     return values
 
 
+def _validate_push_destination(command: list[str], url: str) -> None:
+    """Resolve the literal push argument locally, without creating a named remote."""
+    # Some Git versions require a repository-local remote for remote get-url.
+    # ls-remote --get-url expands insteadOf without connecting to the server.
+    destination = url.encode("ascii")
+    resolved = subprocess.run(
+        [*command, "ls-remote", "--get-url", "--", url],
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    if resolved.stdout != destination + b"\n":
+        raise ValueError("Refusing rewritten push destination")
+
+    # Fetch resolution ignores pushInsteadOf. Reject every matching prefix,
+    # and any named remote shadowing the literal URL (including pushurl lists).
+    rules = subprocess.run(
+        [
+            *command,
+            "config",
+            "--null",
+            "--get-regexp",
+            r"^(url\..*\.pushinsteadof|remote\.https://github\.com/.*\..*)$",
+        ],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    if rules.returncode == 1 and not rules.stdout and not rules.stderr:
+        return  # No matching configuration.
+    if rules.returncode or not rules.stdout.endswith(b"\0"):
+        raise ValueError("Cannot verify Git push destination")
+    for entry in rules.stdout[:-1].split(b"\0"):
+        key, _, value = entry.partition(b"\n")
+        if key.startswith(b"remote." + destination + b".") or (
+            key.startswith(b"url.") and destination.startswith(value)
+        ):
+            raise ValueError("Refusing rewritten push destination")
+
+
 class GitHub:
     """Bind all operations to a validated repository."""
 
@@ -322,24 +362,7 @@ class GitHub:
             "-c",
             "credential.helper=!gh auth git-credential",
         ]
-        if (
-            subprocess.check_output(
-                [
-                    *command,
-                    "-c",
-                    f"remote.forge-approved.url={url}",
-                    "remote",
-                    "get-url",
-                    "--push",
-                    "--all",
-                    "forge-approved",
-                ],
-                text=True,
-                timeout=10,
-            ).strip()
-            != url
-        ):
-            raise ValueError("Refusing rewritten push destination")
+        _validate_push_destination(command, url)
         subprocess.run(
             [
                 *command,
