@@ -11,6 +11,7 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
+from forge_release.consumer_progress import ConsumerProgress
 from forge_release.evidence import database, fingerprint, record, require_local, tooling
 from forge_release.provider import Provider, dispatch_inputs
 from forge_release.release_status import ReleaseStatus
@@ -254,6 +255,7 @@ def monitor(
         display.watching() if display else nullcontext(),
         ThreadPoolExecutor(max_workers=6) as workers,
     ):
+        scopes: dict[int, ConsumerProgress] = {}
         while True:
             observations = list(workers.map(provider.run, runs))
             for number, run in zip(runs, observations, strict=True):
@@ -300,19 +302,40 @@ def monitor(
                 report["recovery"] = "Use forge-release resume with the same repository."
             if display:
                 display.observe(provider, observations)
-                if original_run is not None:
-                    display.observe_consumers(provider, original_run)
-                else:
-                    for observed in observations:
-                        if observed.get("path") == ".github/workflows/package-release.yml":
-                            display.observe_consumers(provider, observed["id"])
                 if state == "failed" and display.active_phase:
                     display.mark(display.active_phase, "FAIL")
-                if display.consumers:
+            for index, observed in enumerate(observations):
+                path = observed.get("path")
+                if path != ".github/workflows/package-release.yml" and not (
+                    original_run and path == ".github/workflows/resume-release.yml"
+                ):
+                    continue
+                anchor = original_run or observed["id"]
+                scope = scopes.setdefault(anchor, ConsumerProgress(repo))
+                scope.observe_consumers(
+                    provider,
+                    anchor,
+                    anchor=observed if anchor == observed["id"] else None,
+                    complete=observed["status"] == "completed",
+                    revision=observed.get("head_sha") or revision,
+                )
+                if display:
+                    display.coverage = scope
+                    display.scopes = scopes.copy()
+                coverage = scope.coverage()
+                if plain and not include_recovery:
+                    report["runs"][index]["certification_progress"] = coverage
+                else:
+                    report["certification_progress"] = coverage
+                if scope.consumers:
                     report["consumers"] = {
                         name: {k: row.get(k) for k in ("id", "run_attempt", "status", "conclusion")}
-                        for name, row in display.consumers.items()
+                        for name, row in scope.consumers.items()
                     }
+            if len(scopes) > 1:
+                report["certification_progress_by_run"] = {
+                    str(number): scope.coverage() for number, scope in scopes.items()
+                }
             record("monitor", repo, report)
             if complete or time.monotonic() - start >= timeout:
                 if plain and not include_recovery:

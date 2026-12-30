@@ -15,7 +15,7 @@ Forge DevCore provides development, validation, security auditing and release au
 
 ## Repository and release maintenance
 
-See [0.13.0 engineering reports and acceptance](docs/releases/0.13.0.md).
+See [0.12.12 engineering reports and acceptance](docs/releases/0.12.12.md).
 
 See [Consumer drift and migration](docs/releases/0.12.3.md) for the shared and locked contracts.
 

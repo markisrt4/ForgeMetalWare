@@ -15,9 +15,11 @@ from threading import Lock
 from typing import Any
 
 from forge_core.diagnostics import hidden_activity
+from forge_core.lifecycle import Timeline
 from forge_core.live_layout import STAGE_LABELS, dashboard, display_stage
 from forge_core.live_progress import LiveProgress, StageEvent
 from forge_core.redaction import sanitize
+from forge_core.work_activity import WorkActivity
 
 __all__ = ["STAGE_LABELS", "LiveProgress", "LiveReport", "StageEvent", "display_stage"]
 
@@ -58,7 +60,9 @@ class LiveReport(LiveProgress):
         self.finalized = False
         self.revalidating = False
         self.history = False
-        self.stage_times: dict[str, float] = {}
+        self.timeline = Timeline()
+        self.stage_times = self.timeline.starts
+        self.finished: float | None = None
         self.show_pytest = show_pytest
         self.advanced = os.environ.get("FORGE_CI_DISPLAY", "standard") == "advanced"
         self.stage_started = self.started = time.monotonic()
@@ -192,6 +196,19 @@ class LiveReport(LiveProgress):
 
     def stage(self, event: StageEvent) -> None:
         """Record a stage transition and preserve planned stage order."""
+        now = time.monotonic()
+        event = self.timeline.transition(event, now)
+        if event.outcome == "RUN":
+            self.cancelling = False
+            self.work = WorkActivity()
+        elif event.outcome == "CANCELLED":
+            self.cancelling = False
+        if event.outcome not in {"WAIT", "RUN"} and (
+            self.work.operation in self.work.clock.starts
+        ):
+            self.work.clock.transition(StageEvent(self.work.operation, event.outcome), now)
+        if event.outcome not in {"RUN", "WAIT"}:
+            self.work.remote = []
         with self.performance_lock:
             if event.outcome == "RUN":
                 self.performance_generation += 1
@@ -240,22 +257,17 @@ class LiveReport(LiveProgress):
             if self.revalidating:
                 self.failure_details.pop(event.name, None)
             self.error_excerpt = ""
-            self.stage_started = time.monotonic()
-            self.stage_times[event.name] = self.stage_started
+            self.stage_started = self.stage_times[event.name]
             if self.provision is not None:
                 self.provision.begin(event.name, self.stage_started)
             self.pytest_percent = None
             self.pytest_total = None
             self.pytest_reported = None
             self.pytest_completed.clear()
-            self.pytest_workers = 1
+            self.pytest_workers = None
             self.pytest_active = False
             self.pytest_failed = False
             self.native_progress = ""
-        elif event.elapsed == 0 and event.name in self.stage_times:
-            event = StageEvent(
-                event.name, event.outcome, time.monotonic() - self.stage_times[event.name]
-            )
         for index, previous in enumerate(self.events):
             if previous.name == event.name and (
                 self.revalidating or previous.outcome in {"WAIT", "RUN"}
@@ -313,7 +325,14 @@ class LiveReport(LiveProgress):
             if not isinstance(data, dict):
                 return
             if kind == "live":
-                self.performance_latest = data
+                work = data.get("work")
+                if isinstance(work, list):
+                    self.work.remote = [
+                        " ".join(sanitize(line).split())[:180]
+                        for line in work[:3] if isinstance(line, str)
+                    ]
+                else:
+                    self.performance_latest = data
             elif len(self.performance_records) < 1024:
                 self.performance_records.append({"stage": self.performance_stage, "report": data})
         if self.parent is not None:
@@ -367,6 +386,15 @@ class LiveReport(LiveProgress):
         # Stage transitions and cancellation still request immediate redraws.
         self.capture_activity(chunk)
 
+    def activity_owner(self) -> LiveReport:
+        """Resolve the renderer that actually receives nested output."""
+        return self.parent.activity_owner() if self.parent is not None else self
+
+    def duration(self) -> float:
+        """Measure wall time independently of overlapping stage intervals."""
+        end = self.finished if self.finished is not None else time.monotonic()
+        return max(0.0, end - self.started)
+
     def cancel(self) -> None:
         """Show cancellation while subprocess cleanup is in progress."""
         if self.parent is not None:
@@ -377,6 +405,8 @@ class LiveReport(LiveProgress):
 
     def close(self) -> None:
         """Restore the terminal before printing permanent results."""
+        if self.finished is None:
+            self.finished = time.monotonic()
         if self.parent is not None:
             self.live = None
             return

@@ -1,6 +1,7 @@
 """One terminal owner with a persistent, byte-for-byte child transcript."""
 
-import json
+from __future__ import annotations
+
 import os
 import re
 import signal
@@ -9,16 +10,23 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from rich.console import Console, Group, RenderableType
-from rich.live import Live
-from rich.table import Table
-from rich.text import Text
+try:
+    from rich.console import Console, Group, RenderableType
+    from rich.live import Live
+    from rich.table import Table
+    from rich.text import Text
+except ImportError:
+    interactive = False
+else:
+    interactive = True
 
+from forge_core.clipboard_progress import plan_record, stage_record
 from forge_core.diagnostics import hidden_activity
+from forge_core.lifecycle import live_session
 from forge_core.live_report import LiveReport, StageEvent, terminal_stream
 from forge_core.redaction import sanitize
 
@@ -28,7 +36,8 @@ _active: ContextVar[Live | None] = ContextVar("forge_dashboard", default=None)
 def enabled() -> bool:
     """Keep automation and redirected streams untouched."""
     return (
-        sys.stdout.isatty()
+        interactive
+        and sys.stdout.isatty()
         and sys.stderr.isatty()
         and os.getenv("TERM") != "dumb"
         and not os.getenv("FORGE_TERMINAL_OWNER")
@@ -105,39 +114,24 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
                     offset += len(line)
                     budget -= len(line)
                     if line.startswith(b"FORGE_PLAN "):
-                        try:
-                            names = json.loads(line[11:])
-                        except (UnicodeError, ValueError):
-                            continue
-                        if isinstance(names, list) and all(isinstance(item, str) for item in names):
+                        if (names := plan_record(line)) is not None:
                             report.plan([sanitize(item) for item in names])
                         continue
                     if line.startswith(b"FORGE_STAGE "):
-                        try:
-                            name, state, elapsed = json.loads(line[12:])
-                        except (UnicodeError, ValueError, TypeError):
-                            continue
-                        if (
-                            isinstance(name, str)
-                            and isinstance(state, str)
-                            and isinstance(elapsed, (int, float))
-                        ):
-                            report.stage(
-                                StageEvent(
-                                    sanitize(name),
-                                    sanitize(state),
-                                    float(elapsed),
-                                )
-                            )
+                        if transition := stage_record(line):
+                            name, state, elapsed = transition
+                            report.stage(StageEvent(sanitize(name), sanitize(state), elapsed))
                         continue
                     if line.startswith((b"Forge live ", b"Forge peaks ")):
                         report.performance(line.decode(errors="replace").strip())
                         continue
                     report.capture_activity(line)
-            summary: RenderableType = report.dashboard()
             if status is None:
-                return summary
+                return report.dashboard()
             release = status()
+            if not any(event.outcome == "RUN" for event in report.events):
+                return release
+            summary = report.dashboard()
             if width >= 104 and width >= height * 2:
                 grid = Table.grid(expand=True)
                 grid.add_column(ratio=1)
@@ -177,22 +171,18 @@ def dashboard(title: str, status: Callable[[], RenderableType] | None = None) ->
             token = _active.set(live)
             stream_token = terminal_stream.set(True)
             try:
-                # Rich's context manager cannot exit if its own start is interrupted.
-                live.start(refresh=True)
-                if status is None and report.provision is None:
-                    report.enable_keys()
-                yield live
+                with live_session(live) as view:
+                    report.live = view
+                    if view is not None and status is None and report.provision is None:
+                        report.enable_keys()
+                    yield view
             finally:
                 try:
-                    with suppress(Exception):
-                        live.stop()
+                    report.restore_keys()
                 finally:
-                    try:
-                        report.restore_keys()
-                    finally:
-                        report.live = None
-                        terminal_stream.reset(stream_token)
-                        _active.reset(token)
+                    report.live = None
+                    terminal_stream.reset(stream_token)
+                    _active.reset(token)
         finally:
             try:
                 sys.stdout.flush()

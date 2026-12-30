@@ -17,7 +17,7 @@ from forge_ci.environment import platform_tool
 from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
 from forge_ci.native_cache import Snapshot, tidy_key
-from forge_ci.native_diagnostics import native_workers, observe, progress, run_logged
+from forge_ci.native_diagnostics import activity, native_workers, observe, progress, run_logged
 from forge_core.resources import limit_nested
 
 
@@ -63,9 +63,14 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
     workers = 0
     cancelled = Event()
 
+    work = activity()
+    unavailable = sum(key is None for _, key in pending)
+
     def check(path: Path) -> tuple[int, bytes]:
         if cancelled.is_set():
             return 130, b""
+        if work:
+            work.assignment(path.name)
         try:
             result = run_logged(
                 subprocess.run,
@@ -79,6 +84,9 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
             )
         except OSError as exc:
             return 1, f"{path}: {exc}".encode()
+        finally:
+            if work:
+                work.assignment(None)
         if result.returncode in (130, -2):
             cancelled.set()
         return result.returncode, result.stdout
@@ -86,6 +94,11 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
     successful = []
     if pending:
         workers = native_workers(settings, "analysis", work_items=len(pending))
+        if work:
+            work.begin("analysis", workers, len(pending))
+            work.cache = (
+                f"Cache {hits} hits · {len(pending) - unavailable} misses · {unavailable} bypassed"
+            )
         environment = os.environ.copy()
         limit_nested(environment, workers)
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -121,9 +134,10 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
                 (cache / key).touch(exist_ok=False)
             except FileExistsError:
                 pass
-    unavailable = sum(key is None for _, key in pending)
     observe(
         "analysis",
+        status=status,
+        executed=len(pending),
         seconds=time.monotonic() - started,
         fingerprint_seconds=fingerprint_seconds,
         verification_seconds=time.monotonic() - verification,
@@ -134,7 +148,10 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
         unstable=len(successful) - stable,
         verified=stable,
     )
-    progress(f"clang-tidy {hits}/{len(files)} cached in {time.monotonic() - started:.2f}s")
+    progress(
+        f"clang-tidy {hits}/{len(files)} cached in {time.monotonic() - started:.2f}s "
+        f"misses={len(pending) - unavailable} bypassed={unavailable}"
+    )
     return status
 
 

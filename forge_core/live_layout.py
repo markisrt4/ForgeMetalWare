@@ -88,10 +88,7 @@ def dashboard(self: LiveReport) -> Any:
     bar = importlib.import_module("rich.progress_bar").ProgressBar
     events = list(self.events)
     counts = Counter(event.outcome for event in events)
-    completed = sum(
-        counts[key]
-        for key in ("PASS", "CACHED PASS", "FAIL", "WARN", "SKIP", "NOT EVALUATED", "CANCELLED")
-    )
+    completed = theme.completed_count(event.outcome for event in events)
     total = len(events)
     progress_events = [event for event in events if event.name in self.planned_names]
     progress_total = len(progress_events)
@@ -108,7 +105,7 @@ def dashboard(self: LiveReport) -> Any:
     width, height = self.live.console.size if self.live is not None else (100, 40)
     narrow = width < 64 or height < 15
     now = time.monotonic()
-    duration = now - self.started
+    duration = self.duration()
     if self.provision is not None:
         task = self.provision
         end = task.finished if task.finished is not None else now
@@ -190,7 +187,7 @@ def dashboard(self: LiveReport) -> Any:
     for event in selected:
         elapsed = event.elapsed
         if event.outcome == "RUN":
-            elapsed = now - self.stage_times.get(event.name, self.stage_started)
+            elapsed = self.timeline.elapsed(event.name, now)
         grid.add_row(
             rich_text(
                 {"PASS": "✓", "CACHED PASS": "↺", "FAIL": "✗", "RUN": "▶", "WAIT": "○"}.get(
@@ -251,6 +248,10 @@ def dashboard(self: LiveReport) -> Any:
         if parts:
             performance = [rich_text(" | ".join(parts), no_wrap=True, overflow="ellipsis")]
 
+    activity = self.work.lines(now)
+    performance[:0] = [
+        rich_text(line, no_wrap=True, overflow="ellipsis") for line in activity
+    ]
     recent = [line for line in self.recent_lines() if line.strip()]
     if narrow:
         active = events[active_index] if events else None
@@ -262,6 +263,8 @@ def dashboard(self: LiveReport) -> Any:
                     status += f" {self.pytest_percent}%"
             else:
                 status = self.pytest_status()
+        if active and active.outcome == "RUN":
+            status += f" · {self.timeline.elapsed(active.name, now):.1f}s"
         if active and active.outcome != "RUN":
             status = f"{active.outcome} {status}"
         if self.native_progress:
@@ -288,7 +291,7 @@ def dashboard(self: LiveReport) -> Any:
             stats,
         ]
         if height >= 12:
-            rows.extend(performance)
+            rows.extend(performance[: max(1, height - 11)])
             rows.append(grid)
         if height >= 9 and self.planned and progress_total:
             rows.insert(

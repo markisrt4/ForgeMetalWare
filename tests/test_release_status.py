@@ -319,3 +319,100 @@ def test_consumer_history_observation() -> None:
     assert set(display.consumers) == {"library"}
     display.reset_observations()
     assert not display.consumers
+
+
+def test_registry_coverage_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Disabled correction policy does not remove a release target."""
+    monkeypatch.setattr("forge_release.operations.record", Mock())
+    provider = Mock()
+    workflow = dict(
+        run("completed", "success"),
+        path=".github/workflows/package-release.yml",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    provider.run.return_value = workflow
+    provider.registry_content.side_effect = [
+        b"""schema_version = 1
+[repositories.library]
+enabled = false
+release = {branch="main", pins="installer"}
+[repositories.missing]
+release = {branch="master", pins="application"}
+[repositories.tools]
+enabled = true
+""",
+        b"schema_version = 1\n[repositories.inventory]\n",
+    ]
+    consumer = {
+        **workflow,
+        "id": 101,
+        "run_attempt": 2,
+        "run_started_at": "2026-01-01T00:01:00Z",
+        "updated_at": "2026-01-01T00:01:13Z",
+        "head_repository": {"full_name": REPO},
+        "head_branch": "main",
+        "event": "workflow_dispatch",
+        "display_title": f"Forge CI / library / main / {SHA} / release-42-library-{SHA}",
+    }
+    provider.history.return_value = [
+        dict(consumer, id=100, run_attempt=1, conclusion="failure"),
+        consumer,
+        consumer,
+        dict(consumer, id=102, display_title=consumer["display_title"].replace("library", "missing")),
+    ]
+    report = monitor(provider, REPO, [42], SHA, 1, True)
+    assert set(report) == {"state", "elapsed", "runs"}
+    assert report["state"] == "verified"
+    summary = report["runs"][0]["certification_progress"]
+    assert (summary["completed"], summary["total"]) == (1, 2)
+    rows = summary["repositories"]
+    assert rows["library"]["state"] == "passed"
+    assert rows["library"]["seconds"] == 13
+    assert rows["library"]["retries"] == 2
+    assert rows["missing"]["state"] == "unavailable"
+    assert "no matching" in rows["missing"]["reason"]
+    assert rows["tools"]["state"] == "excluded"
+    assert "missing registry" in rows["inventory"]["reason"]
+    provider.dispatch.assert_not_called()
+    provider.jobs.assert_not_called()
+
+
+def test_narrow_coverage_survives_unavailable_history() -> None:
+    """Report all planned targets even if history cannot be read."""
+    stream = StringIO()
+    display = ReleaseStatus(Console(file=stream, width=38, color_system=None), REPO, SHA)
+    provider = Mock()
+    provider.run.return_value = dict(run(), created_at="2026-01-01T00:00:00Z")
+    provider.registry_content.return_value = (
+        b'schema_version=1\n[repositories.alpha]\nrelease={branch="main",pins="installer"}\n'
+    )
+    provider.history.return_value = []
+    display.observe_consumers(provider, 42)
+    assert "planned alpha" in rendered(display, stream)
+    provider.history.side_effect = OSError("offline")
+    display.observe_consumers(provider, 42)
+    assert "unavailable alpha" in rendered(display, stream)
+    assert display.coverage.coverage()["completed"] == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion", "expected"),
+    [
+        ("queued", None, "queued"),
+        ("in_progress", None, "running"),
+        ("completed", "failure", "failed"),
+        ("completed", "skipped", "skipped"),
+        ("completed", None, "unavailable"),
+    ],
+)
+def test_consumer_states(status: str, conclusion: str | None, expected: str) -> None:
+    from forge_release.consumer_progress import ConsumerProgress
+
+    scope = ConsumerProgress(REPO)
+    scope.loaded = True
+    scope.targets["client"] = "main"
+    scope.attempts["client"] = {42: 1}
+    scope.consumers["client"] = run(status, conclusion)
+    summary = scope.coverage()
+    assert summary["repositories"]["client"]["state"] == expected
+    assert summary["completed"] == int(expected in {"failed", "skipped"})

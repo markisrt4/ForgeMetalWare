@@ -117,7 +117,8 @@ def main(
                 _correction_scope=_correction_scope,
                 _environment_checked=_environment_checked,
             )
-        print(f"{'FAIL' if status else 'PASS'} | {action} | exit {status}")
+        outcome = "CANCELLED" if status == 130 else "FAIL" if status else "PASS"
+        print(f"{outcome} | {action} | exit {status}")
         return status
     previous_display = os.environ.get("FORGE_CI_DISPLAY")
     try:
@@ -1350,11 +1351,14 @@ def _main(
                     )
                 completed_at = cache.lookup(cache_stage, cache_key) if cache_key else None
                 invalidation = None if completed_at else cache.explain(cache_stage)
+                decision = "hit" if completed_at is not None else "miss" if cache_key else "bypass"
+                renderer.activity_owner().work.cache = f"{cache_stage} cache {decision}"
                 observations.append(
                     {
                         "stage": cache_stage,
                         "lookup_seconds": time.monotonic() - lookup_started,
                         "hit": completed_at is not None,
+                        "decision": decision,
                         "invalidation": invalidation,
                     }
                 )
@@ -1640,10 +1644,12 @@ def _main(
             before,
             args.profile,
             performance=renderer.performance_records,
+            elapsed=renderer.duration(),
             observations=observations,
         )
         summary_text = validation_summary(
-            results, status, fix_only=correction_only, candidate=_candidate
+            results, status, fix_only=correction_only, candidate=_candidate,
+            elapsed=renderer.duration(), observations=observations,
         )
         summary_text += performance_line(renderer.performance_records)
         detailed = bool(status or any(row[1] == "WARN" for row in results) or args.advanced)

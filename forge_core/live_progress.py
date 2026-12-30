@@ -4,27 +4,20 @@ import codecs
 import json
 import re
 from collections import deque
-from dataclasses import dataclass
 
 from forge_core import theme
 from forge_core.diagnostics import hidden_activity, passed_test
+from forge_core.lifecycle import StageEvent as StageEvent
 from forge_core.provision_activity import ProvisionActivity
 from forge_core.redaction import sanitize
-
-
-@dataclass(frozen=True)
-class StageEvent:
-    """Describe a stage transition."""
-
-    name: str
-    outcome: str
-    elapsed: float = 0.0
+from forge_core.work_activity import WorkActivity
 
 
 class LiveProgress:
     """Maintain progress independently of the terminal renderer."""
 
     def __init__(self, stages: list[str] | None, provisioning: bool) -> None:
+        self.work = WorkActivity()
         self.events = [StageEvent(name, "WAIT") for name in stages or []]
         self.provision = ProvisionActivity() if provisioning else None
         self.activity: deque[str] = deque(maxlen=12)
@@ -34,7 +27,7 @@ class LiveProgress:
         self.cancelling = False
         self.pytest_percent: int | None = None
         self.pytest_active = False
-        self.pytest_workers = 1
+        self.pytest_workers: int | None = None
         self.pytest_total: int | None = None
         self.pytest_reported: int | None = None
         self.pytest_completed: set[str] = set()
@@ -68,6 +61,7 @@ class LiveProgress:
                 self.observe_pytest(self.partial)
                 if not self.test_record(self.partial):
                     self.observe_test_completion(self.partial)
+                    self.work.observe(self.partial.strip())
                     self.observe_native(self.partial)
                     self.observe_error(self.partial)
                     if not hidden_activity(self.partial):
@@ -99,7 +93,7 @@ class LiveProgress:
     def observe_native(self, line: str) -> None:
         """Display observed build and CTest progress, not estimated stage completion."""
         if not any(
-            event.name == "Native matrix" and event.outcome == "RUN" for event in self.events
+            event.name.startswith("Native ") and event.outcome == "RUN" for event in self.events
         ):
             return
         clean = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
@@ -126,7 +120,7 @@ class LiveProgress:
         if clean.startswith("+ ") and re.search(r"(?:^|\s)-m\s+pytest(?:\s|$)", clean):
             self.pytest_active = True
             workers = re.search(r"(?:^|\s)-n\s+(\d+)(?:\s|$)", clean)
-            self.pytest_workers = int(workers[1]) if workers else 1
+            self.pytest_workers = int(workers[1]) if workers else None
         if self.test_record(clean):
             try:
                 completed, total, failed, nodeid = json.loads(clean.partition("FORGE_TEST ")[2])
@@ -203,10 +197,11 @@ class LiveProgress:
         )
         if result:
             self.pytest_completed.add(result[1])
+            self.work.last = sanitize(clean)[:160]
 
     def pytest_status(self) -> str:
         """Describe observed test progress without inferring counts."""
-        parts = [f"{self.pytest_workers} workers"]
+        parts = [f"{self.pytest_workers} workers"] if self.pytest_workers else []
         if self.pytest_percent is not None:
             parts.append(f"{self.pytest_percent}%")
         if self.pytest_total is not None:
@@ -216,7 +211,7 @@ class LiveProgress:
                 parts.append(f"{len(self.pytest_completed)}/{self.pytest_total} tests")
             else:
                 parts.append(f"{self.pytest_total} collected")
-        return " | ".join(parts)
+        return " | ".join(parts) or "pytest …"
 
     def activity_style(self) -> str:
         """Keep pytest activity green until a failure marker is observed."""

@@ -88,11 +88,11 @@ def test_upgrade(tmp_path: Path) -> None:
     assets = tmp_path / "assets"
     assets.mkdir()
     manifest = ""
-    for name in ("bootstrap_quality.sh", "forge_ci-0.13.0-py3-none-any.whl"):
+    for name in ("bootstrap_quality.sh", "forge_ci-0.12.12-py3-none-any.whl"):
         (assets / name).write_bytes(b"fixture")
         manifest += hashlib.sha256(b"fixture").hexdigest() + "  " + name + "\n"
     (assets / "SHA256SUMS").write_text(manifest)
-    args = ["upgrade", "--locked", "--offline", str(assets), "--version", "0.13.0", "--manifest-sha256"]
+    args = ["upgrade", "--locked", "--offline", str(assets), "--version", "0.12.12", "--manifest-sha256"]
     assert consumer.main(tmp_path, [*args, "b" * 64]) == 1
     assert lock.read_bytes() == before
     args.append(hashlib.sha256(manifest.encode()).hexdigest())
@@ -101,7 +101,7 @@ def test_upgrade(tmp_path: Path) -> None:
     assert consumer.main(tmp_path, [*args, "--version", "../unsafe"]) == 1
     assert lock.read_bytes() == before
     assert consumer.main(tmp_path, args) == 0
-    assert "0.13.0" in lock.read_text()
+    assert "0.12.12" in lock.read_text()
     assert (lock.parent / "forge.lock.0.12.1.bak").read_bytes() == before
     for action in ("verify", "certify"):
         assert consumer.main(tmp_path, [action, "--offline", str(assets)]) == 0

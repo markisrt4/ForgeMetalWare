@@ -89,7 +89,7 @@ def test_offline_dependency_rejection(tmp_path: Path, fault: str) -> None:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     (tmp_path / "forge-ci.toml").write_text('language = "cpp"\n')
-    wheel = assets / "forge_ci-0.13.0-py3-none-any.whl"
+    wheel = assets / "forge_ci-0.12.12-py3-none-any.whl"
     wheel.write_bytes(b"fixture")
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
     release = f"{digest}  {wheel.name}\n".encode()
@@ -114,7 +114,7 @@ def test_offline_dependency_rejection(tmp_path: Path, fault: str) -> None:
         FORGE_CI_WHEELS_SHA256=DIGEST if fault == "trust" else hashlib.sha256(manifest).hexdigest(),
     )
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "0.13.0", str(tmp_path)], env=env, capture_output=True,
+        ["bash", str(BOOTSTRAP), "0.12.12", str(tmp_path)], env=env, capture_output=True,
     )
     assert result.returncode != 0
     assert not (tmp_path / ".venv-quality").exists()

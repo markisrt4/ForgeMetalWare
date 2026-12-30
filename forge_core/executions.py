@@ -15,6 +15,7 @@ from typing import IO, Any
 from forge_core.clipboard import sanitize_report
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.diagnostics import findings
+from forge_core.lifecycle import execution_state
 
 Stage = tuple[str, str, float, int | None]
 
@@ -142,6 +143,7 @@ def record(
     profile: str = "smart",
     *,
     performance: list[dict[str, Any]] | None = None,
+    elapsed: float | None = None,
     native_tests: list[dict[str, Any]] | None = None,
     observations: list[dict[str, Any]] | None = None,
     native_allocations: list[dict[str, Any]] | None = None,
@@ -195,6 +197,8 @@ def record(
                     "clean_revision": exact,
                     "scope": identity,
                     "status": status,
+                    "outcome": execution_state(status, [row[1] for row in stages]),
+                    **({"seconds": elapsed} if elapsed is not None else {}),
                     "performance": {
                         "schema": 1,
                         "commands": performance or [],

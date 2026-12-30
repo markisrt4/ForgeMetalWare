@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from typing import TYPE_CHECKING
 
 import pytest
 
 from forge_ci.live_output import EVENT
+from forge_core.redaction import sanitize
 
 if TYPE_CHECKING:
     from _pytest.main import Session
@@ -41,6 +44,17 @@ def pytest_collection_finish(session: Session) -> None:
 
 def pytest_runtest_logreport(report: TestReport) -> None:
     global _failed
+    worker = getattr(report, "worker_id", None)
+    if (
+        _reporter is not None
+        and isinstance(worker, str)
+        and re.fullmatch(r"gw[0-9]+", worker)
+        and report.when == "call"
+        and (os.getenv("FORGE_TERMINAL_OWNER") or os.getenv("FORGE_STAGE_STREAM") == "1")
+    ):
+        detail = f"{worker} {report.outcome} {sanitize(report.nodeid)[:120]} ({report.duration:.2f}s)"
+        _reporter.ensure_newline()
+        _reporter.write_line("Forge live " + json.dumps({"work": [detail]}))
     if report.failed:
         _failed += 1
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
 from forge_core.diagnostics import command_summary
+from forge_core.lifecycle import execution_state, operation_lines
 
 
 def prerequisite(command: list[str], action: str) -> bool:
@@ -83,13 +86,15 @@ def validation_summary(
     *,
     fix_only: bool = False,
     candidate: bool = False,
+    elapsed: float | None = None,
+    observations: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render stage outcomes and the aggregate exit status."""
     title = "Forge CI Correction Summary" if fix_only else "Forge CI Validation Summary"
     lines = [title, "=" * 40]
-    for name, outcome, elapsed, code in results:
+    for name, outcome, seconds, code in results:
         detail = "not executed" if code is None else f"exit {code}"
-        lines.append(f"{outcome:4}  {name} ({elapsed:.2f}s; {detail})")
+        lines.append(f"{outcome:4}  {name} ({seconds:.2f}s; {detail})")
     lines.append("=" * 40)
     for label, outcome in (
         ("Passed", "PASS"),
@@ -105,9 +110,10 @@ def validation_summary(
     cancelled = sum(row[1] == "CANCELLED" for row in results)
     if cancelled:
         lines.append(f"Cancelled: {cancelled}")
-    overall = "CANCELLED" if status == 130 else "FAILED" if status else "PASSED"
-    if not status and any(row[1] == "WARN" for row in results):
-        overall = "PASSED WITH WARNINGS"
+    overall = execution_state(status, [row[1] for row in results])
+    if elapsed is not None:
+        lines.append(f"Total elapsed: {elapsed:.2f}s")
+    lines.extend(operation_lines(observations or []))
     corrections = [row for row in results if row[0].endswith("corrections")]
     if corrections:
         completed = all(row[1] in {"PASS", "WARN"} for row in corrections)

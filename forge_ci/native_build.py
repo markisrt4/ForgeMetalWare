@@ -156,6 +156,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     failure = 0 if reuse else _configure(configure, root, environment, sanitizer)
     observe(
         "configure",
+        status=failure,
         seconds=time.monotonic() - started,
         delegated=reuse,
         fresh=clean,
@@ -182,7 +183,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         env=environment,
         check=False,
     )
-    observe("build", seconds=time.monotonic() - started, status=result.returncode)
+    observe("build", seconds=time.monotonic() - started, status=result.returncode, workers=workers)
     if not result.returncode and target.is_dir():
         stamp.write_text(signature)
     return result.returncode

@@ -198,6 +198,12 @@ class GitHub:
     def repositories(self, owner: str) -> list[Record]:
         return pages(f"orgs/{quote(owner, safe='')}/repos")
 
+    def registry_content(self, revision: str, *, audit: bool = False) -> bytes:
+        """Read only the two inventory files at the monitored workflow revision."""
+        name = "audit-repositories.toml" if audit else "repositories.toml"
+        data = request(f"{self.base}/contents/{name}?{urlencode({'ref': revision})}")
+        return base64.b64decode(data["content"])
+
     def branches(self) -> list[Record]:
         """List remote heads without touching the checkout."""
         return pages(self.base + "/branches")

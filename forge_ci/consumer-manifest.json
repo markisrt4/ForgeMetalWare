@@ -23,7 +23,7 @@
     "ci/open_pr.sh",
     "ci/setup_quality_env.sh"
   ],
-  "release": "0.13.0",
+  "release": "0.12.12",
   "retired": [
     "ci/forge.lock",
     "scripts/install_forge_ci.sh",

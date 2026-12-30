@@ -274,3 +274,92 @@ def test_owner_restored_after_failed_render(monkeypatch: pytest.MonkeyPatch) -> 
         owner.close()
     live.stop.assert_called_once_with()
     assert owner.live is None
+
+
+def test_nested_clocks_and_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Freeze wall time and independent intervals after cancellation and retry."""
+    now = 1.0
+    monkeypatch.setattr("forge_core.live_report.time.monotonic", lambda: now)
+    report = LiveReport(plain=True)
+    report.stage(StageEvent("outer", "RUN"))
+    now = 3.0
+    report.stage(StageEvent("inner", "RUN"))
+    now = 4.0
+    report.cancel()
+    report.stage(StageEvent("inner", "CANCELLED"))
+    assert not report.cancelling
+    assert report.events[-1].elapsed == 1
+    report.phase("Revalidation")
+    report.stage(StageEvent("inner", "RUN"))
+    now = 6.0
+    report.stage(StageEvent("inner", "PASS"))
+    report.stage(StageEvent("outer", "PASS"))
+    report.close()
+    now = 10.0
+    assert report.duration() == 5
+    assert report.events == [StageEvent("outer", "PASS", 5), StageEvent("inner", "PASS", 2)]
+
+
+def test_worker_observations_are_stage_local() -> None:
+    """Distinguish a build allocation from measured work and preserve resource samples."""
+    report = LiveReport(plain=True)
+    report.stage(StageEvent("Native matrix", "RUN"))
+    report.capture_activity(b"Native build requested=auto configured=default allocated=4\n")
+    assert report.work.total is None and not report.work.active
+    report.capture_activity(b"[2/8] Building CXX object ")
+    report.capture_activity(b"widget.o\n")
+    assert report.work.done == 2 and report.work.total == 8
+    assert "widget.o" in report.work.last
+    report.stage(StageEvent("Native matrix", "PASS"))
+    report.stage(StageEvent("pytest", "RUN"))
+    assert not report.work.last
+    report.passive = True
+    report.performance('Forge live {"tree_cpu_percent":75}')
+    report.performance('Forge live {"work":["gw2 passed test_widget.py"]}')
+    assert report.performance_latest["tree_cpu_percent"] == 75
+    assert report.work.lines(1) == ["gw2 passed test_widget.py"]
+    report.stage(StageEvent("pytest", "FAIL"))
+    assert not report.work.lines(2)
+
+
+def test_analysis_assignment_and_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci.aggregate import validation_summary
+    from forge_core.work_activity import WorkActivity
+
+    monkeypatch.delenv("FORGE_TERMINAL_OWNER", raising=False)
+    work = WorkActivity()
+    work.begin("analysis", 2, 3)
+    work.assignment("unit.cpp")
+    assert "unit.cpp" in work.lines(0)[-1]
+    work.assignment(None)
+    assert work.done == 1 and not work.active
+    text = validation_summary(
+        [("native", "CANCELLED", 2, 130)],
+        130,
+        elapsed=4,
+        observations=[{"stage": "analysis", "hits": 2, "misses": 1, "bypassed": 0}],
+    )
+    assert "Total elapsed: 4.00s" in text and "hits=2" in text
+    assert "Overall result: CANCELLED" in text
+
+
+def test_terminal_fallback_without_rich(monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_core import terminal
+
+    monkeypatch.setattr(terminal, "interactive", False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True)
+    assert not terminal.enabled()
+
+
+def test_live_session_restores_after_start_failure() -> None:
+    from unittest.mock import Mock
+
+    from forge_core.lifecycle import live_session
+
+    live = Mock()
+    live.start.side_effect = OSError("terminal disconnected")
+    with pytest.raises(ValueError, match="execution"), live_session(live) as view:
+        assert view is None
+        raise ValueError("execution")
+    live.stop.assert_called_once_with()

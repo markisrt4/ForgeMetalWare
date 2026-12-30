@@ -1,13 +1,14 @@
 # Changelog
 
-## 0.13.0 (unreleased)
+## 0.12.12 (unreleased)
 
+- Show measured stage and worker activity and reconcile certification runs with release enrollment.
 - Integrate the 0.12.12 foundation, consumer lock, publication and native build work.
 - Add capability discovery, mixed source metrics, native graphs and advisory responsibility reports.
 - Distinguish contract records and shared abstract bases in CPP006 diagnostics.
 - Capture CMake target metadata, expose cache decisions and scope local CTest runs.
 - Verify offline dependencies, upgrade consumer locks atomically and report security scanner results.
-- See [migration, limitations and local qualification](docs/releases/0.13.0.md).
+- See [migration, limitations and local qualification](docs/releases/0.12.12.md).
 
 ## 0.12.11 (unreleased)
 

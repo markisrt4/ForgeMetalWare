@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from forge_core.diagnostic_store import DiagnosticStore
+from forge_core.lifecycle import operation_lines
 from forge_core.redaction import sanitize
 
 
@@ -18,6 +19,9 @@ def render(executions: list[dict[str, Any]]) -> str:
             f"{execution.get('revision') or 'unknown'} | status {execution.get('status')}"
         )
         performance = execution.get("performance") or {}
+        if "seconds" in execution:
+            lines.append(f"  {execution.get('outcome', '')} · {execution['seconds']:.2f}s")
+        lines.extend(operation_lines(performance.get("observations") or []))
         stages = performance.get("stages") or {}
         if not stages:
             lines.append("  No retained performance observations")

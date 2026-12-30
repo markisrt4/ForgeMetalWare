@@ -28,6 +28,7 @@ from forge_core.live_report import LiveReport, StageEvent
 from forge_core.monitor import StageMonitor
 from forge_core.process_control import run_owned
 from forge_core.resources import detect
+from forge_core.work_activity import WorkActivity
 
 _standard_runner = subprocess.run
 
@@ -51,8 +52,20 @@ _observations: ContextVar[list[dict[str, Any]] | None] = ContextVar(
 )
 
 
+def activity() -> WorkActivity | None:
+    """Capture the active observer before entering executor threads."""
+    renderer = _active_renderer.get()
+    return renderer.activity_owner().work if renderer else None
+
+
 def observe(stage: str, **fields: Any) -> dict[str, Any]:
     """Retain structured stage measurements in the active execution."""
+    if "status" in fields:
+        status = fields["status"]
+        fields["outcome"] = "CANCELLED" if status == 130 else "FAIL" if status else "PASS"
+    work = activity()
+    if work and work.operation == stage:
+        work.clock.transition(StageEvent(stage, "DONE", fields.get("seconds", 0)), time.monotonic())
     row = {"stage": stage, **fields}
     records = _observations.get()
     if records is not None:
@@ -369,13 +382,14 @@ def validate_native(
             before,
             profile,
             performance=renderer.performance_records,
+            elapsed=renderer.duration(),
             observations=observations,
             native_tests=reports,
             native_allocations=allocations,
         )
-        summary = validation_summary(results, status) + performance_line(
-            renderer.performance_records
-        )
+        summary = validation_summary(
+            results, status, elapsed=renderer.duration(), observations=observations
+        ) + performance_line(renderer.performance_records)
         if reports:
             summary += "\n" + "\n".join(_test_summary(item) for item in reports)
         if not (was_live and status):

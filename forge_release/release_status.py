@@ -1,20 +1,25 @@
 """Render release lifecycle and observed GitHub jobs without changing release decisions."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from typing import TYPE_CHECKING
 
-from rich.console import Console
-from rich.live import Live
-from rich.panel import Panel
-from rich.text import Text
+if TYPE_CHECKING:
+    from rich.console import Console
+    from rich.live import Live
+    from rich.panel import Panel
 
 from forge_core import theme
 from forge_core.ecosystem import Record
+from forge_core.lifecycle import StageEvent, Timeline, hosted_seconds, live_session
 from forge_core.redaction import sanitize
+from forge_release.consumer_progress import ConsumerProgress, coverage_lines
 from forge_release.provider import Provider
 
 STYLES = theme.STATUS_STYLES
@@ -58,7 +63,9 @@ class ReleaseStatus:
         self.failures: dict[int, list[str]] = {}
         self.active_phase = ""
         self.hidden_runs = 0
-        self.consumers: dict[str, Record] = {}
+        self.coverage = ConsumerProgress(repository)
+        self.scopes: dict[int, ConsumerProgress] = {}
+        self.timeline = Timeline()
         self.live: Live | None = None
         self.started = time.monotonic()
         self.updated: float | None = None
@@ -76,10 +83,16 @@ class ReleaseStatus:
             or any(os.getenv(key, "").lower() in {"1", "true"} for key in ("CI", "GITHUB_ACTIONS"))
         ):
             return None
-        return cls(Console(), repository, revision, version)
+        try:
+            from rich.console import Console
+
+            return cls(Console(), repository, revision, version)
+        except (ImportError, OSError, RuntimeError):
+            return None
 
     def mark(self, phase: str, state: str) -> None:
         """Record a verified lifecycle transition from the release engine."""
+        self.timeline.transition(StageEvent(phase, state), time.monotonic())
         self.phases[phase] = state
         if state == "RUN":
             self.active_phase = phase
@@ -87,10 +100,11 @@ class ReleaseStatus:
 
     def announce(self) -> None:
         """Show checkpoints outside hosted polling (no nested live displays)."""
-        if self.live is not None:
-            self.live.refresh()
-        else:
-            self.console.print(self.render())
+        with suppress(OSError, ValueError, RuntimeError):
+            if self.live is not None:
+                self.live.refresh()
+            else:
+                self.console.print(self.render())
 
     def observe(self, provider: Provider, observations: list[Record]) -> None:
         """Read live job details; unavailable diagnostics never change gate outcomes."""
@@ -129,34 +143,20 @@ class ReleaseStatus:
                     self.failures[number] = ["Failure logs unavailable; inspect the workflow run."]
         self.updated = time.monotonic()
 
+    @property
+    def consumers(self) -> dict[str, Record]:
+        """Expose matched runs separately from enrollment."""
+        return self.coverage.consumers
+
     def observe_consumers(self, provider: Provider, original_run: int) -> None:
-        """Show recently observed consumer runs without treating them as gate evidence."""
-        prefix = f"release-{original_run}-"
-        try:
-            anchor = provider.run(original_run)
-            rows = provider.history("ruff-quality.yml", anchor["created_at"])
-            for run in sorted(rows, key=lambda row: int(row["id"])):
-                parts = str(run.get("display_title", "")).split(" / ")
-                if len(parts) != 5 or parts[0] != "Forge CI":
-                    continue
-                _, repo, branch, sha, request = parts
-                if (
-                    request != f"{prefix}{repo}-{sha}"
-                    or not branch
-                    or run.get("event") != "workflow_dispatch"
-                    or run.get("head_branch") != "main"
-                    or run.get("repository", {}).get("full_name") != self.repository
-                    or run.get("head_repository", {}).get("full_name") != self.repository
-                ):
-                    continue
-                previous = self.consumers.get(repo)
-                if previous is None or int(run["id"]) >= int(previous["id"]):
-                    self.consumers[repo] = run
-        except (OSError, ValueError, TypeError, KeyError):
-            return
+        """Refresh advisory consumer evidence."""
+        self.coverage.observe_consumers(provider, original_run)
 
     def render(self) -> Panel:
         """Show job/step progress rather than a guessed time-based percentage."""
+        from rich.panel import Panel
+        from rich.text import Text
+
         now = time.monotonic()
         body = Text(style=theme.BODY)
         body.append(safe(self.repository) + "\n", style=theme.PUBLISHED)
@@ -176,6 +176,12 @@ class ReleaseStatus:
                 f"Progress: {theme.progress_label(done_phases, len(self.phases))} phases\n",
                 style=theme.PRIMARY,
             )
+        for scope in tuple(self.scopes.values()) or (self.coverage,):
+            if scope.anchor is not None:
+                if len(self.scopes) > 1:
+                    body.append(f"\nRelease #{scope.anchor}", style=theme.PRIMARY)
+                for line in coverage_lines(scope.coverage()):
+                    body.append("\n" + line, style=theme.BODY)
         for number, run in self.runs.items():
             state = outcome(run)
             if state == "SKIP":
@@ -187,6 +193,8 @@ class ReleaseStatus:
             )
             body.append(f"\n\n{state} {safe(name)}", style=STYLES[state])
             body.append(f"  #{number}  ", style=theme.PUBLISHED)
+            if (seconds := hosted_seconds(run)) is not None:
+                body.append(f"{seconds:.1f}s  ")
             body.append(
                 f"{done}/{len(jobs)} jobs" if jobs else "No job details yet", style=theme.SECONDARY
             )
@@ -203,6 +211,8 @@ class ReleaseStatus:
                 ]
                 body.append(f"\n  {job_state:4} ", style=STYLES[job_state])
                 body.append(safe(job.get("name", "Job")))
+                if (seconds := hosted_seconds(job)) is not None:
+                    body.append(f" {seconds:.1f}s", style=theme.SECONDARY)
                 if steps:
                     body.append(f"  {completed}/{len(steps)} steps", style=theme.SECONDARY)
                 if relevant:
@@ -215,23 +225,18 @@ class ReleaseStatus:
                 body.append("\n  " + warning, style=theme.WARNING)
             for line in self.failures.get(number, []):
                 body.append("\n  " + line, style=theme.ERROR)
-            if run.get("html_url"):
+            if run.get("html_url") and self.console.width >= 64:
                 body.append("\n  " + safe(run["html_url"]), style=theme.NAVIGATION)
-        if self.consumers:
-            body.append("\n\nObserved consumer runs", style=theme.PRIMARY)
-            for repo, run in sorted(self.consumers.items()):
-                state = outcome(run)
-                body.append(f"\n{state:4} ", style=STYLES[state])
-                body.append(f"{safe(repo)}  #{run['id']}")
         if self.runs and any(run.get("status") != "completed" for run in self.runs.values()):
             body.append("\nCtrl+C stops watching (workflow continues)", style=theme.SECONDARY)
         if self.hidden_runs:
             body.append(f"\n+{self.hidden_runs} additional monitored runs", style=theme.SECONDARY)
-        if self.phases:
-            body.append("\n\nRelease phases", style=theme.PRIMARY)
+
         for phase, state in self.phases.items():
             body.append(f"\n{state:4} ", style=STYLES.get(state, theme.SECONDARY))
             body.append(label(phase), style=theme.PRIMARY if state == "RUN" else theme.BODY)
+            if phase in self.timeline.starts or phase in self.timeline.finished:
+                body.append(f" {self.timeline.elapsed(phase, now):.1f}s")
         title = Text(
             "Forge Release" + (f" · {self.version}" if self.version else ""), style=theme.TITLE
         )
@@ -239,6 +244,9 @@ class ReleaseStatus:
 
     def announce_failures(self) -> None:
         """Keep causal workflow diagnostics visible after the live display closes."""
+        from rich.panel import Panel
+        from rich.text import Text
+
         for number, run in self.runs.items():
             if outcome(run) not in {"FAIL", "SKIP"}:
                 continue
@@ -263,7 +271,8 @@ class ReleaseStatus:
     def reset_observations(self) -> None:
         """Clear earlier workflow details when starting a different phase."""
         self.runs.clear()
-        self.consumers.clear()
+        self.coverage = ConsumerProgress(self.repository)
+        self.scopes = {}
         self.jobs.clear()
         self.warnings.clear()
         self.failures.clear()
@@ -283,6 +292,8 @@ class ReleaseStatus:
     @contextmanager
     def lifecycle(self) -> Iterator[None]:
         """Own a single terminal display across all release phases."""
+        from rich.live import Live
+
         from forge_core.terminal import dashboard, enabled
 
         if enabled():
@@ -293,22 +304,24 @@ class ReleaseStatus:
             finally:
                 self.live = None
                 self.announce()
-                self.announce_failures()
+                with suppress(OSError, RuntimeError, ValueError):
+                    self.announce_failures()
             return
         screen = bool(os.getenv("TERMUX_VERSION")) or sys.platform == "android"
-        with Live(
+        live = Live(
             get_renderable=self.render,
             console=self.console,
             refresh_per_second=2,
-            transient=False,
+            transient=True,
             screen=screen,
             vertical_overflow="ellipsis",
-        ) as live:
-            self.live = live
-            try:
+        )
+        try:
+            with live_session(live) as view:
+                self.live = view
                 yield
-            finally:
-                self.live = None
-        if screen:
+        finally:
+            self.live = None
             self.announce()
-        self.announce_failures()
+            with suppress(OSError, RuntimeError, ValueError):
+                self.announce_failures()
