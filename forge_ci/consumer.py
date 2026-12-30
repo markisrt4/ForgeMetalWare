@@ -65,7 +65,11 @@ def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
         raise ValueError("Manifest changed for the same version")
     verify_release(repository, args.version, manifest=args.manifest_sha256)
     safe_inputs(root, name, "forge.toml")
-    if (root / "forge.toml").exists() or lock.read_bytes() != original or lock.stat().st_mode & 0o111:
+    if (
+        (root / "forge.toml").exists()
+        or lock.read_bytes() != original
+        or lock.stat().st_mode & 0o111
+    ):
         raise ValueError("Consumer lock changed during verification; retry")
     if old == target:
         return {name: "verified"}
@@ -248,7 +252,9 @@ def setup_command(root: Path, arguments: list[str]) -> int:
     try:
         return setup(root)
     except subprocess.CalledProcessError as exc:
-        message = f"setup command exited {exc.returncode}. Review the provisioner or setup hook output"
+        message = (
+            f"setup command exited {exc.returncode}. Review the provisioner or setup hook output"
+        )
     except subprocess.SubprocessError:
         message = "setup subprocess failed. Check the project interpreter and hook output"
     except OSError as exc:
@@ -319,7 +325,15 @@ def _provision(root: Path, config: dict[str, Any]) -> None:
         subprocess.run([*cli, "setup-tools"], cwd=root, check=True)
     if python_project and (not standard or commands):
         subprocess.run(
-            [python, "-I", "-m", "forge_ci.environment_health", "--record", "--project", *selection],
+            [
+                python,
+                "-I",
+                "-m",
+                "forge_ci.environment_health",
+                "--record",
+                "--project",
+                *selection,
+            ],
             cwd=root,
             check=True,
         )

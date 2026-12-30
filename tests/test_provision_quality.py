@@ -20,7 +20,10 @@ def test_tool_only_provisioning_skips_project_verification():
     """Do not require project dependencies in a tool-only environment."""
     action = (ROOT / "actions/provision-quality/action.yml").read_text()
     assert action.count("if: inputs.install-project == 'true'") == 2
-    assert "Provision consumer and verify dependency revisions\n      if: inputs.install-project == 'true'" in action
+    assert (
+        "Provision consumer and verify dependency revisions\n      if: inputs.install-project == 'true'"
+        in action
+    )
 
 
 @pytest.mark.parametrize("name", ["build", "types", "unit", "specialized"])

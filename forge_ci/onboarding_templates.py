@@ -83,7 +83,7 @@ def consumer_files(
             'if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then\n'
             '    echo "Usage: bash ci/setup_quality_env.sh"\n    exit 0\nfi\n'
             'if (( $# )); then echo "Unexpected setup arguments" >&2; exit 2; fi\n'
-            'exec bash scripts/install_forge_ci.sh --consumer\n'
+            "exec bash scripts/install_forge_ci.sh --consumer\n"
         )
     )
     files = {

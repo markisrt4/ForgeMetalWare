@@ -50,14 +50,16 @@ def test_shared_setup_sequence(tmp_path, monkeypatch, language, expected):
     assert [command[4] for command in commands] == expected
     if language != "cpp":
         assert commands[0][-1] == "--no-extras"
-    assert all(command[:4] == ["/project/bin/python", "-I", "-m", "forge_ci"] for command in commands)
+    assert all(
+        command[:4] == ["/project/bin/python", "-I", "-m", "forge_ci"] for command in commands
+    )
 
 
 def test_registry_and_policy_extras_are_both_verified(tmp_path, monkeypatch):
     registry = tmp_path / "repositories.toml"
     registry.write_text('schema_version=1\n[repositories.example]\nquality_extras=["api"]')
     (tmp_path / "forge-ci.toml").write_text('language="python"\n[consumer]\nextras=["dev"]')
-    (tmp_path / "pyproject.toml").write_text('[project.optional-dependencies]\ndev=[]\napi=[]')
+    (tmp_path / "pyproject.toml").write_text("[project.optional-dependencies]\ndev=[]\napi=[]")
     run = Mock()
     monkeypatch.setattr(subprocess, "run", run)
     assert consumer.hosted_setup(tmp_path, registry, "example") == ("api", "dev")

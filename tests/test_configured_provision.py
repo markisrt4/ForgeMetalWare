@@ -73,5 +73,10 @@ def test_configured_termux_native_selection(tmp_path, monkeypatch):
         doxygen=False,
     )
     assert run.call_args.args[0][4:] == [
-        "--native", "numpy", "--native", "pillow", "--", ".[radar]"
+        "--native",
+        "numpy",
+        "--native",
+        "pillow",
+        "--",
+        ".[radar]",
     ]
