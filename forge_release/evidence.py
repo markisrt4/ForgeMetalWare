@@ -290,6 +290,40 @@ def require_local(repository: str, sha: str, *, root: Path | None = None) -> Rec
     return data
 
 
+def require_historical_local(repository: str, sha: str, version: str) -> Record:
+    """Verify a supported predecessor using the candidate's existing interpreter."""
+    root = Path.cwd()
+    if (version, tool_version()) != ("0.12.11", "0.12.12"):
+        raise ValueError("Unsupported historical qualification engine")
+    python = interpreter(root)
+    try:
+        output = subprocess.check_output(
+            [
+                str(python), "-I", "-c",
+                "import json,sys; from forge_release.evidence import require_local, tooling; "
+                "assert tooling()['version'] == sys.argv[3]; "
+                "print(json.dumps(require_local(sys.argv[1], sys.argv[2])))",
+                repository, sha, version,
+            ],
+            cwd=root, text=True, timeout=120,
+        )
+        observed = json.loads(output)
+        data = latest("validation", f"{repository}@{sha}")
+        data.pop("observed", None)
+        seal = data.pop("seal", None)
+        if not isinstance(seal, str) or not hmac.compare_digest(
+            signature(data, secret(location() / "qualification.key")), seal
+        ):
+            raise ValueError("Untrusted historical qualification")
+        if observed != data or data["tooling"]["version"] != version:
+            raise ValueError("Historical qualification identity mismatch")
+        expected = binding(root, repository, sha)
+        expected["tooling"] = data["tooling"]
+        verify(data, expected)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"Cannot verify historical qualification: {exc}") from exc
+    return data
+
 def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool = False) -> int:
     """Collect the actual adapter results only during an unrestricted release run."""
     from forge_core.executions import Stage, qualification_stages
