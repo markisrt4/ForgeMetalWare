@@ -55,6 +55,7 @@ from forge_core.executions import performance_line, record, revision
 from forge_core.live_report import LiveReport, StageEvent, active_report
 from forge_core.process_control import cancel_process
 from forge_core.quality_environment import setup_action
+from forge_core.resources import THREAD_LIMITS, limit_nested
 
 
 def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
@@ -1042,6 +1043,7 @@ def _main(
         parser.error(f"Cannot establish Ruff source scope: {exc}")
     observations: list[dict[str, Any]] = []
     observation: tuple[list[str], int] | None = None
+    pytest_workers = 1
     for command in plan:
         if command[:3] == [sys.executable, "-m", "pytest"]:
             from forge_ci_engine.history import history
@@ -1059,12 +1061,13 @@ def _main(
                             for flag in forwarded
                         )
                     ),
-                    not (hosted or forwarded or gui or args.live_tests),
+                    not (hosted or forwarded or gui or args.live_tests or args.changed_tests),
                     args.suite or "all",
                     discovery,
                 )
             except ValueError as exc:
                 parser.error(str(exc))
+            pytest_workers = int(options[1]) if options else 1
             if complete or testing.get("parallel"):
                 command[3:3] = ["-p", "forge_ci_engine.telemetry"]
                 if complete and (root / "forge_ci_engine/telemetry.py").is_file():
@@ -1075,14 +1078,14 @@ def _main(
                 {
                     "stage": "pytest allocation",
                     "requested": args.workers or "auto",
-                    "allocated": int(options[1]) if options else 1,
+                    "allocated": pytest_workers,
                     "reason": reason,
                 }
             )
             command[3:3] = options
             print(
                 f"Pytest: profile={args.profile} requested={args.workers or 'auto'} "
-                f"allocated={options[1] if options else 1} {reason}",
+                f"allocated={pytest_workers} {reason}",
                 flush=True,
             )
             selected_tests: list[str] = []
@@ -1115,12 +1118,7 @@ def _main(
     environment["PYTHONUNBUFFERED"] = "1"
     environment["FORGE_CLIPBOARD_DISABLED"] = "1"
     if android:
-        for variable in (
-            "OPENBLAS_NUM_THREADS",
-            "OMP_NUM_THREADS",
-            "MKL_NUM_THREADS",
-            "NUMEXPR_NUM_THREADS",
-        ):
+        for variable in THREAD_LIMITS:
             environment.setdefault(variable, "1")
     if strict and args.action in {"validate", "fix"} and not correction_only:
         plan.insert(0, verify_command)
@@ -1395,6 +1393,7 @@ def _main(
             if cache_stage == "pytest":
                 executable_command = executable_command.copy()
                 stage_environment = environment.copy()
+                limit_nested(stage_environment, pytest_workers, pytest=True)
                 stage_environment["FORGE_PYTEST_REQUESTED"] = args.workers or "auto"
                 stage_environment["FORGE_PYTEST_PROFILE"] = args.profile or args.action
                 pytest_run = PytestRun(

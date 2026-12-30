@@ -61,7 +61,10 @@ def observe(stage: str, **fields: Any) -> dict[str, Any]:
 
 
 def native_workers(
-    settings: dict[str, Any], workload: Literal["build", "analysis", "ctest"]
+    settings: dict[str, Any],
+    workload: Literal["build", "analysis", "ctest"],
+    *,
+    work_items: int | None = None,
 ) -> int:
     """Use the same decision for the command, live status and execution history."""
     jobs = settings.get("jobs")
@@ -73,12 +76,15 @@ def native_workers(
     elif workload == "analysis":
         memory = settings.get("analysis_memory_mib", 1024)
         jobs = settings.get("analysis_jobs", jobs)
-    decision = detect().allocate(jobs, memory, settings.get("_requested_jobs"))
+    decision = detect().allocate(
+        jobs, memory, settings.get("_requested_jobs"), work_items=work_items
+    )
     records = _allocations.get()
     if records is not None:
         records.append(
             {
                 "workload": workload,
+                "work_items": work_items,
                 "directory": settings.get("directory", "build/forge-ci"),
                 **asdict(decision),
             }

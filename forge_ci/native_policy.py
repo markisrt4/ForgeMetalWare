@@ -40,7 +40,6 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
     directory = settings.get("directory", "build/forge-ci")
     configuration = settings.get("configuration", "Debug")
     compiler = settings.get("compiler", "default")
-    jobs = settings.get("jobs", 8)
     warnings = settings.get("warnings_as_errors", True)
     if not isinstance(directory, str) or not directory or Path(directory).is_absolute():
         raise ValueError("Build directory must be repository-relative")
@@ -51,9 +50,9 @@ def build_directory(root: Path, settings: dict[str, Any]) -> Path:
         raise ValueError("Invalid CMake configuration")
     if compiler not in ("default", "gcc", "clang"):
         raise ValueError("Invalid compiler selection")
-    if type(jobs) is not int or jobs < 1 or type(warnings) is not bool:
-        raise ValueError("Invalid build jobs or warnings_as_errors")
-    for key in ("analysis_jobs", "analysis_memory_mib"):
+    if type(warnings) is not bool:
+        raise ValueError("native.build.warnings_as_errors requires a boolean")
+    for key in ("jobs", "analysis_jobs", "analysis_memory_mib"):
         if type(settings.get(key, 1)) is not int or settings.get(key, 1) < 1:
             raise ValueError(f"native.build.{key} requires a positive integer")
     memory = settings.get("memory_mib", 512)

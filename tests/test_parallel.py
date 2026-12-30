@@ -248,3 +248,50 @@ def test_native_safety_bounds(changes, workers, factor, monkeypatch):
     decision = replace(host, **changes).allocate(12, 256, requested=10)
     assert decision.allocated == workers
     assert factor in decision.limiting_factors
+
+
+def test_android_capacity_and_observed_throughput(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
+    host = Capacity(12, 12, 12, None, 9728, 0, 0, False, False, False, True, 42000)
+    monkeypatch.setattr(parallel, "detect", lambda: host)
+    settings = {"parallel": True}
+
+    def schedule(request):
+        return parallel.schedule(tmp_path, settings, request, False, True, "all", "root")
+
+    options, reason, observation = schedule("auto")
+    assert options[:2] == ["-n", "12"]
+    assert "mobile cap" not in reason
+    selection, count = observation
+    for _ in range(2):
+        parallel.history(tmp_path, selection, count, elapsed=18.0)
+        parallel.history(tmp_path, selection, 9, elapsed=14.0)
+    assert schedule("auto")[0][1] == "9"
+    assert schedule("11")[0][1] == "11"
+    assert schedule("24")[0][1] == "12"
+    settings["max_workers"] = 6
+    assert schedule("11")[0][1] == "6"
+
+
+def test_nested_native_pool_and_constrained_host(tmp_path, monkeypatch):
+    from forge_core.resources import limit_nested
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("FORGE_NESTED_WORKER", raising=False)
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    environment = {"OMP_NUM_THREADS": "16"}
+    limit_nested(environment, 1)
+    assert environment == {"OMP_NUM_THREADS": "16"}
+    limit_nested(environment, 4)
+    assert set(environment.values()) == {"1"}
+    assert environment["CMAKE_BUILD_PARALLEL_LEVEL"] == "1"
+    assert environment["CTEST_PARALLEL_LEVEL"] == "1"
+    monkeypatch.setenv("FORGE_NESTED_WORKER", environment["FORGE_NESTED_WORKER"])
+    assert detect(tmp_path, tmp_path).restricted
+    host = Capacity(32, 16, 16, 6.5, 2048, 8192, 0, False, False, False)
+    assert host.allocate(None, 512, requested=24).allocated == 3
+    assert host.allocate(None, 256, requested=24).allocated == 6
+    assert host.allocate(None, 1024, requested=24).allocated == 1

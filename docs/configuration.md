@@ -126,7 +126,7 @@ Use language c for C projects. Source roots must be real existing repository dir
 | directory | build/forge-ci | Real repository subdirectory; must not contain source directory |
 | configuration | Debug | Debug, Release, RelWithDebInfo, MinSizeRel |
 | compiler | default | default, gcc, clang |
-| jobs | 8 | Positive integer worker ceiling |
+| jobs | available capacity | Positive integer worker ceiling |
 | analysis_jobs | build jobs | Positive worker ceiling for clang-tidy |
 | analysis_memory_mib | 1024 | Positive MiB per clang-tidy process |
 | memory_mib | 512 | Positive integer MiB per compiler worker |

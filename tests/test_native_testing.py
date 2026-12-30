@@ -409,3 +409,15 @@ def test_independent_native_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     assert diagnostics.native_workers(settings, "build") == 2
     assert diagnostics.native_workers(settings, "analysis") == 3
     assert diagnostics.native_workers(settings, "ctest") == 4
+
+
+def test_native_capacity_tracks_remaining_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_ci import native_diagnostics as diagnostics
+
+    monkeypatch.setenv("FORGE_MEMORY_RESERVE_MIB", "512")
+    host = Capacity(12, 12, 12, None, 12800, 0, 0, False, False, False, True, 41000)
+    monkeypatch.setattr(diagnostics, "detect", lambda: host)
+    assert diagnostics.native_workers({}, "build") == 12
+    assert diagnostics.native_workers({}, "analysis", work_items=14) == 12
+    assert diagnostics.native_workers({}, "analysis", work_items=3) == 3
+    assert diagnostics.native_workers({"_requested_jobs": 10}, "ctest", work_items=5) == 5

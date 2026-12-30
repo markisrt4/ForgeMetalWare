@@ -15,13 +15,15 @@ def allocation(
     settings: dict[str, Any], requested: str | None, isolated: bool
 ) -> tuple[list[str], str]:
     """Only suites declared independent may distribute tests automatically."""
-    maximum = settings.get("max_workers", 8)
+    maximum = settings.get("max_workers")
     memory = settings.get("worker_mib", 768)
     strategy = settings.get("distribution", "loadscope")
     compatible = settings.get("parallel", False)
     exclusive = settings.get("exclusive", [])
     if (
-        any(type(x) is not int or x < 1 for x in (maximum, memory))
+        type(memory) is not int
+        or memory < 1
+        or ("max_workers" in settings and (type(maximum) is not int or maximum < 1))
         or type(compatible) is not bool
         or strategy not in ("load", "loadscope", "loadfile", "worksteal")
         or not isinstance(exclusive, list)
@@ -47,18 +49,15 @@ def allocation(
     if os.getenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD") or importlib.util.find_spec("xdist") is None:
         return [], "serial: pytest-xdist unavailable"
     capacity = detect()
-    # Keep pytest process overhead and the mobile xdist ceiling local to Python.
+    # Retain the mobile process memory floor independently of CPU capacity.
     budget = max(memory, 768) if capacity.mobile else memory
-    ceiling = settings.get("max_workers")
-    if capacity.mobile:
-        ceiling = min(maximum, 2)
-    decision = capacity.allocate(ceiling, budget, explicit)
+    decision = capacity.allocate(maximum, budget, explicit)
     count = decision.allocated
     reserve = decision.reserve_mib
     limits = ",".join(decision.limiting_factors)
     if count == 1:
         reasons = []
-        if capacity.mobile and capacity.peak_millicelsius is None:
+        if "unknown_thermal" in decision.limiting_factors:
             reasons.append("no usable mobile thermal readings")
         if capacity.hot:
             reasons.append("thermal limit reached")
@@ -73,7 +72,7 @@ def allocation(
         ) + f" limits={limits} ({capacity})"
     detail = ""
     if capacity.mobile:
-        detail = f"mobile cap 2, {capacity.available_mib} MiB available, {reserve} MiB reserved, "
+        detail = f"{capacity.available_mib} MiB available, {reserve} MiB reserved, "
     return [
         "-n",
         str(count),
@@ -96,6 +95,7 @@ def schedule(
     if not observe or not settings.get("parallel") or settings.get("exclusive"):
         return options, reason, None
     selection = [
+        "full-selection-v2",
         suite,
         str(settings.get("distribution", "loadscope")),
         discovery,

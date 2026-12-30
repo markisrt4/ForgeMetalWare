@@ -18,6 +18,7 @@ from forge_ci.native_adapter import sources
 from forge_ci.native_build import build_directory
 from forge_ci.native_cache import Snapshot, tidy_key
 from forge_ci.native_diagnostics import native_workers, observe, progress, run_logged
+from forge_core.resources import limit_nested
 
 
 def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bool = False) -> int:
@@ -74,6 +75,7 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 cancelled=cancelled,
+                env=environment,
             )
         except OSError as exc:
             return 1, f"{path}: {exc}".encode()
@@ -83,7 +85,9 @@ def analyze(root: Path, roots: list[str], settings: dict[str, Any], *, smart: bo
 
     successful = []
     if pending:
-        workers = min(len(pending), native_workers(settings, "analysis"))
+        workers = native_workers(settings, "analysis", work_items=len(pending))
+        environment = os.environ.copy()
+        limit_nested(environment, workers)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             try:
                 # Bound queued output as well as the number of active tools.
@@ -201,12 +205,18 @@ def test_native(
         pattern = "^(" + "|".join(map(re.escape, sorted(names))) + ")$"
         command.extend(["-R", pattern])
     policy = settings.get("testing", {})
-    workers = native_workers(settings, "ctest")
+    slots = sum(
+        max(1, int(test["meta"].get("PROCESSORS", 1)))
+        for test in tests
+        if test["name"] in names and test["name"] not in disabled
+    )
+    workers = native_workers(settings, "ctest", work_items=slots)
     progress(f"CTest selected={len(names)}/{len(tests)} workers={workers}")
     with tempfile.TemporaryDirectory(dir=target) as directory:
         fresh = Path(directory) / report.name
         created_ns = fresh.parent.stat().st_mtime_ns
         environment = os.environ.copy()
+        limit_nested(environment, workers)
         for key in ("GTEST_FILTER", "GTEST_TOTAL_SHARDS", "GTEST_SHARD_INDEX", "GTEST_REPEAT"):
             environment.pop(key, None)
         started = time.monotonic()

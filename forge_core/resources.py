@@ -10,6 +10,12 @@ from threading import Lock
 from types import ModuleType
 
 MIB = 1024**2
+THREAD_LIMITS = (
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
 
 
 def read(path: Path) -> str:
@@ -42,12 +48,17 @@ class Capacity:
     excluded_trip: str | None = None
     source: str = "standalone"
 
-    def workers(self, maximum: int = 8, memory: int = 768) -> int:
+    def workers(self, maximum: int | None = None, memory: int = 768) -> int:
         """Bound a caller's requested fan-out by the observed capacity."""
         return self.allocate(maximum, memory).allocated
 
     def allocate(
-        self, configured: int | None, memory_mib: int, requested: int | None = None
+        self,
+        configured: int | None,
+        memory_mib: int,
+        requested: int | None = None,
+        *,
+        work_items: int | None = None,
     ) -> "Allocation":
         """Apply all safety bounds to one workload and explain the tightest limits."""
         reserve = reserve_mib()
@@ -56,8 +67,8 @@ class Capacity:
             limits["requested"] = requested
         if configured is not None:
             limits["configured"] = configured
-        if requested is None and configured is None:
-            limits["default"] = 8
+        if work_items is not None:
+            limits["work_items"] = work_items
         if self.physical:
             limits["physical"] = self.physical
         if self.quota is not None:
@@ -216,7 +227,7 @@ def detect(proc: Path = Path("/proc"), sysfs: Path = Path("/sys")) -> Capacity:
         load,
         pressure,
         hot,
-        sys.platform in {"emscripten", "wasi"} or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        restricted_worker(),
         mobile,
         peak,
         peak_zone,
@@ -291,12 +302,32 @@ def platform_capacity() -> Capacity:
         sample.load.one if sample.load else 0.0,
         (bounds.memory_pressure_avg10 or 0) >= 10,
         peak is not None and peak >= thermal_limit(),
-        sys.platform in {"emscripten", "wasi"} or bool(os.getenv("PYTEST_XDIST_WORKER")),
+        restricted_worker(),
         is_mobile(),
         peak,
         sensor.zone if sensor else None,
         source="forge-platform",
     )
+
+
+def restricted_worker() -> bool:
+    return sys.platform in {"emscripten", "wasi"} or bool(
+        os.getenv("PYTEST_XDIST_WORKER") or os.getenv("FORGE_NESTED_WORKER")
+    )
+
+
+def limit_nested(environment: dict[str, str], workers: int, *, pytest: bool = False) -> None:
+    """Give each concurrent child one slot. xdist already marks its own workers."""
+    if workers <= 1:
+        return
+    if not pytest:
+        environment["FORGE_NESTED_WORKER"] = "1"
+    for key in (
+        *THREAD_LIMITS,
+        "CMAKE_BUILD_PARALLEL_LEVEL",
+        "CTEST_PARALLEL_LEVEL",
+    ):
+        environment[key] = "1"
 
 
 def is_mobile() -> bool:

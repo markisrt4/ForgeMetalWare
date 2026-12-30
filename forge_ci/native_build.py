@@ -16,6 +16,7 @@ from typing import Any
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import native_workers, observe, run_logged
 from forge_ci.native_policy import build_directory, source_directory
+from forge_core.resources import limit_nested
 
 __all__ = ["build", "build_directory", "source_directory"]
 
@@ -147,6 +148,8 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     if failure:
         return failure
     started = time.monotonic()
+    workers = native_workers(settings, "build")
+    limit_nested(environment, workers)
     result = run_logged(
         subprocess.run,
         [
@@ -157,7 +160,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
             configuration,
             *(["--clean-first"] if clean else []),
             "--parallel",
-            str(native_workers(settings, "build")),
+            str(workers),
         ],
         cwd=root,
         env=environment,

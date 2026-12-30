@@ -107,11 +107,11 @@ the controller reserve (512 MiB by default) before calculating worker counts.
 For example, with 2048 MiB available, the memory limit allows three compiler
 workers or six CTest workers.
 
-Automatic allocation defaults to eight workers at most. Set `native.build.jobs`
+Automatic allocation uses available capacity without a fixed worker count. Set `native.build.jobs`
 as the fallback for all three workloads. Override it independently with
 `native.build.analysis_jobs` or `native.testing.jobs`. Analysis reserves
 `native.build.analysis_memory_mib` (1024 MiB by default) per process.
-An explicit `--workers N` replaces the automatic default
+An explicit `--workers N` requests up to N workers
 and respects the configured ceiling, CPU affinity, physical cores, quota, load
 and memory limits. `--serial` requests one worker. Hot devices, memory pressure,
 restricted workers, unknown available memory or missing usable mobile thermal
@@ -121,7 +121,10 @@ Each native execution record includes `native_allocations` for the workloads
 that ran. Each entry records the variant directory, workload, requested and
 configured limits (null for automatic or unset), allocated workers, per-worker
 and reserved MiB, capacity snapshot and limiting factors. The live log shows
-the same decision. Python test scheduling retains its own mobile limits.
+the same decision. Analysis counts pending translation units after cache lookup.
+CTest counts processor slots for selected enabled tests. Parallel children default
+to one thread for common math libraries and one slot for nested CMake, CTest
+and Forge invocations.
 
 Linux x86-64 and ARM64 use native toolchains. Cross targets need a working
 CTest emulator or launcher. Optional forge-platform adds telemetry. See
