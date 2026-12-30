@@ -8,7 +8,7 @@ Validation and release use the same pytest scheduler. Automatic allocation
 uses the full capacity allowed by affinity, quota, physical cores, load,
 memory, pressure, thermal readings and any configured `testing.max_workers`.
 There is no default worker count ceiling. Android requires a usable thermal
-reading and reserves at least 768 MiB per pytest worker. `testing.worker_mib`
+reading and uses the configured memory budget per pytest worker. `testing.worker_mib`
 defaults to 768 MiB. With 9728 MiB available and the default reserve, memory
 permits 12 such workers. Swap does not increase the budget.
 

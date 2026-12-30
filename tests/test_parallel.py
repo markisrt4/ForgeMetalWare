@@ -73,10 +73,10 @@ def test_mobile_worker_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(parallel.importlib.util, "find_spec", lambda name: True)
     monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
     settings = {"parallel": True, "worker_mib": 256}
-    assert parallel.allocation(settings, "auto", False)[0][1] == "2"
+    assert parallel.allocation(settings, "auto", False)[0][1] == "6"
     monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, available_mib=1800))
-    assert not parallel.allocation(settings, "auto", False)[0]
-    assert not parallel.allocation(settings, "8", False)[0]
+    assert parallel.allocation(settings, "auto", False)[0][1] == "5"
+    assert parallel.allocation(settings, "8", False)[0][1] == "5"
     monkeypatch.setattr(parallel, "detect", lambda: replace(mobile, peak_millicelsius=None))
     assert not parallel.allocation(settings, "8", False)[0]
     assert replace(mobile, pressure=True).workers() == 1
