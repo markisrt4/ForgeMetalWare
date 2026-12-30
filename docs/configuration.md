@@ -187,3 +187,19 @@ Only the lock is atomically replaced. Keep the exclusive recovery copy
 review and restore the original bytes, verify the restored lock and rerun
 setup. An existing backup must be reviewed and moved aside before retrying.
 Regular sync and verification never upgrade pins.
+
+### Bootstrap and host recovery
+
+The verified bootstrap commits repository provisioning before installing the
+user runtime or registering commands. A host failure returns nonzero and
+leaves the qualified environment and its baseline in place. Resolve any
+ownership conflict without replacing another tool's command. With the same
+trusted distribution and manifest environment variables, retry only the host
+phase from the verified bootstrap script.
+
+```sh
+bash bootstrap_quality.sh "$VERSION" "$PWD" --host-only
+```
+
+This requires the matching repository wheel and keeps newer host runtimes.
+Set `FORGE_CI_REGISTER_COMMANDS=0` to skip host changes entirely.

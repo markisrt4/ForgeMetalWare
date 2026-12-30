@@ -4,13 +4,17 @@ set -euo pipefail
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 
 if [[ $# -lt 2 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [-- PROVISION_COMMAND [ARGS...]]" >&2
+    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [--host-only | -- PROVISION_COMMAND [ARGS...]]" >&2
     exit 2
 fi
 version="$1"
 cd "$2"
 shift 2
-if (( $# )); then
+host_only=0
+if [[ "${1:-}" == --host-only && $# == 1 ]]; then
+    host_only=1
+    shift
+elif (( $# )); then
     if [[ "$1" != -- ]] || (( $# < 2 )); then
         echo "Pass the optional project provisioning command after --" >&2
         exit 2
@@ -31,9 +35,18 @@ locked=0
 rebuilding=0
 qualifying=0
 baseline=""
+phase=repository
 cleanup() {
     local status=$?
     trap - EXIT
+    if (( status != 0 )); then
+        if [[ "$phase" == repository ]]; then
+            echo "Repository provisioning failed. Host installation was not started." >&2
+        else
+            printf 'Host %s failed (exit %s). Repository environment retained.\n' "$phase" "$status" >&2
+            echo "Resolve the host error and retry the verified bootstrap with --host-only." >&2
+        fi
+    fi
     if (( locked )); then
         if (( status != 0 && rebuilding )); then
             rm -rf -- .venv-quality
@@ -121,6 +134,8 @@ install_verified_wheel() {
     fi
 }
 
+quality_python=.venv-quality/bin/python
+provision_repository() {
 if ! mkdir -- "$lock"; then
     echo "Quality environment setup is already active or $lock needs review." >&2
     exit 1
@@ -132,7 +147,6 @@ if [[ -z "${QUALITY_PYTHON:-}" && "${PREFIX:-}" == */com.termux/files/usr ]]; th
     base_python="$PREFIX/bin/python"
 fi
 base_python="$("$base_python" -I -c 'import sys; print(sys._base_executable)')"
-quality_python=.venv-quality/bin/python
 printf 'Repository: %s\nQuality interpreter: %s/%s\nBase Python: %s\n' \
     "$PWD" "$PWD" "$quality_python" "$base_python"
 if [[ -L .venv-quality ]]; then
@@ -250,33 +264,72 @@ if [[ "$language" == mixed ]]; then
     .venv-quality/bin/python -I -m forge_ci doctor
 fi
 
+# End the repository transaction before attempting any user-local changes.
+rebuilding=0
+qualifying=0
+rm -rf -- "$lock"
+locked=0
+echo "Repository provisioning: qualified"
+}
+
+if (( host_only )); then
+    phase=recovery
+    [[ ! -L .venv-quality && -f .venv-quality/pyvenv.cfg ]]
+    installed_wheel_matches "$quality_python" || {
+        echo "Host recovery requires the matching verified repository wheel." >&2
+        exit 1
+    }
+    echo "Repository provisioning: unchanged"
+else
+    provision_repository "$@"
+fi
+
+phase=installation
 # A historical wheel may predate the user-local registration module.
-if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" != 0 ]] &&
-    .venv-quality/bin/python -I -c 'from importlib.util import find_spec; import sys; sys.exit(find_spec("forge_ci.register_commands") is None)'; then
+if [[ "${FORGE_CI_REGISTER_COMMANDS:-1}" == 0 ]]; then
+    echo "Host registration: disabled"
+    exit 0
+fi
+if "$quality_python" -I -c 'from importlib.util import find_spec; import sys; sys.exit(10 if find_spec("forge_ci.register_commands") is None else 0)'; then
     host_runtime="$HOME/.local/share/forge-ci/runtime"
     if [[ -L "$host_runtime" ]]; then
         echo "Forge CI host runtime must not be a symlink" >&2
         exit 1
     fi
     if [[ ! -e "$host_runtime" ]]; then
-        python -m venv "$host_runtime"
+        "$quality_python" -I -m venv "$host_runtime"
     fi
     test -f "$host_runtime/pyvenv.cfg"
     test -x "$host_runtime/bin/python"
     # Consumer pins must not downgrade an already newer host runtime.
     if "$host_runtime/bin/python" -I -c '
-from importlib.metadata import version
-from packaging.version import Version
+from importlib.metadata import PackageNotFoundError, version
 import sys
-sys.exit(Version(version("forge-ci")) > Version(sys.argv[1]))
+try:
+    installed = version("forge-ci")
+except PackageNotFoundError:
+    sys.exit(10)
+from packaging.version import Version
+sys.exit(0 if Version(installed) > Version(sys.argv[1]) else 10)
 ' "$version" 2>/dev/null; then
         echo "Keeping newer Forge CI host runtime"
-    else
+    elif [[ $? == 10 ]]; then
         install_verified_wheel "$host_runtime/bin/python"
         "$host_runtime/bin/python" -I -c \
             'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
             "$version"
+    else
+        echo "Cannot determine existing host version safely." >&2
+        exit 1
     fi
     "$host_runtime/bin/python" -m pip check
+    echo "Host installation: verified"
+    phase=registration
     "$host_runtime/bin/python" -I -m forge_ci.register_commands
+    echo "Host registration: complete"
+elif [[ $? == 10 ]]; then
+    echo "Host registration: unavailable in this release"
+else
+    echo "Cannot inspect registration support in the repository environment." >&2
+    exit 1
 fi
