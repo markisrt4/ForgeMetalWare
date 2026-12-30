@@ -38,8 +38,8 @@ def test_equivalent_policy_and_execution_changes(policy: Path) -> None:
         PYTHON
         + 'profile="library"\n[display]\nmode="advanced"\n[consumer]\nextras=["a","b","a"]\n'
         + 'validate=[["ci/check"]]\n[testing]\nparallel=true\ndistribution="worksteal"\n'
-        + 'worker_mib=1024\nmax_workers=4\n[diagnostics]\npersist_logs=false\n'
-        + '[environment]\ntermux_no_deps=false # default\n'
+        + "worker_mib=1024\nmax_workers=4\n[diagnostics]\npersist_logs=false\n"
+        + "[environment]\ntermux_no_deps=false # default\n"
     )
     assert health.fingerprint(root) == original
     assert health.fingerprint(root, selection=()) != original
@@ -51,9 +51,9 @@ def test_equivalent_policy_and_execution_changes(policy: Path) -> None:
         '[consumer]\nextras=["a"]',
         '[consumer]\nsetup=[["ci/install"]]',
         '[consumer.provision]\nrequirements=["demo"]',
-        '[testing]\nparallel=true',
-        '[testing]\nincremental=true',
-        '[environment]\ntermux_no_deps=true',
+        "[testing]\nparallel=true",
+        "[testing]\nincremental=true",
+        "[environment]\ntermux_no_deps=true",
         'profile="application"',
         '[documentation]\ndoxygen_generate=true\ndoxygen_version="1.15.0"',
     ],
