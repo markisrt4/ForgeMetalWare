@@ -87,6 +87,56 @@ def verify_run(
             raise ValueError(f"Publication run tenant mismatch: {key}")
 
 
+
+def verify_retry_eligibility(provider: GitHub, receipt: Record, number: int) -> None:
+    """Fail closed unless the original attempt stopped before publication."""
+    plan = receipt["plan"]
+    row = provider.run(number)
+    verify_run(plan, row, number, receipt["request"])
+    if row["status"] != "completed" or row["conclusion"] != "failure":
+        raise ValueError("Retry requires a terminal failed publication run")
+    workflow = plan["publication"]["workflow"]
+    definition = provider.definition(row["path"], plan["revision"])
+    if definition["definition_sha"] != plan["workflows"][workflow]["definition_sha"]:
+        raise ValueError("Retry workflow differs from approval")
+    jobs = provider.jobs(number)
+    if (
+        len(jobs) != 2
+        or {job["name"] for job in jobs} != {"build", "publish"}
+        or any(job["status"] != "completed" or job["run_id"] != number for job in jobs)
+    ):
+        raise ValueError("Ambiguous publication job inventory")
+    build = next(job for job in jobs if job["name"] == "build")
+    publish = next(job for job in jobs if job["name"] == "publish")
+    steps = build["steps"]
+    if not isinstance(steps, list):
+        raise ValueError("Missing authorization step evidence")
+    authorization = [step for step in steps if step["name"] == "Authorize publication"]
+    if (
+        build["conclusion"] != "failure"
+        or publish["conclusion"] != "skipped"
+        or len(authorization) != 1
+        or authorization[0]["conclusion"] != "failure"
+        or any(step["status"] != "completed" for step in steps)
+        or any(
+            step["conclusion"] != "skipped"
+            for step in steps
+            if step["name"] not in {"Set up job", "Authorize publication", "Complete job"}
+        )
+    ):
+        raise ValueError("Retry requires failure before build or publication")
+    if provider.artifacts(number):
+        raise ValueError("Retry refused: original run produced artifacts")
+    if request(f"{provider.base}/git/matching-refs/tags/{plan['tag']}") or any(
+        release["tag_name"] == plan["tag"] for release in provider.releases()
+    ):
+        raise ValueError("Retry refused: publication tag or release already exists")
+    final = provider.run(number)
+    verify_run(plan, final, number, receipt["request"])
+    if final["status"] != "completed" or final["conclusion"] != "failure":
+        raise ValueError("Original publication run changed during retry verification")
+
+
 def observe_product(
     provider: GitHub,
     version: str,
