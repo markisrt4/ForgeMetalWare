@@ -51,3 +51,30 @@ across developer machines.
 If recovery is rejected or the dispatch outcome is uncertain, inspect the
 existing evidence with `observe-publication`; do not bypass the guard or
 dispatch another workflow manually.
+
+For the explicitly supported 0.12.11 to 0.12.12 recovery transition, retain
+the original candidate environment. Historical local qualification is
+verified using that environment and independently checked against the
+sealed evidence, current candidate, policy, environment and validity
+window. Other engine transitions are not implicitly authorized.
+
+After a verified publication, use the original release checkout and run:
+
+```sh
+forge-release release --profile PROFILE --repository OWNER/REPO --version VERSION
+```
+
+Review the new `certify-existing` approval challenge. This resumes
+independent certification of the verified publication rather than
+dispatching another publication. The standalone `certify` command serves
+downstream consumer certification.
+
+GitHub may briefly return the static workflow title instead of the
+correlation-specific run title. Observation permits bounded rereads only
+when all other run identity fields match. The exact correlated title
+remains mandatory before accepting the run.
+
+The 0.12.12 recovery path was exercised against forge-platform 0.3.0:
+original failed publication 52764428161, recovered publication 52779034141,
+and independent certification 52784713048. Original qualification runs
+52764104105 and 52764259996 were retained.
