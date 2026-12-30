@@ -2,58 +2,23 @@ name: Provision shared Forge CI
 description: Install the centrally pinned quality engine in the consumer environment
 inputs:
   install-project:
-    description: Install the consumer and its dev and quality extras
+    description: Install the consumer and its selected project dependencies
     default: 'true'
 runs:
   using: composite
   steps:
-    - id: project
+    - name: Prepare approved project installer
       if: inputs.install-project == 'true'
       shell: bash
       working-directory: source
       run: |
         set -euo pipefail
-        export PIP_DISABLE_PIP_VERSION_CHECK=1
         setup=$(python -I ../forge_ci/registry.py ../repositories.toml --quality-setup "$TARGET_REPO")
-        requested_extras=$(python -I ../forge_ci/registry.py ../repositories.toml --quality-extras "$TARGET_REPO")
-        if [[ "$setup" != standard ]]; then
-          bash "$setup"
-          # Custom installers can use requirements files instead of PEP 621 extras.
-          # Verify only extras actually declared in the project's manifest.
-          extras=$(python -I - "$requested_extras" <<'PY'
-        import sys
-        import tomllib
-        from pathlib import Path
-
-        with Path("pyproject.toml").open("rb") as stream:
-            project = tomllib.load(stream).get("project", {})
-        declared = project.get("optional-dependencies", {})
-        if not isinstance(declared, dict):
-            raise SystemExit("Invalid optional-dependencies declaration")
-        requested = [extra for extra in sys.argv[1].split(",") if extra]
-        selected = [extra for extra in requested if extra in declared]
-        omitted = [extra for extra in requested if extra not in declared]
-        if omitted:
-            print(
-                "Custom setup: project extras not declared in pyproject.toml: "
-                + ", ".join(omitted),
-                file=sys.stderr,
-            )
-        print(",".join(selected))
-        PY
-          )
-          printf 'extras=%s\n' "$extras" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        printf 'extras=%s\n' "$requested_extras" >> "$GITHUB_OUTPUT"
         [[ ! -e .venv-quality && ! -L .venv-quality ]]
-        python -m venv .venv-quality
-        (cd .. && FORGE_CI_PIP_MODE=auto source/.venv-quality/bin/python -m forge_ci.pip_maintenance)
-        project=.
-        if [[ -n "$requested_extras" ]]; then
-          project=".[$requested_extras]"
+        if [[ "$setup" != standard ]]; then
+          [[ -f "$setup" && "$(realpath "$setup")" == "$PWD/$setup" ]]
+          FORGE_CI_REGISTER_COMMANDS=0 bash "$setup"
         fi
-        .venv-quality/bin/python -m pip install -e "$project"
     - shell: bash
       working-directory: source
       run: |
@@ -74,23 +39,34 @@ runs:
         )
         FORGE_CI_REGISTER_COMMANDS=0 bash "$work/bootstrap_quality.sh" "$version" "$PWD"
         .venv-quality/bin/python -I -c 'from forge_ci.cli import main; from importlib.metadata import version; assert version("forge-ci") == "0.12.10"'
-        .venv-quality/bin/python -m pip check
-    - name: Verify dependency revisions
+        .venv-quality/bin/python -I -m pip check
+    - name: Provision consumer and verify dependency revisions
       if: inputs.install-project == 'true'
       shell: bash
       working-directory: source
-      env:
-        QUALITY_EXTRAS: ${{ steps.project.outputs.extras }}
       run: |
         set -euo pipefail
-        export PIP_DISABLE_PIP_VERSION_CHECK=1
-        verifier="$GITHUB_ACTION_PATH/../../../forge_ci/revisions.py"
-        extras=(--no-extras)
-        if [[ -n "$QUALITY_EXTRAS" ]]; then
-          extras=()
-          IFS=, read -r -a selected_extras <<< "$QUALITY_EXTRAS"
-          for extra in "${selected_extras[@]}"; do
-            extras+=(--extra "$extra")
-          done
-        fi
-        .venv-quality/bin/python -I "$verifier" check "${extras[@]}"
+        export FORGE_CI_REGISTER_COMMANDS=0
+        export FORGE_PROJECT_PYTHON="$PWD/.venv-quality/bin/python"
+        export FORGE_CI_PYTHON="$FORGE_PROJECT_PYTHON"
+        export PATH="$PWD/.venv-quality/bin:$PATH"
+        "$FORGE_PROJECT_PYTHON" -I - "$GITHUB_ACTION_PATH" "$TARGET_REPO" <<'PY'
+        import subprocess
+        import sys
+        from importlib.metadata import version
+        from pathlib import Path
+
+        engine = Path(sys.argv[1]).resolve().parents[2]
+        sys.path.insert(0, str(engine))
+        from forge_ci.consumer import hosted_setup
+
+        pinned = version("forge-ci")
+        extras = hosted_setup(Path.cwd(), engine / "repositories.toml", sys.argv[2])
+        if version("forge-ci") != pinned:
+            raise SystemExit("Project provisioning changed the trusted engine version")
+        if extras is not None:
+            verifier = engine / "forge_ci/revisions.py"
+            flags = [arg for extra in extras for arg in ("--extra", extra)] or ["--no-extras"]
+            subprocess.run([sys.executable, "-I", str(verifier), "check", *flags], check=True)
+        PY
+        "$FORGE_PROJECT_PYTHON" -I -m pip check

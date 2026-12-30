@@ -233,6 +233,8 @@ def parse_python_policy(
     always_run = testing.get("always_run", [])
     if not isinstance(always_run, list) or not all(isinstance(p, str) and p for p in always_run):
         parser.error("testing.always_run requires a list of pytest node patterns")
+    if type(testing.get("parallel", False)) is not bool:
+        parser.error("testing.parallel requires a boolean")
     if not isinstance(testing.get("incremental", True), bool):
         parser.error("testing.incremental requires a boolean")
     gui = GuiConfig.parse(testing["gui"]) if "gui" in testing else None

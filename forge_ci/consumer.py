@@ -262,37 +262,127 @@ def setup_command(root: Path, arguments: list[str]) -> int:
     return 1
 
 
-def setup(root: Path) -> int:
-    """Provision configured extras and project-specific prerequisites."""
+def _setup_config(root: Path) -> dict[str, Any]:
     safe_inputs(root, "forge-ci.toml", "pyproject.toml")
-    config = tomllib.loads((root / "forge-ci.toml").read_text())
-    extras = validate_settings(root, config)
+    return tomllib.loads((root / "forge-ci.toml").read_text())
+
+
+def _validate_setup(root: Path, config: dict[str, Any]) -> None:
     if "schema_version" in config:
         from forge_ci.consumer_policy import preflight_policy
 
         preflight_policy(root, config)
+    else:
+        validate_settings(root, config)
+
+
+def setup(root: Path) -> int:
+    """Provision configured extras and project-specific prerequisites."""
+    config = _setup_config(root)
+    _validate_setup(root, config)
+    _provision(root, config)
+    return 0
+
+
+def _provision(root: Path, config: dict[str, Any]) -> None:
+    """Run the same validated consumer policy on local and hosted interpreters."""
+    from forge_ci.revisions import selected_extras
+
     consumer = config.get("consumer", {})
+    python_project = config["language"] in ("python", "mixed")
+    standard = (
+        python_project and config.get("profile") != "application" and "provision" not in consumer
+    )
+    commands = hooks(consumer, "setup")
+    python = os.environ.get("FORGE_PROJECT_PYTHON", str(root / ".venv-quality/bin/python"))
+    cli = [python, "-I", "-m", "forge_ci"]
+    extras = selected_extras(root, config=config) if python_project else ()
+    selection = [arg for extra in extras for arg in ("--extra", extra)] or ["--no-extras"]
+
+    if standard:
+        subprocess.run([*cli, "setup", *selection], cwd=root, check=True)
+    elif python_project:
+        subprocess.run([*cli, "setup-tools"], cwd=root, check=True)
     if "provision" in consumer:
         from forge_ci.provision import configured_setup
 
         configured_setup(
             root,
             consumer["provision"],
+            extras=extras,
             doxygen=config.get("documentation", {}).get("doxygen_generate", False),
         )
-    elif config["language"] in ("python", "mixed") and config.get("profile") != "application":
-        python = os.environ.get("FORGE_PROJECT_PYTHON")
-        command = (
-            [python, "-I", "-m", "forge_ci", "setup"]
-            if python
-            else [str(root / ".venv-quality/bin/forge-ci"), "setup"]
+    for command in commands:
+        subprocess.run(command, cwd=root, check=True)
+    # Hooks and custom installers can change the environment after setup.
+    if not python_project or commands or "provision" in consumer:
+        subprocess.run([*cli, "setup-tools"], cwd=root, check=True)
+    if python_project and (not standard or commands):
+        subprocess.run(
+            [python, "-I", "-m", "forge_ci.environment_health", "--record", "--project", *selection],
+            cwd=root,
+            check=True,
         )
-        for extra in extras:
-            command.extend(["--extra", extra])
-        subprocess.run(command, cwd=root, check=True)
-    for command in hooks(consumer, "setup"):
-        subprocess.run(command, cwd=root, check=True)
-    return 0
+    if config["language"] == "mixed":
+        subprocess.run([*cli, "doctor"], cwd=root, check=True)
+
+
+def hosted_setup(root: Path, registry: Path, repository: str) -> tuple[str, ...] | None:
+    """Apply trusted registry selections and return extras for independent verification."""
+    from forge_ci.registry import quality_extras, quality_setup, repository_entry
+    from forge_ci.revisions import selected_extras
+
+    config = _setup_config(root)
+    custom = quality_setup(registry, repository) != "standard"
+    if config.get("language") in {"c", "cpp"}:
+        if not custom:
+            _validate_setup(root, config)
+            _provision(root, config)
+        return None
+    if config.get("language") not in {"python", "mixed"}:
+        raise ValueError("Invalid consumer language")
+    requested = quality_extras(registry, repository).split(",")
+    consumer = config.setdefault("consumer", {})
+    selected = list(selected_extras(root, config=config))
+    explicit = "quality_extras" in repository_entry(registry, repository)
+    if custom or explicit or "extras" not in consumer:
+        manifest = tomllib.loads((root / "pyproject.toml").read_text())
+        declared = manifest.get("project", {}).get("optional-dependencies", {})
+        if not isinstance(declared, dict):
+            raise ValueError("Invalid optional-dependencies declaration")
+        for extra in filter(None, requested):
+            if extra in declared:
+                selected.append(extra)
+            elif custom:
+                print(f"Custom setup: extra not declared: {extra}", file=sys.stderr)
+            elif explicit:
+                raise ValueError(f"Unknown registry extra: {extra}")
+    consumer["extras"] = selected
+    extras = selected_extras(root, config=config)
+    # Older pinned bootstraps may not yet install policy-selected pytest plugins.
+    from forge_ci.provision import tool_requirements
+    from forge_ci.revisions import declarations
+    from forge_ci.verify_tools import missing_requirements
+
+    if custom:
+        declarations(root, extras)
+    else:
+        _validate_setup(root, config)
+    testing = config.get("testing", {})
+    if not isinstance(testing, dict):
+        raise ValueError("Invalid testing configuration")
+    pins = tool_requirements(testing, build=False)
+    if missing := missing_requirements(pins):
+        subprocess.run(
+            [sys.executable, "-I", "-m", "forge_ci.provision", "--install-only", "--", *missing],
+            cwd=root,
+            check=True,
+        )
+    if not custom:
+        _provision(root, config)
+    if missing_requirements(pins):
+        raise ValueError("Hosted setup did not satisfy testing requirements")
+    return extras
 
 
 def hooks(settings: dict[str, object], phase: str) -> list[list[str]]:
@@ -384,11 +474,9 @@ def validate_settings(root: Path, config: dict[str, Any]) -> list[str]:
         from forge_ci.provision import configured_arguments
 
         configured_arguments(consumer["provision"], termux=False)
-    extras = consumer.get("extras", [])
-    if not isinstance(extras, list) or any(
-        not isinstance(item, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", item) for item in extras
-    ):
-        raise ValueError("Invalid consumer extras")
+    from forge_core.qualification import normalize_extras
+
+    extras = list(normalize_extras(consumer.get("extras", [])))
     if config["language"] in ("python", "mixed"):
         manifest = root / "pyproject.toml"
         if manifest.is_file():

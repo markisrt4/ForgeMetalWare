@@ -73,7 +73,9 @@ def test_discovered_extras(extras: list[str]) -> None:
     workflow = files[".github/workflows/forge-quality.yml"]
     assert tomllib.loads(files["forge-ci.toml"])["consumer"]["extras"] == extras
     assert "bash ci/setup_quality_env.sh" in workflow
-    assert "exec ci/forge consumer-setup" in files["ci/setup_quality_env.sh"]
+    setup = files["ci/setup_quality_env.sh"]
+    assert setup.index("--help") < setup.index("bash scripts/install_forge_ci.sh --consumer")
+    assert "ci/forge consumer-setup" in files["scripts/install_forge_ci.sh"]
 
 
 def test_generated_workflow_validates_first_pull_request() -> None:

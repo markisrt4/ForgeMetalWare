@@ -4,14 +4,18 @@ set -euo pipefail
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 
 if [[ $# -lt 2 || ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [--host-only | -- PROVISION_COMMAND [ARGS...]]" >&2
+    echo "Usage: bash bootstrap_quality.sh VERSION REPOSITORY_DIRECTORY [--consumer | --host-only | -- PROVISION_COMMAND [ARGS...]]" >&2
     exit 2
 fi
 version="$1"
 cd "$2"
 shift 2
 host_only=0
-if [[ "${1:-}" == --host-only && $# == 1 ]]; then
+consumer_setup=0
+if [[ "${1:-}" == --consumer && $# == 1 ]]; then
+    consumer_setup=1
+    shift
+elif [[ "${1:-}" == --host-only && $# == 1 ]]; then
     host_only=1
     shift
 elif (( $# )); then
@@ -249,19 +253,25 @@ install_verified_wheel "$quality_python"
     'from importlib.metadata import version; import sys; sys.exit(version("forge-ci") != sys.argv[1])' \
     "$version"
 export PATH="$PWD/.venv-quality/bin:$PATH"
-if [[ "$language" != c && "$language" != cpp ]]; then
-    .venv-quality/bin/python -I -c 'from forge_ci.cli import main; raise SystemExit(main())' setup-tools
-fi
-
-if (( $# )); then
-    "$@"
-    # The project hook may have changed the qualified dependencies.
-    .venv-quality/bin/python -I -m forge_ci setup-tools
-elif [[ "$language" == c || "$language" == cpp ]]; then
-    .venv-quality/bin/python -I -m forge_ci setup-tools
-fi
-if [[ "$language" == mixed ]]; then
-    .venv-quality/bin/python -I -m forge_ci doctor
+export FORGE_PROJECT_PYTHON="$PWD/$quality_python"
+export FORGE_CI_PYTHON="$FORGE_PROJECT_PYTHON"
+if (( consumer_setup )); then
+    "$quality_python" -I -m forge_ci consumer-setup
+    "$quality_python" -I -m forge_ci.environment_health --require-baseline
+else
+    if [[ "$language" != c && "$language" != cpp ]]; then
+        "$quality_python" -I -c 'from forge_ci.cli import main; raise SystemExit(main())' setup-tools
+    fi
+    if (( $# )); then
+        "$@"
+        # The project hook may have changed the qualified dependencies.
+        "$quality_python" -I -m forge_ci setup-tools
+    elif [[ "$language" == c || "$language" == cpp ]]; then
+        "$quality_python" -I -m forge_ci setup-tools
+    fi
+    if [[ "$language" == mixed ]]; then
+        "$quality_python" -I -m forge_ci doctor
+    fi
 fi
 
 # End the repository transaction before attempting any user-local changes.

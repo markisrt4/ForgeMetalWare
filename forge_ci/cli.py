@@ -572,7 +572,7 @@ def _main(
 
             if args.action == "setup" and config["language"] != "mixed":
                 parser.error("Native projects use forge-ci setup-tools")
-            if prepare(config.get("native"), args.action):
+            if prepare(config.get("native"), args.action, hosted=hosted):
                 return 1
         if config.get("language") == "mixed":
             if type(config.get("schema_version")) is not int or config["schema_version"] != 1:
@@ -814,7 +814,7 @@ def _main(
         and (not application or "build" in stages)
     ):
         verify_command.append("--require-build")
-    from forge_ci_engine.incremental import MANIFEST, VERSION, PytestRun, available
+    from forge_ci_engine.incremental import MANIFEST, PytestRun, available
 
     tool_install = (
         [
@@ -842,15 +842,7 @@ def _main(
     elif args.action == "setup-tools":
         if sys.prefix == sys.base_prefix:
             parser.error("Activate a dedicated quality virtual environment first")
-        pins: list[str] = []
-        if testing.get("incremental"):
-            pins.append(f"pytest-testmon=={VERSION}")
-        if not application or "build" in stages:
-            pins.append("build>=1.2")
-        plan = [sync_command]
-        if pins:
-            plan.append([*tool_install, *pins])
-        plan.append(verify_command)
+        plan = [sync_command, verify_command]
         if not android:
             plan.insert(
                 0,
@@ -882,7 +874,7 @@ def _main(
         extras = ",".join(args.extra)
         target = f".[{extras}]" if extras else "."
         if android:
-            from forge_ci.native_packages import PACKAGES
+            from forge_ci.provision import native_requirements
 
             install = [
                 sys.executable,
@@ -893,12 +885,7 @@ def _main(
             ]
             if constraint_path is not None:
                 install.extend(["--constraints", str(constraint_path)])
-            native = sorted(
-                name
-                for name, dep in dependencies.items()
-                if name in PACKAGES and not dep.optional and not dep.source
-            )
-            for name in native:
+            for name in native_requirements(dependencies):
                 install.extend(["--native", name])
             install.append("--")
             if provisioning.get("termux_no_deps"):
@@ -921,11 +908,7 @@ def _main(
             )
         plan.append([*revision_command, "check", *selected_extras])
         plan.append([sys.executable, "-I", "-m", "forge_ci.dependencies"])
-        pins = []
-        if testing.get("incremental"):
-            pins.append(f"pytest-testmon=={VERSION}")
-        pins.append("build>=1.2")
-        plan[0:0] = [sync_command, [*tool_install, *pins]]
+        plan.insert(0, sync_command)
         plan.append(verify_command)
     elif args.action == "types-report":
         plan = [[sys.executable, "-I", "-m", "forge_ci.typing_report", "--root", str(root)]]
@@ -1185,6 +1168,14 @@ def _main(
             options.append("--no-extras")
         plan.insert(0, [*revision_command, "check", *options])
     if args.action in {"setup-tools", "setup"}:
+        from forge_ci.provision import tool_requirements
+        from forge_ci.verify_tools import missing_requirements
+
+        pins = tool_requirements(testing, build=not application or "build" in stages)
+        if missing := missing_requirements(pins):
+            plan.insert(plan.index(sync_command) + 1, [*tool_install, *missing])
+        for pin in pins:
+            verify_command.extend(["--require", pin])
         baseline_path(root, Path(sys.prefix)).unlink(missing_ok=True)
         plan.insert(0, pip_command)
         record_args = ["--project", *selected_extras] if args.action == "setup" else []

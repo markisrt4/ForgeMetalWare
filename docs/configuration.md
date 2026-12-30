@@ -203,3 +203,42 @@ bash bootstrap_quality.sh "$VERSION" "$PWD" --host-only
 
 This requires the matching repository wheel and keeps newer host runtimes.
 Set `FORGE_CI_REGISTER_COMMANDS=0` to skip host changes entirely.
+
+### Dependency selection
+
+Use `[consumer].extras` for the Python features to install and verify.
+Set `extras = []` to request base dependencies only. For example, a
+Python library declaring a `dev` extra can use the following settings.
+
+```toml
+[consumer]
+extras = ["dev"]
+
+[testing]
+parallel = true
+incremental = true
+```
+
+Standard Python and mixed libraries use the existing editable setup and
+revision checks. Both Python setup modes provision the selected pytest
+plugins and verify their versions. Packaging tools follow the build policy.
+Termux uses the native package adapter for supported active dependencies.
+There is no need to repeat these tools in project requirements. Keep
+`[consumer.provision]` for custom requirements, constraints, Termux overrides
+or checkout import checks. Applications keep their own installation steps.
+Native-only consumers use native setup and the configured GoogleTest policy
+without requiring Python project metadata.
+
+Shared platform provisioning and new locked installers use consumer setup.
+The verified bootstrap accepts `--consumer` for the complete transaction
+starting with 0.12.11. A plain installer invocation retains tool-only mode.
+Existing managed wrappers are preserved. Review any wrapper drift separately
+with `forge-ci consumer diff --locked` before adopting the new templates.
+
+The hosted provisioning action retains the registry-approved custom installer
+and independently checks dependency revisions with the trusted engine.
+Explicit registry extras supplement consumer selections. Legacy defaults
+select declared dev and quality groups when no consumer selection exists.
+Custom installers may use requirements files instead of those groups.
+`install-project: 'false'` skips project installation and revision checks
+while retaining bootstrap verification and pip checks.

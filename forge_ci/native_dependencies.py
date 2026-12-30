@@ -98,9 +98,11 @@ def dependencies(policy: dict[str, Any], *, install: bool = False, hosted: bool 
     return 0
 
 
-def prepare(native: object, action: str) -> int:
+def prepare(native: object, action: str, *, hosted: bool = False) -> int:
     """Share opt-in provisioning with mixed-language environments."""
     if not isinstance(native, dict):
         return 0
     policy = testing_policy(native.get("testing", {}))
-    return dependencies(policy, install=action != "doctor" and sys.prefix != sys.base_prefix)
+    return dependencies(
+        policy, install=action != "doctor" and sys.prefix != sys.base_prefix, hosted=hosted
+    )
