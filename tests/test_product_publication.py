@@ -40,6 +40,7 @@ def hosted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict,
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     plan = {
         "repository": REPO,
+        "engine_version": "0.12.11",
         "repository_id": 3,
         "owner_id": 2,
         "version": VERSION,
@@ -422,8 +423,10 @@ def failed_publication(hosted):
     return provider, row, result
 
 
-def test_fresh_publication_retry(failed_publication) -> None:
+@pytest.mark.parametrize("engine", ["0.12.11", "0.12.12"])
+def test_fresh_publication_retry(failed_publication, hosted, engine: str) -> None:
     provider, row, original = failed_publication
+    hosted[1]["engine_version"] = engine
     args = options(["publish-only", "--retry-run", "17", "--json"])
     with pytest.raises(ApprovalRequired) as exc:
         product.publish_product(args)
@@ -441,7 +444,9 @@ def test_fresh_publication_retry(failed_publication) -> None:
     result = product.publish_product(args)
     assert result["run_id"] == 18
     assert result["request"] != original["request"]
-    assert result["plan"] == original["plan"]
+    assert result["plan"] == dict(original["plan"], engine_version=engine)
+    assert result["prior_engine_version"] == "0.12.11"
+    assert result["recovery_engine_version"] == engine
     receipt = latest("product-approval", REPO + "@" + VERSION)
     assert receipt["retry_approval"] == args.approve
     assert receipt["prior_request"] == original["request"]
@@ -505,3 +510,20 @@ def test_concurrent_retry_reservation(failed_publication) -> None:
         reservations = [first.result(timeout=10), second.result(timeout=10)]
     assert reservations[0][0] == reservations[1][0]
     assert sorted(created for _, created in reservations) == [False, True]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("engine_version", "0.12.10"),
+    ("engine_version", "0.12.13"),
+    ("revision", "f" * 40),
+    ("policy_fingerprint", "f" * 64),
+    ("contract_digest", "f" * 64),
+])
+def test_cross_version_retry_rejects_changed_binding(failed_publication, hosted, field, value):
+    provider, _, _ = failed_publication
+    plan = hosted[1]
+    plan["engine_version"] = "0.12.12"
+    plan[field] = value
+    with pytest.raises(ValueError):
+        product.publish_product(options(["publish-only", "--retry-run", "17"]))
+    provider.dispatch.assert_called_once()
