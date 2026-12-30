@@ -4,8 +4,10 @@ import json
 import re
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from forge_ci.registry import static_profile, valid_repository
+from forge_release.registry import validate_roots
 
 
 def enroll(
@@ -17,6 +19,8 @@ def enroll(
     *,
     language: str = "python",
     quality_extras: list[str] | None = None,
+    module_roots: list[str] | None = None,
+    native_roots: list[str] | None = None,
     validation_only: bool = False,
 ) -> bool:
     """Append an explicit consumer enrollment without replacing existing policy."""
@@ -28,10 +32,8 @@ def enroll(
         raise ValueError("Invalid branch")
     if any(part.startswith(".") or part.endswith(".lock") for part in branch.split("/")):
         raise ValueError("Invalid branch")
-    if not re.fullmatch(
-        r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
-        module_root,
-    ) or docs not in {"interfaces", "docstrings"}:
+    validate_roots([module_root], allow_dot=language in ("c", "cpp"))
+    if docs not in {"interfaces", "docstrings"}:
         raise ValueError("Invalid static profile")
     if registry.is_symlink():
         raise ValueError("Registry must not be a symlink")
@@ -43,11 +45,24 @@ def enroll(
         raise ValueError("Unsupported enrollment language")
     adapter = "python" if language in {"python", "mixed"} else "native"
     name = repository.split("/")[1]
-    entry: dict[str, object] = {
+    static: dict[str, Any] = {"docs": docs, "size_exceptions": False}
+    if adapter == "native":
+        static["docs"] = "none"
+    elif language == "python" and module_roots in (None, [module_root]):
+        static["root"] = module_root
+    else:
+        static["roots"] = validate_roots([module_root] if module_roots is None else module_roots)
+    if language != "python":
+        static["native_roots"] = validate_roots(
+            [module_root] if native_roots is None else native_roots, allow_dot=True
+        )
+    if "root" not in static:
+        static["language"] = language
+    entry: dict[str, Any] = {
         "adapter": adapter,
         "enabled": False,
         "agent_dispatch": False,
-        "static": {"root": module_root, "docs": docs, "size_exceptions": False},
+        "static": static,
         "documentation": {
             "doxygen_docstrings": True,
             "interface_contracts": True,
@@ -56,6 +71,8 @@ def enroll(
             "mermaid_legend_class": "forge-diagram-legend",
         },
     }
+    if adapter == "native":
+        del entry["documentation"]
     if validation_only:
         entry["branches"] = [branch]
     else:
@@ -71,23 +88,13 @@ def enroll(
         if existing != entry:
             raise ValueError("Existing enrollment differs; review manually")
         return False
-    addition = (
-        f"\n[repositories.{json.dumps(name)}]\n"
-        f'adapter = "{adapter}"\nenabled = false\nagent_dispatch = false\n'
-        f"static = {{ root = {json.dumps(module_root)}, docs = {json.dumps(docs)}, "
-        "size_exceptions = false }\n"
-        "documentation = { doxygen_docstrings = true, interface_contracts = true, "
-        "markdown_links = true, mermaid_legends = true, "
-        'mermaid_legend_class = "forge-diagram-legend" }\n'
-    )
-    if validation_only:
-        addition += f"branches = {json.dumps([branch])}\n"
-    else:
-        addition += f'release = {{ branch = {json.dumps(branch)}, pins = "installer" }}\n'
-    if quality_extras is not None:
-        addition += f"quality_extras = {json.dumps(quality_extras)}\n"
-    if language == "mixed":
-        addition += "native_validation = true\n"
+    addition = f"\n[repositories.{json.dumps(name)}]\n"
+    for key, value in entry.items():
+        if isinstance(value, dict):
+            fields = ", ".join(f"{k} = {json.dumps(v)}" for k, v in value.items())
+            addition += f"{key} = {{ {fields} }}\n"
+        else:
+            addition += f"{key} = {json.dumps(value)}\n"
     candidate = original.rstrip() + "\n" + addition
     if tomllib.loads(candidate)["repositories"][name] != entry:
         raise ValueError("Generated enrollment mismatch")

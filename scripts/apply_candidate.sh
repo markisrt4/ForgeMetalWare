@@ -20,19 +20,15 @@ if [[ "$actual_version" != 'ruff 0.17.6' ]]; then
     printf 'Expected Ruff 0.17.6 at %s, got %s. Run forge-ci sync-tools.\n' "$ruff" "$actual_version" >&2
     exit 1
 fi
-docs_root=
 if [[ -n "$repository" ]]; then
     profile=$("$quality_python" -I "$engine_dir/../forge_ci/registry.py" "$registry" --static "$repository")
-    IFS=$'\t' read -r module_root docs _ <<< "$profile"
-    if [[ "$docs" == docstrings ]]; then
-        docs_root=$module_root
-    fi
-fi
-if [[ -n "$docs_root" ]]; then
-    test -d "$docs_root"
-    test -z "$(find "$docs_root" -type l -print -quit)"
-    test "$(realpath "$docs_root")" = "$PWD/$docs_root"
-    "$quality_python" -I -B "$engine_dir/../forge_ci_engine/check_docstrings.py" --root "$docs_root" --fix
+    while IFS=$'\t' read -r docs_root docs _; do
+        [[ "$docs" == docstrings ]] || continue
+        test -d "$docs_root"
+        test -z "$(find "$docs_root" -type l -print -quit)"
+        test "$(realpath "$docs_root")" = "$PWD/$docs_root"
+        "$quality_python" -I -B "$engine_dir/../forge_ci_engine/check_docstrings.py" --root "$docs_root" --fix
+    done <<< "$profile"
 fi
 lint_status=0
 "$ruff" check --extend-select E4,E7,E9,F,B,I --line-length 100 --fix --no-fix-only --no-unsafe-fixes . || lint_status=$?

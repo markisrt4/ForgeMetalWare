@@ -2,6 +2,7 @@
 
 import re
 import tomllib
+from dataclasses import dataclass
 from graphlib import TopologicalSorter
 from pathlib import Path
 
@@ -151,29 +152,53 @@ def validate_roots(value: object, *, allow_dot: bool = False) -> list[str]:
     return value
 
 
-def static_profile(path: Path, repository: str) -> tuple[str, str, str]:
-    """Return the configured module root, docs check and size exceptions mode."""
+@dataclass(frozen=True)
+class StaticRoots:
+    """Trusted scopes for consumers with explicit language policy."""
+
+    language: str
+    modules: tuple[str, ...]
+    native: tuple[str, ...]
+
+
+def static_profile(path: Path, repository: str) -> tuple[str | StaticRoots, str, str]:
+    """Keep the legacy single-root tuple and validate extended scopes strictly."""
     entry = _repositories(path).get(repository)
-    profile = entry.get("static") if isinstance(entry, dict) else None
-    if not isinstance(profile, dict) or profile.keys() != {
-        "root",
-        "docs",
-        "size_exceptions",
-    }:
+    if not isinstance(entry, dict):
         raise ValueError("Repository requires a trusted static profile")
-    root, docs, exceptions = (
-        profile["root"],
-        profile["docs"],
-        profile["size_exceptions"],
-    )
-    if (
-        not isinstance(root, str)
-        or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", root)
-        or docs not in ("docstrings", "interfaces", "none")
-        or type(exceptions) is not bool
-    ):
+    profile = entry.get("static")
+    if not isinstance(profile, dict):
+        raise ValueError("Repository requires a trusted static profile")
+    docs = profile.get("docs")
+    exceptions = profile.get("size_exceptions")
+    keys = set(profile) - {"docs", "size_exceptions"}
+    if docs not in ("docstrings", "interfaces", "none") or type(exceptions) is not bool:
         raise ValueError("Invalid static profile")
-    return root, docs, "true" if exceptions else "false"
+    if keys == {"root"} and entry.get("adapter") != "native":
+        try:
+            root = validate_roots([profile["root"]])[0]
+        except ValueError as exc:
+            raise ValueError("Invalid static profile") from exc
+        return root, str(docs), "true" if exceptions else "false"
+    language = profile.get("language")
+    expected = {"language"}
+    modules: tuple[str, ...] = ()
+    native: tuple[str, ...] = ()
+    if language in ("python", "mixed") and permits_validation(path, repository):
+        expected.add("roots")
+        modules = tuple(validate_roots(profile.get("roots")))
+    elif language not in ("c", "cpp") or entry.get("adapter") != "native":
+        raise ValueError("Invalid static profile adapter")
+    elif docs != "none" or exceptions:
+        raise ValueError("Native policy cannot require Python checks")
+    if language != "python":
+        if not permits_native_validation(path, repository):
+            raise ValueError("Native validation is not authorized")
+        expected.add("native_roots")
+        native = tuple(validate_roots(profile.get("native_roots"), allow_dot=True))
+    if keys != expected:
+        raise ValueError("Invalid static profile")
+    return StaticRoots(str(language), modules, native), str(docs), "true" if exceptions else "false"
 
 
 def documentation_profile(path: Path, repository: str) -> tuple[bool, bool, bool, bool, str]:
@@ -253,7 +278,9 @@ if __name__ == "__main__":
     elif args.quality_extras is not None:
         print(quality_extras(args.registry, args.quality_extras))
     elif args.static is not None:
-        print("\t".join(static_profile(args.registry, args.static)))
+        scope, docs, exceptions = static_profile(args.registry, args.static)
+        for source in (scope,) if isinstance(scope, str) else scope.modules:
+            print("\t".join((source, docs, exceptions)))
     else:
         if args.owner is None:
             parser.error("release target listing requires an owner")

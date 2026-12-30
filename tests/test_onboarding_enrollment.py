@@ -86,3 +86,52 @@ def test_branch_enrollment_proposal_excludes_release_sync(tmp_path: Path) -> Non
     assert entry["agent_dispatch"] is False
     assert entry["native_validation"] is True
     assert "release" not in entry
+
+
+@pytest.mark.parametrize("language", ["c", "cpp", "mixed"])
+def test_trusted_scopes(tmp_path: Path, language: str) -> None:
+    """Round-trip both source scopes and reject native drift before execution."""
+    from forge_ci.consumer_policy import defaults, render_policy
+    from forge_ci.hosted_static import plan
+    from forge_ci.registry import static_profile
+    from forge_ci.static_policy import verify_static_policy
+
+    registry = tmp_path / "repositories.toml"
+    registry.write_text("schema_version = 1\n[repositories]\n")
+    native = ["include", "src", "tests", "apps"]
+    modules = ["tools/builder", "python/earthforge", "browser", "scripts"]
+    assert enroll(
+        registry, "example/sample", "main", modules[0], "interfaces",
+        language=language, native_roots=native, module_roots=modules,
+    )
+    proposal = tmp_path / "repositories.toml.onboarding"
+    profile = static_profile(proposal, "sample")
+    config = tmp_path / "forge-ci.toml"
+    settings = defaults(language, "library", modules, native, ".", [])
+    config.write_text(render_policy(settings))
+    verify_static_policy(tmp_path, *profile, doxygen=language == "mixed", interfaces=True)
+    if language == "mixed":
+        for name in modules + native:
+            (tmp_path / name).mkdir(parents=True)
+        commands = plan(tmp_path, proposal, "sample", tmp_path)
+        for name in modules:
+            assert sum(str(tmp_path / name) in command for command in commands) == 2
+        settings["quality"]["module_roots"] = modules[:-1]
+        config.write_text(render_policy(settings))
+        with pytest.raises(ValueError, match="module_roots"):
+            verify_static_policy(tmp_path, *profile, doxygen=True, interfaces=True)
+    settings["native"]["source_roots"] = native[:-1]
+    config.write_text(render_policy(settings))
+    with pytest.raises(ValueError, match="native.source_roots"):
+        verify_static_policy(tmp_path, *profile)
+
+
+@pytest.mark.parametrize("roots", [[], ["src", "src"], ["src", "../escape"], ["/tmp"]])
+def test_unsafe_scopes(tmp_path: Path, roots: list[str]) -> None:
+    """Reject every malformed scope before writing a proposal."""
+    registry = tmp_path / "repositories.toml"
+    registry.write_text("schema_version = 1\n[repositories]\n")
+    with pytest.raises(ValueError):
+        enroll(registry, "example/lib", "main", "src", "interfaces",
+               language="mixed", native_roots=roots)
+    assert not (tmp_path / "repositories.toml.onboarding").exists()

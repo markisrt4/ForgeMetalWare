@@ -277,6 +277,8 @@ def main(arguments: list[str], *, root: Path) -> int:
                     args.docs,
                     language=result["language"],
                     quality_extras=result["quality_extras"],
+                    module_roots=modules,
+                    native_roots=native,
                     validation_only=args.branch is not None,
                 )
                 result["proposal"] = "repositories.toml.onboarding"
