@@ -127,6 +127,35 @@ def test_preserve(repo: Path) -> None:
     assert (repo / "Old.py").read_text() == "user changes"
 
 
+def test_maintenance_dirty_diagnostics(repo: Path) -> None:
+    """Explain dirty checkout failures without attributing or discarding edits."""
+    (repo / "Old.py").write_text("user changes")
+    git(repo, "add", "Old.py")
+    (repo / "main.py").write_text("unstaged changes")
+    (repo / "untracked.txt").write_text("untracked")
+    with pytest.raises(ValueError, match="clean checkout") as failure:
+        maintenance.policy(repo)
+    message = str(failure.value)
+    assert "Tracked forge-maintenance.toml: PASS" in message
+    assert "Working tree clean: FAIL" in message
+    assert "M  Old.py" in message
+    assert " M main.py" in message
+    assert "?? untracked.txt" in message
+    assert "may have retained corrections" in message
+    assert (repo / "Old.py").read_text() == "user changes"
+
+
+def test_maintenance_untracked_policy_diagnostics(repo: Path) -> None:
+    """Report missing policy tracking independently of checkout cleanliness."""
+    git(repo, "rm", "--cached", "forge-maintenance.toml")
+    with pytest.raises(ValueError, match="Maintenance prerequisites failed") as failure:
+        maintenance.policy(repo)
+    message = str(failure.value)
+    assert "Tracked forge-maintenance.toml: FAIL" in message
+    assert "Working tree clean: FAIL" in message
+    assert "Review and track forge-maintenance.toml" in message
+
+
 @pytest.mark.parametrize("language", ["c", "cpp", "python", "mixed"])
 @pytest.mark.parametrize("termux", [False, True])
 def test_language_gate(
