@@ -105,11 +105,19 @@ def inspect(
         declared = project.get("optional-dependencies", {})
         extras = sorted(name for name in ("dev", "quality") if name in declared)
     workflows = sorted(
-        path for path in paths
-        if Path(path).parent == Path(".github/workflows") and path.endswith((".yml", ".yaml"))
+        entry["path"] for entry in tree["tree"]
+        if entry["type"] == "blob"
+        and entry.get("mode", "100644") in {"100644", "100755"}
+        and Path(entry["path"]).parent == Path(".github/workflows")
+        and Path(entry["path"]).suffix in {".yml", ".yaml"}
     )
     plan: dict[str, Any] = {
         "workflows": workflows,
+        "workflow_action": (
+            "Preserve existing workflows" if workflows
+            else "Review missing workflow coverage" if "forge.toml" in names
+            else "Propose .github/workflows/forge-quality.yml during adoption"
+        ),
         "quality_extras": extras,
         "profile": "application"
         if python and not manifest and not any(path.endswith("/__init__.py") for path in paths)
@@ -236,7 +244,9 @@ def main(arguments: list[str], *, root: Path) -> int:
     onboard.add_argument("--json", action="store_true")
     onboard.add_argument("--adopt", action="store_true", help="Include discovered checkouts")
     onboard.add_argument("--checkout-root", type=Path)
-    onboard.add_argument("--release-branch", help="Explicit release target for the proposal")
+    release = onboard.add_mutually_exclusive_group()
+    release.add_argument("--release-branch", help="Override the default release branch")
+    release.add_argument("--qualification-only", action="store_true", help="Omit release sync")
     onboard.add_argument(
         "--branch", "--qualification-branch", action="append",
         help="Qualification branch or owner/repo=branch for one batch member",

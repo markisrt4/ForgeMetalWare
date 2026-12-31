@@ -92,7 +92,7 @@ def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
         return
     try:
         number, digest = published_pin(args.distribution, version)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         args.pin_error = str(exc)
         return
     if not compatible(number, limits):
@@ -135,9 +135,13 @@ def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
 
 
 def prepare(args: argparse.Namespace, plan: Plan) -> dict[str, Any] | None:
-    """Separate the inspected qualification branch from opt-in release sync."""
+    """Propose release sync independently from the qualification branch."""
     plan["qualification_branch"] = plan["branch"]
-    plan["release_branch"] = args.release_branch
+    plan["release_branch"] = (
+        None if args.qualification_only else args.release_branch or plan["default_branch"]
+    )
+    if plan["release_branch"] and plan["release_branch"] != plan["branch"]:
+        plan["release_review"] = "Review policy and pins on the separate release branch"
     if not args.module_root or not args.docs or plan["language"] == "unknown" or (
         plan["language"] == "mixed" and not plan["native_roots"]
     ):
@@ -147,7 +151,7 @@ def prepare(args: argparse.Namespace, plan: Plan) -> dict[str, Any] | None:
         args.repository, plan["branch"], args.module_root, args.docs,
         language=plan["language"], quality_extras=plan["quality_extras"],
         module_roots=plan["module_roots"], native_roots=plan["native_roots"],
-        validation_only=True, release_branch=args.release_branch,
+        validation_only=True, release_branch=plan["release_branch"],
     )
     if "release" in entry:
         entry["release"]["pins"] = plan["layout"]
@@ -195,13 +199,13 @@ def run(
         options.repository = target
         options.branch = branches.get(target, branches.get(""))
         local: Plan = {"adoption_branch": None, "adoption_revision": None}
-        path = None if args.preflight else locate(root, options, local)
+        path = locate(root, options, local)
         if path and not options.branch:
             options.branch = local["adoption_branch"]
         try:
             plan = planner(root, options)
         except subprocess.CalledProcessError:
-            if not path or args.branch or args.checkout or args.adopt:
+            if not path or args.branch or args.checkout or args.adopt or args.apply or args.preflight:
                 raise
             options.branch = None
             plan = planner(root, options)
@@ -255,9 +259,13 @@ def run(
                     if args.apply:
                         writes.append((path, plan))
                     else:
-                        plan["adoption"] = adopt(
-                            path, target, plan["revision"], plan["proposed_files"], offline=args.offline,
-                        )
+                        try:
+                            plan["adoption"] = adopt(
+                                path, target, plan["revision"], plan["proposed_files"],
+                                offline=args.offline,
+                            )
+                        except (OSError, ValueError, TypeError) as exc:
+                            plan["checkout_warning"] = f"Review local adoption before applying: {exc}"
                 elif args.apply:
                     raise ValueError("Checkout adoption requires independently trusted release pins")
     if args.apply or (registry.is_file() and entries and not args.preflight):

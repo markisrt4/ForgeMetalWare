@@ -127,3 +127,26 @@ def test_override_scopes(tmp_path: Path, monkeypatch: MonkeyPatch, capsys) -> No
     assert result["language"] == "mixed"
     assert result["module_roots"] == ["tools/builder", "python/library"]
     assert result["native_roots"] == ["include", "src"]
+
+
+def test_missing_workflow_proposal(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    """A native project with only placeholders needs a workflow proposal."""
+    inventory = [
+        {"path": ".github/workflows/.gitkeep", "type": "blob"},
+        {"path": ".github/workflows/nested/build.yml", "type": "blob"},
+        {"path": ".github/workflows/link.yaml", "type": "blob", "mode": "120000"},
+        {"path": "forge-ci.toml", "type": "blob"},
+    ]
+    responses = iter([
+        json.dumps({"default_branch": "trunk", "private": False}),
+        "d" * 40,
+        json.dumps([{"name": "forge-ci.toml"}, {"name": ".github"}]),
+        json.dumps({"tree": inventory}),
+        'schema_version = 1\nlanguage = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
+    ])
+    monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
+    plan = onboarding.inspect(tmp_path, "owner/math", branch="feature/local")
+    assert plan["default_branch"] == "trunk"
+    assert plan["branch"] == "feature/local"
+    assert not plan["existing_workflows"]
+    assert ".github/workflows/forge-quality.yml" in plan["workflow_action"]

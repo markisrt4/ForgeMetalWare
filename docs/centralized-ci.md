@@ -168,14 +168,16 @@ files, downloading release assets or posting credential probes.
 
 ```sh
 forge-ci onboard owner/library
+forge-ci onboard markisrt4/libMathForge markisrt4/libEarthForge
 forge-ci onboard owner/math owner/earth --branch owner/earth=feature/geographic-asset-pipelines
 ```
 
-The default qualification branch is each repository's default branch.
+Without a matching checkout, qualification uses the remote default branch.
 Use `--branch NAME` for all targets or repeat `--branch owner/repo=NAME` for
 individual targets. The preview lists the inspected commit, source roots,
-workflow inventory and disabled enrollment. Use `--release-branch main`
-only when proposing release synchronization for every selected target.
+workflow inventory and disabled enrollment. Release sync is proposed against
+each remote default branch, even when qualifying a feature branch. Use
+`--release-branch NAME` to override it or `--qualification-only` to omit it.
 Review the release branch separately if its policy differs from qualification.
 
 Discovery checks siblings of the central checkout, or direct children of
@@ -203,6 +205,29 @@ managed section in AGENTS.md and verifies locked upgrades. Only recognized
 installer bytes qualify for automatic replacement. Shared consumers use
 shared sync. A local failure rolls back changes across the batch. Credential
 probe statuses are external and remain visible. No probe certifies a revision.
+
+Onboarding reads the local adoption branch and HEAD without switching branches.
+A matching checkout supplies the default qualification branch. An explicit
+`--branch` overrides that choice. Adoption requires an attached branch and
+the exact qualification commit. Resolve any mismatch manually before applying.
+
+The engine origin selects the release profile. The TechForge profile names
+the public distribution separately from the source repository. Installed
+receipts, authenticated publication records and stable GitHub asset metadata
+can supply missing pins. The provider digest must identify SHA256SUMS.
+Apply independently verifies the downloaded manifest, wheel and bootstrap.
+Offline adoption needs local evidence or explicit pins.
+
+Human previews summarize enrollment and adoption separately. Pass `--json`
+for a single object or a list of repository plans with structured outcomes.
+Exit 0 means the requested operation is ready or complete. An enrollment
+preview may still list checkout prerequisites. Exit 1 indicates failed
+credential probes and exit 2 means blocked or invalid input.
+
+The inventory includes regular YAML files directly under `.github/workflows`
+at the pinned revision. A placeholder directory does not count. For example,
+MathForge needs a workflow proposal, while EarthForge keeps its existing
+quality and geographic asset workflows. No workflow is dispatched.
 
 ## Independent documentation enforcement
 
@@ -377,21 +402,3 @@ Review the stage summary for passes, warnings, failures and skips. Execution
 history records the profile, initial and final commit IDs and whether both
 snapshots were clean. Full and Release fail on revision changes. Dirty or
 unknown checkouts provide development diagnostics only.
-
-Onboarding reads the local adoption branch and HEAD without switching branches.
-A matching checkout supplies the default qualification branch. An explicit
-`--branch` overrides that choice. Adoption requires an attached branch and
-the exact qualification commit. Resolve any mismatch manually before applying.
-
-The engine origin selects the release profile. The TechForge profile names
-the public distribution separately from the source repository. Installed
-receipts, authenticated publication records and stable GitHub asset metadata
-can supply missing pins. The provider digest must identify SHA256SUMS.
-Apply independently verifies the downloaded manifest, wheel and bootstrap.
-Offline adoption needs local evidence or explicit pins.
-
-Human previews summarize enrollment and adoption separately. Pass `--json`
-for a single object or a list of repository plans with structured outcomes.
-Exit 0 means the requested operation is ready or complete. An enrollment
-preview may still list checkout prerequisites. Exit 1 indicates failed
-credential probes and exit 2 means blocked or invalid input.

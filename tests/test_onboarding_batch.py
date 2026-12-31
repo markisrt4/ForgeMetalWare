@@ -23,6 +23,7 @@ def central(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def inspect(root, repository, *, branch, language_override):
         return {
             "repository": repository, "branch": branch or "main", "revision": "a" * 40,
+            "default_branch": "main",
             "language": "cpp", "native_roots": ["include", "src"], "module_roots": [],
             "cmake_directory": ".", "layout": "installer",
         }
@@ -38,7 +39,13 @@ def test_batch_preview(central: Path, capsys, monkeypatch: pytest.MonkeyPatch) -
     assert onboarding.main([*args, "--json"], root=central) == 0
     plans = json.loads(capsys.readouterr().out)
     assert [plan["branch"] for plan in plans] == ["main", "feature/assets"]
-    assert all("release" not in plan["enrollment"] for plan in plans)
+    for plan in plans:
+        entry = plan["enrollment"]
+        assert entry["release"] == {"branch": "main", "pins": "installer"}
+        assert entry["branches"] == [plan["qualification_branch"]]
+        assert not entry["enabled"] and not entry["agent_dispatch"]
+    assert onboarding.main([*args, "--qualification-only", "--json"], root=central) == 0
+    assert all("release" not in p["enrollment"] for p in json.loads(capsys.readouterr().out))
     assert not (central / "repositories.toml.onboarding").exists()
 
 

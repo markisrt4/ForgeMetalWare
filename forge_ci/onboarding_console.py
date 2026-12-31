@@ -60,13 +60,21 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
             lines.append(f"  Distribution  {pin['repository']} v{pin['version']} ({plan['pin_source']})")
             lines.append(f"  SHA256SUMS    {pin['manifest']}")
         lines.append("  Workflows     " + (", ".join(plan.get("workflows", [])) or "none"))
+        if not args.preflight:
+            if plan.get("workflow_action"):
+                lines.append("  " + plan["workflow_action"])
+            if plan.get("release_review"):
+                lines.append("  " + plan["release_review"])
+            if plan.get("enrollment"):
+                lines.append("  Registry proposal  disabled, agent dispatch off")
         for key in ("preflight", "preflight_diagnostics", "adoption"):
             for name, value in plan.get(key, {}).items():
                 lines.append(f"  {name}  {value}")
         if plan.get("proposal"):
             lines.append(f"  Review {plan['proposal']} (disabled)")
         if not args.preflight:
-            lines.append("  Checkout adoption  " + ("blocked" if plan["adoption_blockers"] else "ready"))
+            blocked = plan["adoption_blockers"] or plan["blockers"]
+            lines.append("  Checkout adoption  " + ("blocked" if blocked else "ready"))
         for item in dict.fromkeys(plan.get("blockers", []) + plan.get("adoption_blockers", [])):
             lines.append(f"  Action required  {item}")
         print(sanitize("\n".join(lines)))
