@@ -297,5 +297,23 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
     ref = f"refs/heads/{branch}"
     observed = git(root, "ls-remote", "--refs", "origin", ref)
     if observed != f"{candidate}\t{ref}":
-        raise ValueError("Candidate publication remains unverified; review remote state")
+        context = resolve(root, receipt["profile"], repository)
+        context.require_enrollment()
+        context.verify_files(root)
+        if (
+            context.version != version
+            or context.policy_fingerprint != receipt["policy_fingerprint"]
+            or context.contract_digest != receipt["contract_digest"]
+        ):
+            raise ValueError("Candidate recovery policy changed")
+        tags = (receipt["tag"], version) if context.contract_source == BUILTIN else (receipt["tag"],)
+        remote = remote_candidate(
+            root, branch, tags, receipt["revision"], receipt["source_branch"], receipt["target"]
+        )
+        if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
+            raise ValueError("Candidate recovery remote state changed")
+        lease = receipt["revision"] if observed else ""
+        git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
+        if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
+            raise ValueError("Candidate publication remains unverified")
     record("candidate-publication", scope, dict(receipt, state="published"))
