@@ -282,3 +282,10 @@ For a failed authorization before any build, the interactive session can
 offer a separately approved publication retry. Existing publication retry
 checks still apply. A tag, artifact, uncertain submission or changed plan
 prevents that retry.
+
+When several profiles match, the session prefers a matching authenticated
+session or publication plan. If trust is ambiguous, review the proposed
+distribution before proceeding. Enrollment suggests a free local profile
+name. A matching signed integration checkpoint and the original publication
+approval allow an interrupted session to continue to certification after
+fresh hosted checks. Changed inputs require a fresh review.

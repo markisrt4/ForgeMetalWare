@@ -196,4 +196,21 @@ def resume_product(
     published = observe_product(provider, context.version, args.timeout, args.json)
     if args.action == "resume-certification" and published.get("run_id") != args.run[0]:
         raise ValueError("Original publication run differs from requested recovery")
-    return certify_product(provider, args, context, published)
+    release = None
+    previous = getattr(args, "_session_approval", None)
+    if (
+        previous
+        and previous == saved.get("release_approval")
+        and args.action == "release"
+        and not history("certification", plan)
+    ):
+        integrated = history("integration", plan)
+        if integrated.get("approval") == previous and saved["plan"] == dict(
+            integrated["plan"],
+            operation="publish-only",
+            qualification_runs=integrated["runs"],
+            target_revision=context.revision,
+            ahead=0,
+        ):
+            release = integrated["plan"]
+    return certify_product(provider, args, context, published, release=release)

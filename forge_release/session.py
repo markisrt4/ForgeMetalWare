@@ -71,7 +71,7 @@ def run_session(
                     request.approve = None
                     checkpoint("cancelled")
                     return None
-            previous = None
+            previous = request._session_approval = challenge.token
             accepted.add(challenge.token)
             request.approve = challenge.token
             checkpoint("authorized")
@@ -83,8 +83,14 @@ def run_session(
                 if change in corrections:
                     raise ValueError("Correction remains unverified. Inspect hosted settings")
                 corrections.add(change)
-            if not remediate(request, blocker, prompt):
-                return None
+            try:
+                if not remediate(request, blocker, prompt):
+                    return None
+            except PrerequisiteError as remaining:
+                if not blocker.proposal or remaining.proposal == blocker.proposal:
+                    raise
+                # Read the next finding afresh. Never replay the previous write.
+                continue
         else:
             state = result.get("state", "unknown")
             if guided and context.contract_source != BUILTIN:

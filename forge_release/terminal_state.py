@@ -123,6 +123,12 @@ def snapshot(context: ReleaseContext, provider: GitHub, releases: list[Record]) 
             if not result["recovery"]:
                 result["recovery"] = "Inspect the existing publication receipt"
             return result
+        session = latest("release-session", scope, authenticated_only=True)
+        if session.get("binding") == plan and session.get("state") in {
+            "authorized", "pending", "failed", "conflict"
+        }:
+            result.update(action="Resume release", recovery="Recheck the saved release session")
+            return result
         ready = preflight(
             provider, context.policy, context.source, context.revision, context=context
         )

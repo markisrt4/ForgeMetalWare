@@ -115,6 +115,7 @@ def session_profile(root: Path, repository: str) -> str:
     except AmbiguousProfile as conflict:
         names = conflict.names
     compatible = []
+    active = []
     for key in names:
         try:
             context = resolve(root, key, repository)
@@ -124,7 +125,14 @@ def session_profile(root: Path, repository: str) -> str:
         saved = latest("release-session", f"{repository}@{context.version}", authenticated_only=True)
         if saved.get("binding") == context.describe():
             return key
+        receipt = latest(
+            "product-approval", f"{repository}@{context.version}", authenticated_only=True
+        )
+        if receipt and all(receipt["plan"].get(k) == v for k, v in context.describe().items()):
+            active.append(key)
         compatible.append(key)
+    if len(active) == 1:
+        return active[0]
     if len(compatible) == 1:
         return compatible[0]
     if not (root / FILENAME).exists():
@@ -135,7 +143,8 @@ def session_profile(root: Path, repository: str) -> str:
         ]
         if len(engines) == 1:
             return engines[0]
-    return select_profile(repository, interactive=True)[0]
+    # No matching receipt. Let dashboard_profile review trusted alternatives.
+    return "standalone"
 
 
 def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
@@ -174,12 +183,14 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
             choices[key] = alternative
             print(sanitize(f"{key} / {policy['distribution']}"), file=sys.stderr)
         if choices:
-            answer = input("Use a compatible profile by name, or Enter to cancel: ").strip()
-            if not answer:
+            for key, candidate in choices.items():
+                review = sanitize(f"Use {key} / {candidate.policy['distribution']} for {repo}? ")
+                answer = input(review + "[y/N] ").strip()
+                if answer in choices or answer.lower() == "y":
+                    selected = answer if answer in choices else key
+                    break
+            else:
                 return False
-            if answer not in choices:
-                raise ValueError("Choose a listed profile")
-            selected = answer
             if resolve(root, selected, repo) != choices[selected]:
                 raise ValueError("Selected profile or checkout changed during review")
         else:
@@ -190,9 +201,14 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
             if enrolled(context.policy, repo):
                 context.require_product_policy()
             context.verify_files(root)
-            key = input("New local profile name, or Enter to cancel: ").strip()
-            if not key:
-                return False
+            proposed = re.sub("[^a-zA-Z0-9_-]", "-", repo.split("/")[1])
+            key = proposed
+            occupied = set(profiles())
+            index = 1
+            while key in occupied:
+                index += 1
+                key = f"{proposed}-{index}"
+            key = input(f"New local profile name [{key}]: ").strip() or key
             distribution = args.distribution or distribution_hint(repo)
             if distribution:
                 distribution = input(f"Distribution [{distribution}]: ").strip() or distribution

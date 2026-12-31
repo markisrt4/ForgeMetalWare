@@ -1133,7 +1133,7 @@ def test_dashboard_enrollment(product: Path, monkeypatch: pytest.MonkeyPatch, ac
     existing.write_text(PROFILE.split("[repositories.widget]")[0])
     original = existing.read_bytes()
     monkeypatch.setattr(profile_setup, "interactive", lambda args: not args.approve)
-    answers = iter(["widget", "", "y" if accept else "n"])
+    answers = iter(["", "", "y" if accept else "n"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     args = console.options(["dashboard"])
     assert profile_setup.dashboard_profile(args, product) is accept
@@ -1158,14 +1158,16 @@ def test_dashboard_selects_compatible_profile_only_after_review(
     assert args.profile == "acme" and args.approve is None
 
 
-def test_interrupted_release_session(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_interrupted_release_session(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Exact interactive approvals survive interruption, never policy or plan drift."""
     from forge_release import session
 
     monkeypatch.setattr(session, "interactive", lambda args: not args.json)
     monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
     args = console.options(["release", "--version", "2.4.0"])
-    plan = {"revision": resolve(product).revision, "target_revision": TARGET}
+    plan = {"revision": resolve(certification_product).revision, "target_revision": TARGET}
     prompt = Mock(return_value="y")
     interrupted = True
 
@@ -1192,7 +1194,9 @@ def test_interrupted_release_session(product: Path, monkeypatch: pytest.MonkeyPa
     assert prompt.call_count == 3
 
 
-def test_successive_session_decisions(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_successive_session_decisions(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from forge_release import session
     from forge_release.hosted_readiness import PrerequisiteError
 
@@ -1234,3 +1238,52 @@ def test_session_recovers_certification_once(product: Path, monkeypatch: pytest.
     result = session.run_session(console.options(["release"]), execute, prompt)
     assert result["run_id"] == 42
     assert prompt.call_count == 2
+
+
+def test_session_profile_uses_bound_policy(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from forge_release.evidence import record
+    from forge_release.profile_setup import session_profile
+
+    root = certification_product
+    context = resolve(root)
+    directory = root.parent / "config/forgemetalware/profiles"
+    (directory / "alternative.toml").write_text(PROFILE.replace("acme/engine", "acme/alternate"))
+    monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("unexpected prompt")))
+    record("release-session", f"{PRODUCT}@2.4.0", {"binding": context.describe()})
+    assert session_profile(root, PRODUCT) == "acme"
+    (directory / "acme.toml").write_text(PROFILE.replace("acme/engine", "acme/changed"))
+    assert session_profile(root, PRODUCT) == "standalone"
+
+
+def test_resume_gate_outside_recent_history(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from forge_release.milestones import save_phase
+    from forge_release.qualification import qualification_plan
+
+    context = resolve(certification_product)
+    provider = Mock()
+    plan = dict(context.describe(), workflows={"quality.yml": {"id": 8}}, repository_id=4)
+    save_phase("qualification-progress", plan, runs=[19])
+    tenant = {"full_name": PRODUCT, "id": 4}
+    provider.run.return_value = dict(
+        repository=tenant,
+        head_repository=tenant,
+        id=19,
+        head_branch=context.source,
+        head_sha=context.revision,
+        event="push",
+        workflow_id=8,
+        path=".github/workflows/quality.yml",
+        status="completed",
+        conclusion="success",
+    )
+    monkeypatch.setattr("forge_release.qualification.require_local", Mock())
+    args = provider, context.policy, PRODUCT, context.source, context.revision
+    assert qualification_plan(*args, context=context)["hosted"][0]["run_id"] == 19
+    provider.runs.assert_not_called()
+    provider.run.return_value["workflow_id"] = 9
+    with pytest.raises(ValueError, match="identity changed"):
+        qualification_plan(*args, context=context)
