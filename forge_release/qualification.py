@@ -2,7 +2,7 @@
 
 from forge_core.ecosystem import Record
 from forge_release.discovery import ReleaseContext
-from forge_release.evidence import require_historical_local, require_local
+from forge_release.evidence import require_historical_local, require_local, require_reusable
 from forge_release.milestones import history
 from forge_release.operations import gate, workflow_schema
 from forge_release.provider import Provider, dispatch_inputs
@@ -33,7 +33,7 @@ def qualification_plan(
         raise ValueError("Duplicate qualification workflows")
     try:
         if historical_engine is None:
-            require_local(repository, revision)
+            require_reusable(require_local(repository, revision))
         else:
             require_historical_local(repository, revision, historical_engine)
         local = "verified"

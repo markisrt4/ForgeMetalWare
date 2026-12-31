@@ -18,7 +18,23 @@ from forge_ci.native_diagnostics import native_workers, observe, run_logged
 from forge_ci.native_policy import build_directory, source_directory
 from forge_core.resources import limit_nested
 
-__all__ = ["build", "build_directory", "source_directory"]
+__all__ = ["BUILD_INPUTS", "build", "build_directory", "source_directory"]
+
+BUILD_INPUTS = (
+    "FORGE_NATIVE_RUN_PROBE",
+    "CC",
+    "CXX",
+    "CMAKE_C_COMPILER_LAUNCHER",
+    "CMAKE_CXX_COMPILER_LAUNCHER",
+    "CFLAGS",
+    "CXXFLAGS",
+    "LDFLAGS",
+    "CMAKE_GENERATOR",
+    "CMAKE_TOOLCHAIN_FILE",
+    "CMAKE_PREFIX_PATH",
+    "SDKROOT",
+    "PATH",
+)
 
 
 def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
@@ -83,21 +99,6 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
     environment["CCACHE_COMPILERCHECK"] = "content"
     if launcher and not clean:
         environment.setdefault("CCACHE_BASEDIR", str(root))
-    inputs = (
-        "FORGE_NATIVE_RUN_PROBE",
-        "CC",
-        "CXX",
-        "CMAKE_C_COMPILER_LAUNCHER",
-        "CMAKE_CXX_COMPILER_LAUNCHER",
-        "CFLAGS",
-        "CXXFLAGS",
-        "LDFLAGS",
-        "CMAKE_GENERATOR",
-        "CMAKE_TOOLCHAIN_FILE",
-        "CMAKE_PREFIX_PATH",
-        "SDKROOT",
-        "PATH",
-    )
     tools = {}
     for name in ("cc", "c++", "gcc", "g++", "clang", "clang++", "cmake", "ccache"):
         tool = platform_tool(name)
@@ -113,7 +114,7 @@ def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:
         configure,
         platform.machine(),
         tools,
-        {k: environment.get(k) for k in inputs},
+        {k: environment.get(k) for k in BUILD_INPUTS},
     ]
     # CMake owns listfile regeneration. This -S/-B invocation uses no preset.
     for directory in dict.fromkeys((root, source)):

@@ -168,7 +168,8 @@ def environment_receipt(root: Path, python: Path) -> Record:
                 "from forge_ci.native_tools import probe; "
                 "from forge_core.quality_environment import repository_language; "
                 "tools = tool_versions(); "
-                "native = ('clang-format','clang-tidy','cmake','ctest','clang','clang++','gcc','g++') "
+                "native = ('clang-format','clang-tidy','cmake','ctest','clang','clang++','gcc','g++',"
+                "'cc','c++') "
                 "if repository_language(Path.cwd())!='python' else (); "
                 "deps = [inspect(dep) for dep in declarations(Path.cwd(), extras).values()]; "
                 "tools.update({name:probe(name).version for name in (*native,'doxygen')}); "
@@ -258,13 +259,22 @@ def binding(root: Path, repository: str, sha: str) -> Record:
         for p in paths
         if (root / p).is_file()
     }
+    language = repository_language(root)
+    environment = environment_receipt(root, interpreter(root))
+    if "native" in adapters(language):
+        from forge_ci.native_build import BUILD_INPUTS
+
+        names = (*BUILD_INPUTS, "CPPFLAGS", "CPATH", "LIBRARY_PATH", "PKG_CONFIG_PATH")
+        environment = dict(
+            environment, native_inputs=fingerprint({name: os.getenv(name) for name in names})
+        )
     return {
         "repository": repository,
         "revision": sha,
         "tree": commit_tree(root, sha),
         "profile": "release",
         "clean": True,
-        "language": repository_language(root),
+        "language": language,
         "tooling": tooling(),
         "platform": [
             sys.platform,
@@ -274,7 +284,7 @@ def binding(root: Path, repository: str, sha: str) -> Record:
         ],
         "policy": fingerprint(policy),
         "severity": release_severity(root),
-        "environment": environment_receipt(root, interpreter(root)),
+        "environment": environment,
     }
 
 
@@ -390,7 +400,12 @@ def verify(data: Record, expected: Record) -> None:
     ):
         raise ValueError("Missing, failed or expired qualification")
     for key, value in expected.items():
-        if key == "tree" and "tree" not in data and "derived_from" not in data:
+        if (
+            key == "tree"
+            and "tree" not in data
+            and "derived_from" not in data
+            and "severity" not in expected
+        ):
             # Pre-tree receipts remain usable only for their original exact revision.
             if data.get("revision") == expected.get("revision"):
                 continue
@@ -427,10 +442,10 @@ def _original(root: Path, expected: Record, source: str) -> Record:
         "derived_from" in original
         or original.get("tree") != expected["tree"]
         or commit_tree(root, source) != expected["tree"]
-        or "native" in adapters(expected["language"])
     ):
         raise ValueError("Incompatible qualification provenance")
     verify(original, dict(expected, revision=source))
+    require_reusable(original)
     return original
 
 
@@ -451,12 +466,53 @@ def require_local(repository: str, sha: str, *, root: Path | None = None) -> Rec
     return data
 
 
-def _reuse(root: Path, repository: str, sha: str) -> None:
+def require_reusable(data: Record) -> None:
+    """Apply extra provenance requirements only when skipping fresh execution."""
+    if data.get("language") not in {"mixed", "cpp", "c"}:
+        return
+    environment = data["environment"]
+    versions = environment.get("tools", {})
+    required: tuple[str, ...] = (
+        "clang-format",
+        "clang-tidy",
+        "cmake",
+        "ctest",
+        "cc",
+        "gcc",
+        "clang",
+    )
+    if data["language"] != "c":
+        required += ("c++", "g++", "clang++")
+    if (
+        not environment.get("native_inputs")
+        or not isinstance(versions, dict)
+        or not all(isinstance(versions.get(key), str) and versions[key] for key in required)
+    ):
+        raise ValueError("Incomplete native toolchain provenance")
+    # A path alone cannot authenticate the mutable contents of an external SDK.
+    if any(
+        os.getenv(key)
+        for key in (
+            "CC",
+            "CXX",
+            "CMAKE_PREFIX_PATH",
+            "CMAKE_TOOLCHAIN_FILE",
+            "SDKROOT",
+            "PKG_CONFIG_PATH",
+            "CPATH",
+            "LIBRARY_PATH",
+        )
+    ):
+        raise ValueError("Native toolchain or SDK overrides require fresh qualification")
+
+
+def _reuse(root: Path, repository: str, sha: str) -> Record:
     """Derive only for a new revision, never over a failed or untrusted result."""
     scope = f"{repository}@{sha}"
     if latest("validation", scope) or latest("validation-attempt", scope):
-        require_local(repository, sha, root=root)
-        return
+        data = require_local(repository, sha, root=root)
+        require_reusable(data)
+        return data
     try:
         expected = binding(root, repository, sha)
         index = latest(
@@ -471,7 +527,7 @@ def _reuse(root: Path, repository: str, sha: str) -> None:
         derived = dict(original, revision=sha, derived_from=source)
         verify(derived, binding(root, repository, sha))
         save(derived)
-        require_local(repository, sha, root=root)
+        return require_local(repository, sha, root=root)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError("Cannot verify equivalent qualification") from exc
 
@@ -522,11 +578,8 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     """Collect the actual adapter results only during an unrestricted release run."""
     from forge_core.executions import Stage, qualification_stages
     from forge_core.live_report import LiveReport, StageEvent
-    from forge_core.quality_environment import repository_language
 
     sha = checkout(root)
-    if "native" in adapters(repository_language(root)):
-        force = True
     if not force:
         try:
             _reuse(root, repository, sha)
