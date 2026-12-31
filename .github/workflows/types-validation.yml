@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install ruff==0.17.6
+          python -m pip install "ruff==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)"
           bash scripts/apply_candidate.sh source "$PATCH_SHA256"
       - name: Provision shared Forge CI
         uses: ./.github/actions/provision-quality
@@ -96,5 +96,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          .venv-quality/bin/python -I -c 'import importlib.metadata as m; assert m.version("mypy") == "2.4.1"'
+          .venv-quality/bin/python -I -c 'import importlib.metadata as m, sys; sys.exit(m.version("mypy") != sys.argv[1])' "$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version mypy)"
           .venv-quality/bin/python -I -m mypy --strict --cache-dir=/dev/null

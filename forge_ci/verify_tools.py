@@ -15,7 +15,7 @@ from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.termux_compat import check_dependencies
 
 PYTHON_TOOLS = ("ruff", "mypy", "pytest")
-TERMUX_RUFF_MIN = Version("0.17.6")
+TERMUX_RUFF_MIN = Version(TOOL_VERSIONS["ruff"])
 TERMUX_RUFF_MAX = Version("0.18.0")
 
 
@@ -51,7 +51,10 @@ def check_tool(tool: str) -> str | None:
     if tool == "ruff" and is_termux():
         if len(parts) >= 2 and parts[0] == tool and compatible_ruff(parts[1]):
             return None
-        return f"ruff: supported Termux range >=0.17.6,<0.18.0; got {output} ({executable})"
+        return (
+            f"ruff: supported Termux range >={TERMUX_RUFF_MIN},<{TERMUX_RUFF_MAX}; "
+            f"got {output} ({executable})"
+        )
     if parts[:2] != [tool, expected]:
         return f"{tool}: expected {expected}, got {output} ({executable})"
     return None

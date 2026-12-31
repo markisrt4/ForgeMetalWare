@@ -60,6 +60,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/forge-quality"
           "$RUNNER_TEMP/forge-quality/bin/python" -m pip install .
       - name: Run consumer quality policy
+        env:
+          TARGET_BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/forge-quality/bin/activate"
@@ -69,7 +71,9 @@ jobs:
           export FORGE_CI_REGISTER_COMMANDS=0
           export FORGE_PROJECT_PYTHON="$RUNNER_TEMP/forge-quality/bin/python"
           export FORGE_CI_PYTHON="$FORGE_PROJECT_PYTHON"
+          profile=full
+          if [[ "$TARGET_BRANCH" == release/* ]]; then profile=release; fi
           forge-ci --repo consumer consumer-setup &&
-            forge-ci --repo consumer quality --check --plain || status=$?
+            forge-ci --repo consumer quality --check --plain --profile "$profile" || status=$?
           echo "::$token::"
           exit "$status"

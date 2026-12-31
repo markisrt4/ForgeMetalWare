@@ -87,7 +87,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install ruff==0.17.6
+          python -m pip install "ruff==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)"
           bash scripts/apply_candidate.sh source "$PATCH_SHA256"
       - name: Provision shared Forge CI
         id: provision

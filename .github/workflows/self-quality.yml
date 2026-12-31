@@ -51,14 +51,16 @@ jobs:
             .github/workflows/self-quality.yml
       - name: Install quality tools
         run: |
-          python -m pip install -e '.[incremental,parallel,performance]' ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
+          python -m pip install -e '.[incremental,parallel,performance]' "ruff==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)" "mypy==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version mypy)" "pytest==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version pytest)" build
           sudo apt-get update
           sudo apt-get install -y clang clang-format clang-tidy gcc g++ cmake make doxygen graphviz pkg-config libgtest-dev libgmock-dev
       - name: Validate checkout
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
-          forge-ci quality --check --plain
+          profile=full
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then profile=release; fi
+          forge-ci quality --check --plain --profile "$profile"
   correct:
     if: github.event_name == 'push' && vars.FORGE_CI_ACTOR != '' && github.actor == vars.FORGE_CI_ACTOR && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     runs-on: ubuntu-latest
@@ -73,7 +75,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install quality tools
-        run: python -m pip install -e '.[incremental,parallel,performance]' ruff==0.17.6 mypy==2.4.1 pytest==9.2.0 build
+        run: python -m pip install -e '.[incremental,parallel,performance]' "ruff==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)" "mypy==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version mypy)" "pytest==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version pytest)" build
       - name: Install native quality tools
         run: |
           sudo apt-get update

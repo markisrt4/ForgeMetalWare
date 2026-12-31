@@ -201,8 +201,9 @@ jobs:
           export RUFF_CACHE_DIR="$work/cache"
           ruff="$base/venvs/quality/bin/ruff"
           actual_version=$("$ruff" --version)
-          if [[ "$actual_version" != 'ruff 0.17.6' ]]; then
-            printf 'Expected Ruff 0.17.6 at %s, got %s. Run forge-ci sync-tools.\n' "$ruff" "$actual_version" >&2
+          expected_version=$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)
+          if [[ "$actual_version" != "ruff $expected_version" ]]; then
+            printf 'Expected Ruff %s at %s, got %s. Run forge-ci sync-tools.\n' "$expected_version" "$ruff" "$actual_version" >&2
             exit 1
           fi
           printf '%s (%s)\n' "$actual_version" "$ruff"
@@ -210,15 +211,7 @@ jobs:
             token=$(cat /proc/sys/kernel/random/uuid)
             echo "::stop-commands::$token"
             status=0
-            lint_status=0
-            "$ruff" check --extend-select E4,E7,E9,F,B,I --line-length 100 --no-fix --no-fix-only . || lint_status=$?
-            if [[ "$lint_status" == 1 ]]; then
-              echo "WARN: Ruff advisory violations remain"
-            elif [[ "$lint_status" != 0 ]]; then
-              status=$lint_status
-            fi
-            "$ruff" check --isolated --no-fix --select E9,F821,F822,F823 . || status=$?
-            "$ruff" format --line-length 100 --check . || status=$?
+            python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" ruff "$ruff" || status=$?
             echo "::$token::"
             echo "original=$original" >> "$GITHUB_OUTPUT"
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -288,7 +281,7 @@ jobs:
           PY
           [[ "$ORIGINAL" =~ ^[0-9a-f]{40}$ ]]
           git -c core.hooksPath=/dev/null clone --depth 1 --single-branch --branch "$TARGET_BRANCH" -- "https://github.com/$GITHUB_REPOSITORY_OWNER/$TARGET_REPO.git" source
-          python -m pip install ruff==0.17.6
+          python -m pip install "ruff==$(python3 -I -B "$GITHUB_WORKSPACE/scripts/quality_policy.py" version ruff)"
           cd source
           test "$(git rev-parse HEAD)" = "$ORIGINAL"
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
@@ -400,6 +393,7 @@ jobs:
     with:
       engine_repository: ${{ github.repository }}
       engine_revision: ${{ github.sha }}
+      branch: ${{ inputs.branch }}
       repository: ${{ inputs.repository }}
       revision: ${{ needs.authorize.outputs.revision }}
   gate:

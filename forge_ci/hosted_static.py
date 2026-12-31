@@ -6,7 +6,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-from forge_ci.policy import DEFAULT_MODULE_LIMIT, module_policy
+from forge_ci.aggregate import stage_outcome
+from forge_ci.policy import DEFAULT_MODULE_LIMIT, effective_severity, module_policy, severity_options
 from forge_ci.registry import documentation_profile, static_profile
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.static_policy import verify_registered_policy
@@ -49,8 +50,13 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
     policy = root / "forge-ci.toml"
     if policy.is_symlink():
         raise ValueError("Unsafe hosted configuration")
+    config = tomllib.loads(policy.read_text()) if policy.is_file() else {}
+    levels = effective_severity(config, "release")
+    for command in commands:
+        if "forge_ci_engine.check_docstrings" in command or "forge_ci.interface_docs" in command:
+            command.extend(["--severity", *severity_options(levels)])
     mode, limit = (
-        module_policy(tomllib.loads(policy.read_text()).get("quality", {}))
+        module_policy(config.get("quality", {}))
         if policy.is_file()
         else ("required", DEFAULT_MODULE_LIMIT)
     )
@@ -93,6 +99,9 @@ def main() -> int:
         return 1
     status = 0
     for command in commands:
-        if subprocess.run(command, check=False).returncode:
+        outcome = stage_outcome(command, subprocess.run(command, check=False).returncode)
+        if outcome == "WARN":
+            print("WARN: hosted documentation findings")
+        elif outcome == "FAIL":
             status = 1
     return status

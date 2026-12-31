@@ -16,8 +16,9 @@ PYTHON
 registry=$(realpath "${FORGE_CI_REGISTRY:-$engine_dir/../repositories.toml}")
 cd "$source_dir"
 actual_version=$("$ruff" --version)
-if [[ "$actual_version" != 'ruff 0.17.6' ]]; then
-    printf 'Expected Ruff 0.17.6 at %s, got %s. Run forge-ci sync-tools.\n' "$ruff" "$actual_version" >&2
+expected_version=$("$quality_python" -I -B "$engine_dir/quality_policy.py" version ruff)
+if [[ "$actual_version" != "ruff $expected_version" ]]; then
+    printf 'Expected Ruff %s at %s, got %s. Run forge-ci sync-tools.\n' "$expected_version" "$ruff" "$actual_version" >&2
     exit 1
 fi
 if [[ -n "$repository" ]]; then

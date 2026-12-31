@@ -23,6 +23,7 @@ def test_whitespace(tmp_path: Path) -> None:
     assert check(tmp_path) == 0
     source.write_text("dirty \n", encoding="utf-8")
     assert check(tmp_path) == 1
+    assert check(tmp_path, advisory=True) == 3
     git(tmp_path, "add", "example.txt")
     assert check(tmp_path) == 1
     git(tmp_path, "commit", "-m", "Dirty")

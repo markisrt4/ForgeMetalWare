@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -48,6 +49,8 @@ def container_command(
         "PYTHONDONTWRITEBYTECODE=1",
         "--env",
         "PYTHONPATH=/engine",
+        "--env",
+        "FORGE_NATIVE_PROFILE=" + os.environ.get("FORGE_NATIVE_PROFILE", "full"),
         "--workdir",
         "/",
         image,
@@ -90,7 +93,12 @@ def validate_part(root: Path, part: str) -> int:
         selected["language"] = "python"
     elif part == "native" and language in ("c", "cpp", "mixed"):
         selected = (
-            {"schema_version": 1, "language": "cpp", "native": config.get("native")}
+            {
+                "schema_version": 1,
+                "language": "cpp",
+                "native": config.get("native"),
+                "severity": config.get("severity", {}),
+            }
             if language == "mixed"
             else config
         )
@@ -100,7 +108,10 @@ def validate_part(root: Path, part: str) -> int:
     try:
         sys.argv = ["forge-ci", "--repo", str(root), "validate"]
         if part == "native":
-            sys.argv.extend(["--profile", "full"])
+            profile = os.environ.get("FORGE_NATIVE_PROFILE", "full")
+            if profile not in {"full", "release"}:
+                raise ValueError("Invalid hosted native profile")
+            sys.argv.extend(["--profile", profile])
         return main(_config=selected)
     finally:
         sys.argv = previous
