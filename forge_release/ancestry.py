@@ -2,11 +2,12 @@
 
 import argparse
 import re
+import subprocess
 from pathlib import Path
 
 from forge_release.candidate_prepare import git
 from forge_release.discovery import ReleaseContext
-from forge_release.evidence import checkout
+from forge_release.evidence import checkout, commit_tree
 from forge_release.operations import approval
 
 
@@ -47,21 +48,29 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
         except ValueError:
             pass
         read("fetch", "--no-tags", "--no-write-fetch-head", "origin", sha)
-    if read("merge-base", local, remote) != local:
-        raise ValueError("Local source has unpublished commits; reconcile manually")
     common = read("merge-base", remote, base)
+    try:
+        equivalent = commit_tree(root, local) == commit_tree(root, remote)
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Cannot identify source trees") from exc
+    second = base
+    if read("merge-base", local, remote) != local:
+        if not equivalent or source == target or common != base:
+            raise ValueError("Local source has unpublished commits; reconcile manually")
+        second = local
+        common = read("merge-base", remote, second)
     if local == remote and common == base:
         return
-    merge = common not in {remote, base}
-    revision = base if common == remote else remote
+    merge = common not in {remote, second}
+    revision = second if common == remote else remote
     if merge:
         try:
-            tree = read("merge-tree", "--write-tree", remote, base)
+            tree = read("merge-tree", "--write-tree", remote, second)
         except ValueError as exc:
             raise ValueError("Cannot merge cleanly; reconcile conflicts manually") from exc
     else:
         tree = read("rev-parse", f"{revision}^{{tree}}")
-    push = common != base
+    push = common != second
     approval(
         args,
         {
@@ -73,6 +82,8 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
             "target": target,
             "target_revision": base,
             "merge": merge,
+            "second_parent": second if merge else None,
+            "equivalent_source": equivalent,
             "push_source": push,
             "tree": tree,
             "contract": context.contract_digest,
@@ -84,7 +95,7 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
         raise ValueError("Remote changed during reconciliation")
     if merge:
         revision = read(
-            "commit-tree", tree, "-p", remote, "-p", base, "-m", f"Merge {target} into {source}"
+            "commit-tree", tree, "-p", remote, "-p", second, "-m", f"Reconcile {source}"
         )
     if push:
         read("push", "--no-follow-tags", "origin", f"{revision}:{ref}")

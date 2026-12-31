@@ -158,6 +158,7 @@ def test_release_binding_retains_raw_policy(policy: Path, monkeypatch: pytest.Mo
     root = policy.parent
     sha = "a" * 40
     monkeypatch.setattr(evidence, "checkout", lambda root: sha)
+    monkeypatch.setattr(evidence, "commit_tree", lambda root, revision: "b" * 40)
     monkeypatch.setattr(evidence, "tooling", dict)
     monkeypatch.setattr(evidence, "interpreter", lambda root: Path(sys.executable))
     monkeypatch.setattr(

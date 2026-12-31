@@ -387,3 +387,18 @@ def test_writer_interruption(checkout: Path) -> None:
             raise KeyboardInterrupt
     with repository_writer(checkout) as recovered:
         assert recovered
+
+
+def test_content_identity(checkout: Path) -> None:
+    """Empty commits retain tree identity while tracked edits change it."""
+    from forge_release.evidence import commit_tree
+
+    original = commit_tree(checkout, git(checkout, "rev-parse", "HEAD"))
+    git(checkout, "commit", "--allow-empty", "-m", "new revision")
+    assert commit_tree(checkout, git(checkout, "rev-parse", "HEAD")) == original
+    (checkout / "new").write_text("content")
+    git(checkout, "add", "new")
+    git(checkout, "commit", "-m", "new tree")
+    assert commit_tree(checkout, git(checkout, "rev-parse", "HEAD")) != original
+    with pytest.raises(ValueError):
+        commit_tree(checkout, "HEAD")

@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import platform
+import re
 import sqlite3
 import subprocess
 import sys
@@ -138,7 +139,7 @@ def checkout(root: Path) -> str:
 
     def git(*args: str) -> str:
         return subprocess.check_output(
-            ["git", "--no-optional-locks", *args], cwd=root, text=True
+            ["git", "--no-replace-objects", "--no-optional-locks", *args], cwd=root, text=True
         ).strip()
 
     if git("status", "--porcelain", "--untracked-files=all"):
@@ -192,6 +193,21 @@ def interpreter(root: Path) -> Path:
     return python if python.exists() else selected_python(root) or Path(sys.executable)
 
 
+def commit_tree(root: Path, revision: str) -> str:
+    """Resolve an exact commit without accepting replacement objects or ref syntax."""
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("Expected a full commit revision")
+    tree = subprocess.check_output(
+        ["git", "--no-replace-objects", "show", "-s", "--format=%H:%T", revision, "--"],
+        cwd=root,
+        text=True,
+        timeout=15,
+    ).strip()
+    if not re.fullmatch(revision + ":[a-f0-9]{40}", tree):
+        raise ValueError("Invalid commit tree identity")
+    return tree.split(":")[1]
+
+
 def binding(root: Path, repository: str, sha: str) -> Record:
     """Bind a release gate to current local policy, runtime and dependency provenance."""
     from forge_core.quality_environment import repository_language
@@ -208,6 +224,7 @@ def binding(root: Path, repository: str, sha: str) -> Record:
     return {
         "repository": repository,
         "revision": sha,
+        "tree": commit_tree(root, sha),
         "profile": "release",
         "clean": True,
         "language": repository_language(root),
@@ -320,6 +337,10 @@ def verify(data: Record, expected: Record) -> None:
     ):
         raise ValueError("Missing, failed or expired qualification")
     for key, value in expected.items():
+        if key == "tree" and "tree" not in data and "derived_from" not in data:
+            # Pre-tree receipts remain usable only for their original exact revision.
+            if data.get("revision") == expected.get("revision"):
+                continue
         if data.get(key) != value:
             raise ValueError(f"Qualification {key} changed")
     check_stages(data)
