@@ -290,3 +290,48 @@ def test_recovery_retries_unchanged_remote(
     recover_candidate(checkout, "example/project", "0.12.4")
     ref = "refs/heads/release/0.12.4"
     assert git(checkout, "ls-remote", "--refs", "origin", ref) == f"{candidate}\t{ref}"
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_recovery_reconstructs_committed_receipt(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches: bool
+) -> None:
+    """Recover only a commit containing the exact authorized metadata."""
+    parent = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "switch", "-c", "release/0.12.4")
+    metadata = checkout / "pyproject.toml"
+    before = metadata.read_text()
+    after = before.replace("0.12.3", "0.12.4")
+    metadata.write_text(after)
+    git(checkout, "commit", "-am", "Candidate")
+    candidate = git(checkout, "rev-parse", "HEAD")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "push", "origin", "HEAD:refs/heads/release/0.12.4")
+    receipt = {
+        "state": "authorized",
+        "revision": parent,
+        "branch": "release/0.12.4",
+        "metadata": ["pyproject.toml"],
+        "metadata_changes": {
+            "pyproject.toml": {"before": before, "after": after if matches else before}
+        },
+    }
+    monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: receipt)
+    observations: list[str] = []
+
+    def capture(kind: str, scope: str, data: dict[str, str]) -> None:
+        assert kind == "candidate-publication"
+        assert scope == "example/project@0.12.4"
+        assert data["candidate_revision"] == candidate
+        observations.append(data["state"])
+
+    monkeypatch.setattr("forge_release.candidate_prepare.record", capture)
+    if matches:
+        recover_candidate(checkout, "example/project", "0.12.4")
+        assert observations == ["committed", "published"]
+    else:
+        with pytest.raises(ValueError, match="metadata differs from approval"):
+            recover_candidate(checkout, "example/project", "0.12.4")
+        assert not observations
