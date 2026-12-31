@@ -17,7 +17,7 @@ def central(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "engine"
     root.mkdir()
     (root / "repositories.toml").write_text("schema_version = 1\n[repositories]\n")
-    monkeypatch.setattr(onboarding_batch, "profile", lambda: {})
+    monkeypatch.setattr(onboarding_batch, "profile", dict)
     monkeypatch.setattr(onboarding_batch, "repository", lambda root: "owner/engine")
 
     def inspect(root, repository, *, branch, language_override):
