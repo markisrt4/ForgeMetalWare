@@ -377,3 +377,18 @@ consumer heads and the producer archive. Signed checkpoints preserve passes
 only for identical revisions, payloads, workflow definitions, execution
 environment and policy. Failed required gates can be retried without
 repeating earlier passes. The publication-only path enforces the same gates.
+
+## Release session display
+
+Use `forge-release release --version VERSION` or choose the release action
+in the dashboard. Both keep the same session through prerequisite reviews,
+approval, qualification, integration and hosted recovery. Review the exact
+revision and operation before confirming. Authorization never comes from
+a displayed stage. Interrupting a watch leaves the hosted run alone.
+
+Elapsed time accumulates across prompts and resumed invocations with the
+same release binding, excluding time between invocations. Current stages
+are observed again on resume. The dashboard shows the last saved activity
+and next action. JSON release results include a `session` object with
+elapsed seconds, stage states and durations, activity and recommended
+action. JSON and redirected input retain explicit authorization.

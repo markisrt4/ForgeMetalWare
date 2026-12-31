@@ -1,19 +1,22 @@
 """One bounded, restartable release interaction for the console and both dashboards."""
 
 import argparse
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
-from forge_release.discovery import BUILTIN, command_policy
+from forge_release.discovery import BUILTIN, ReleaseContext, command_policy
 from forge_release.evidence import fingerprint, latest, record
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.hosted_setup import remediate
 from forge_release.operations import ApprovalRequired
 from forge_release.profile_setup import dashboard_profile, interactive
 from forge_release.release_assets import positive
+from forge_release.release_status import ReleaseStatus
+from forge_release.session_progress import Progress
 
 MAX_CHALLENGES = 8
 
@@ -24,6 +27,7 @@ def run_session(
     prompt: Callable[[str], str] = input,
 ) -> Record | None:
     """Replay only an identical challenge in a matching interactive session."""
+    started = time.monotonic()
     root = Path.cwd()
     guided = interactive(args)
     if guided and not dashboard_profile(args, root):
@@ -40,6 +44,51 @@ def run_session(
     binding = context.describe()
     saved = latest("release-session", scope, authenticated_only=True)
     previous = saved.get("approval") if guided and saved.get("binding") == binding else None
+    prior = latest("release-progress", scope, authenticated_only=True)
+    resumed = prior.get("binding") == binding
+    display = ReleaseStatus.create(args.json, context.repository, context.revision, context.version)
+    progress = Progress(display, started, prior["progress"] if resumed else {})
+    progress.mark("Discovery", "PASS")
+    try:
+        result = _continue(request, execute, prompt, context, guided, previous, progress)
+        if result is None:
+            progress.state = "cancelled"
+            progress.action = "Repeat release when ready to continue."
+            return None
+        return progress.finish(result)
+    except (KeyboardInterrupt, EOFError) as exc:
+        progress.state = "interrupted"
+        progress.action = "Repeat release to reconcile existing work."
+        args.release_progress = progress.report()
+        if isinstance(exc, EOFError):
+            raise ValueError("Input closed. Repeat release to reconcile existing work.") from None
+        raise
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        progress.state = "blocked"
+        if isinstance(exc, PrerequisiteError):
+            progress.action = exc.finding["recommended_action"]
+        elif isinstance(exc, ApprovalRequired):
+            progress.action = "Review and explicitly authorize this operation."
+        else:
+            progress.action = "Resolve the reported blocker and repeat release."
+        args.release_progress = progress.report()
+        raise
+    finally:
+        record("release-progress", scope, {"binding": binding, "progress": progress.report()})
+
+
+def _continue(
+    request: argparse.Namespace,
+    execute: Callable[[argparse.Namespace], Record],
+    prompt: Callable[[str], str],
+    context: ReleaseContext,
+    guided: bool,
+    previous: str | None,
+    progress: Progress,
+) -> Record | None:
+    root = Path.cwd()
+    scope = f"{context.repository}@{context.version}"
+    binding = context.describe()
     request._session_approval = previous
     accepted: set[str] = set()
     corrections: set[str] = set()
@@ -59,8 +108,11 @@ def run_session(
     for _ in range(MAX_CHALLENGES):
         context.recheck(root, include_quality=True)
         try:
-            result = execute(argparse.Namespace(**vars(request)))
+            progress.mark("Recovery" if request.action != "release" else "Prerequisites")
+            with progress.operation():
+                result = execute(argparse.Namespace(**vars(request)))
         except ApprovalRequired as challenge:
+            progress.mark("Authorization")
             if not guided or not challenge.token or not challenge.plan:
                 raise
             if challenge.token in accepted:
@@ -75,7 +127,10 @@ def run_session(
             accepted.add(challenge.token)
             request.approve = challenge.token
             checkpoint("authorized")
+            progress.mark("Authorization", "PASS")
         except PrerequisiteError as blocker:
+            progress.mark("Prerequisites", "WAIT")
+            progress.action = blocker.finding["recommended_action"]
             if not guided:
                 raise
             if blocker.proposal:

@@ -15,6 +15,7 @@ from forge_release.preflight import ExistingTag, preflight, revalidate
 from forge_release.provider import GitHub
 from forge_release.qualification import qualification_plan
 from forge_release.release_status import ReleaseStatus
+from forge_release.session_progress import stage as progress_stage
 from forge_release.workflow_identity import candidate_runs, require_run
 
 
@@ -57,6 +58,7 @@ def qualify_and_integrate(
         return observe_publication(provider, sha, version, args.timeout, args.json)
     if independent and not plan["execution_supported"]:
         raise ValueError("Independent publication and certification must both be ready")
+    progress_stage("Prerequisites", "PASS")
     target, previous = plan["target"], plan["target_revision"]
     if publishing and previous == sha:
         existing = unclaimed_publication(provider, plan, independent)
@@ -72,7 +74,9 @@ def qualify_and_integrate(
             if saved_token and saved_token in {args.approve, getattr(args, "_session_approval", None)}:
                 plan = checkpoint["plan"]
                 completed = True
+    progress_stage("Authorization")
     token = approval(args, dict(plan, operation=args.action, version=version, publish=publishing))
+    progress_stage("Authorization", "PASS")
     context.recheck(Path.cwd())
     display = ReleaseStatus.create(args.json, repo, sha, version)
     if display:
@@ -88,6 +92,7 @@ def qualify_and_integrate(
         if publishing:
             display.mark(plan["publication"]["workflow"], "WAIT")
     with display.lifecycle() if display else nullcontext():
+        progress_stage("Local qualification")
         if evidence["local"] != "verified":
             if display:
                 display.mark("Local qualification", "RUN")
@@ -117,6 +122,8 @@ def qualify_and_integrate(
             display.mark(
                 "Local qualification", "CACHED PASS" if evidence["local"] == "verified" else "PASS"
             )
+        progress_stage("Local qualification", "PASS")
+        progress_stage("Hosted qualification")
         numbers: list[int] = []
         for stage in evidence["hosted"]:
             workflow = stage["workflow"]
@@ -165,6 +172,7 @@ def qualify_and_integrate(
         for workflow, number in zip(plan["qualification"], numbers, strict=True):
             gate(provider, number, repo, sha, branch, workflow)
         save_phase("qualification", plan, approval=token, runs=numbers)
+        progress_stage("Hosted qualification", "PASS")
         if "consumer_qualification" in plan:
             from forge_release.downstream import check_consumers
 
@@ -177,6 +185,7 @@ def qualify_and_integrate(
         if display:
             display.mark(f"{target} integration", "RUN")
             display.announce()
+        progress_stage("Integration")
         if previous != sha:
             require_checks(provider, plan)
             if (
@@ -191,6 +200,7 @@ def qualify_and_integrate(
         if provider.branch_revision(target) != sha:
             raise ValueError("Integration not confirmed")
         save_phase("integration", plan, approval=token, runs=numbers)
+        progress_stage("Integration", "PASS")
         if display:
             display.mark(f"{target} integration", "PASS")
         if publishing:
@@ -210,6 +220,7 @@ def publish_and_certify(
     display: ReleaseStatus | None,
 ) -> Record:
     """Execute the integrated plan with either embedded or separate certification."""
+    progress_stage("Publication")
     workflow = plan["publication"]["workflow"]
     certification = plan["certification"]["workflow"]
     existing = unclaimed_publication(provider, plan, context.contract_source != BUILTIN)

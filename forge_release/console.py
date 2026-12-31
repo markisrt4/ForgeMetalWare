@@ -422,6 +422,8 @@ def console(arguments: list[str]) -> int:
             print(outcome_detail(outcome), file=sys.stderr)
         return outcome.status
     except KeyboardInterrupt:
+        if args.action == "release" and args.json:
+            print(json.dumps({"state": "interrupted", "session": getattr(args, "release_progress", {})}))
         return 130
     except (
         OSError,
@@ -436,6 +438,8 @@ def console(arguments: list[str]) -> int:
             record("failure", args.repository, {"action": args.action, "error": message})
         if args.json:
             failure: Record = {"state": "failed", "error": message}
+            if args.action == "release" and hasattr(args, "release_progress"):
+                failure["session"] = args.release_progress
             if isinstance(exc, PrerequisiteError):
                 failure["prerequisite"] = exc.finding
             print(json.dumps(failure))

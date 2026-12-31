@@ -26,7 +26,6 @@ from forge_core.redaction import sanitize
 from forge_release.console import execute, options
 from forge_release.overview import release_overview
 from forge_release.selection import dispatch_menu, select_target
-from forge_release.session import run_session
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
 LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
@@ -320,9 +319,11 @@ class ReleaseView(LiveReport):
 
 def release_menu(args: argparse.Namespace) -> None:
     """Continue the selected release through the shared session."""
-    result = run_session(args, execute, input)
-    if result is not None:
-        print("\n".join(report_lines(result)))
+    from rich.console import Console
+
+    from forge_release.simple_ui import start_release
+
+    start_release(args, Console())
 
 
 def dashboard(args: argparse.Namespace) -> int:

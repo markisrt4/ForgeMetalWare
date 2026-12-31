@@ -151,11 +151,13 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
     """Resolve local trust before dashboard reads, isolating enrollment approval."""
     if not interactive(args):
         return True
-    path = root / FILENAME
-    if args.action == "advanced-dashboard" and not (path.exists() or path.is_symlink()):
-        choose(args, root)
-        return True
-    repo = origin(root)
+    try:
+        repo = origin(root)
+    except ValueError:
+        if args.action == "advanced-dashboard" and args.repository:
+            choose(args, root)
+            return True
+        raise
     if args.repository and args.repository != repo:
         if args.action == "advanced-dashboard":
             choose(args, root)

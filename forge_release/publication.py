@@ -13,6 +13,7 @@ from forge_release.evidence import database, existing_database, record, require_
 from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub, request
 from forge_release.release_status import ReleaseStatus
+from forge_release.session_progress import stage as progress_stage
 from forge_release.workflow_identity import require_run
 
 
@@ -224,6 +225,7 @@ def finish_publication(
     provider: GitHub, report: Record, timeout: int, plain: bool, display: ReleaseStatus | None
 ) -> Record:
     """Require both synchronization and certification before reporting success."""
+    progress_stage("Publication")
     number = report["run_id"]
     observed = monitor(
         provider,
@@ -269,6 +271,9 @@ def finish_publication(
             report[name] = "verified" if passed else "unverified"
         if not checked["jobs"]:
             raise ValueError("Release workflow changed during certification")
+        if report["publish"] == "verified":
+            progress_stage("Publication", "PASS")
+            progress_stage("Certification")
         if report["publish"] == "verified" and report["certify"] != "verified":
             observed["recovery"] = (
                 f"Preserve published assets. Use resume-certification --version {report['version']} "

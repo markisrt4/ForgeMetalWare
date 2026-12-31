@@ -12,6 +12,7 @@ from forge_release.product_publication import observe_run, publication_scope
 from forge_release.provider import GitHub
 from forge_release.readiness import workflow_plan
 from forge_release.release_assets import positive, verify_assets
+from forge_release.session_progress import stage
 from forge_release.workflow_identity import candidate_runs
 
 
@@ -72,6 +73,8 @@ def reconcile_published(provider: GitHub, context: ReleaseContext, saved: Record
     prior.pop("observed", None)
     if prior and prior != assets:
         raise ValueError("Previously verified release or asset identity changed")
+    stage("Publication", "PASS")
+    stage("Certification")
     result.update(assets, publication="publication-verified", stage="certification")
     candidates = candidate_runs(provider, plan, "certification")
     if not candidates:

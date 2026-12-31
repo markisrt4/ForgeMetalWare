@@ -21,6 +21,7 @@ from forge_core.lifecycle import StageEvent, Timeline, hosted_seconds, live_sess
 from forge_core.redaction import sanitize
 from forge_release.consumer_progress import ConsumerProgress, coverage_lines
 from forge_release.provider import Provider
+from forge_release.session_progress import Progress, current
 
 STYLES = theme.STATUS_STYLES
 LABELS = {
@@ -67,6 +68,7 @@ class ReleaseStatus:
         self.scopes: dict[int, ConsumerProgress] = {}
         self.timeline = Timeline()
         self.live: Live | None = None
+        self.progress: Progress | None = None
         self.started = time.monotonic()
         self.updated: float | None = None
 
@@ -77,6 +79,9 @@ class ReleaseStatus:
         """Leave JSON, CI and noninteractive modes untouched."""
         from forge_core.terminal import enabled
 
+        owner = current.get()
+        if owner and owner.display and owner.display.repository == repository and not plain:
+            return owner.display
         if plain or not enabled():
             return None
         try:
@@ -166,6 +171,13 @@ class ReleaseStatus:
         body.append(
             f"Elapsed {now - self.started:.0f}s | Updated {updated}\n", style=theme.SECONDARY
         )
+        if self.progress:
+            report = self.progress.report()
+            if report["activity"]:
+                body.append(f"Now  {safe(report['activity'])}\n", style=theme.PRIMARY)
+            done = [row["name"] for row in report["stages"] if row["state"] == "PASS"]
+            if done:
+                body.append("Done  " + " · ".join(done) + "\n", style=theme.SUCCESS)
         if self.phases:
             done_phases = theme.completed_count(self.phases.values())
             body.append(
@@ -228,9 +240,9 @@ class ReleaseStatus:
         if self.hidden_runs:
             body.append(f"\n+{self.hidden_runs} additional monitored runs", style=theme.SECONDARY)
 
-        for phase, state in self.phases.items():
+        for phase, state in self.phases.copy().items():
             body.append(f"\n{state:4} ", style=STYLES.get(state, theme.SECONDARY))
-            body.append(label(phase), style=theme.PRIMARY if state == "RUN" else theme.BODY)
+            body.append(safe(label(phase)), style=theme.PRIMARY if state == "RUN" else theme.BODY)
             if phase in self.timeline.starts or phase in self.timeline.finished:
                 body.append(f" {self.timeline.elapsed(phase, now):.1f}s")
         title = Text(
@@ -288,6 +300,9 @@ class ReleaseStatus:
     @contextmanager
     def lifecycle(self) -> Iterator[None]:
         """Own a single terminal display across all release phases."""
+        if self.live is not None:
+            yield
+            return
         from rich.live import Live
 
         from forge_core.terminal import dashboard, enabled

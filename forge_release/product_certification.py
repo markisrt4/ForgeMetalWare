@@ -23,6 +23,7 @@ from forge_release.provider import GitHub
 from forge_release.published_recovery import reconcile_published
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
+from forge_release.session_progress import stage as progress_stage
 from forge_release.workflow_identity import candidate_runs, correlated_runs
 
 
@@ -38,6 +39,8 @@ def certify_product(
     """Dispatch once or reconcile only the exact version reservation."""
     if publication["publication"] != "publication-verified":
         return publication
+    progress_stage("Publication", "PASS")
+    progress_stage("Certification")
     plan = publication["plan"]
     if any(plan[k] != v for k, v in context.describe().items()) or not plan["certification_ready"]:
         raise ValueError("Publication policy differs from certification candidate")
@@ -189,10 +192,12 @@ def resume_product(
             r["tag_name"] == plan["tag"] and r.get("published_at") and not r.get("draft")
             for r in provider.releases()
         ):
+            progress_stage("Recovery")
             return reconcile_published(provider, context, saved)
         if not saved:
             return None
         raise ValueError("Existing publication belongs to another release candidate")
+    progress_stage("Recovery")
     published = observe_product(provider, context.version, args.timeout, args.json)
     if args.action == "resume-certification" and published.get("run_id") != args.run[0]:
         raise ValueError("Original publication run differs from requested recovery")

@@ -80,6 +80,14 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         else theme.WARNING
     )
     body = Text(f"Release status: {safe(state)}", style=style)
+    session = result.get("session")
+    if isinstance(session, dict):
+        done = [safe(row["name"]) for row in session["stages"] if row["state"] == "PASS"]
+        body.append(f"\nElapsed {session['elapsed']:.1f}s", style=theme.SECONDARY)
+        if done:
+            body.append("\nDone  " + " · ".join(done), style=theme.SUCCESS)
+        if session["recommended_action"] and not result.get("recovery"):
+            body.append("\nNext  " + safe(session["recommended_action"]), style=theme.PRIMARY)
     if stage := result.get("stage"):
         body.append(f"\nStage: {safe(label(str(stage)))}", style=theme.BODY)
     if error := result.get("error"):
@@ -154,6 +162,15 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         except (OSError, ValueError, KeyError):
             releases = []
         status = snapshot(context, provider, releases)
+        saved = latest(
+            "release-progress", f"{context.repository}@{version}", authenticated_only=True
+        )
+        if saved.get("binding") == context.describe():
+            progress = saved["progress"]
+            status["session"] = f"{progress['state']} · {progress['elapsed']:.1f}s"
+            if progress["activity"]:
+                status["session"] += " · " + progress["activity"]
+            status["next"] = progress["recommended_action"]
         content = Text(style=theme.BODY)
         content.append(f"Product: {args.repository}\n", style=f"bold {theme.BODY}")
         content.append(f"Profile: {selected} | Engine: {policy.get('distribution', 'local')}\n")
@@ -164,6 +181,8 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             + "\n"
         )
         for key in (
+            "session",
+            "next",
             "workflow readiness",
             "checkout qualification",
             "historical qualification",
@@ -202,7 +221,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
                 content,
                 title=Text("Forge Release", style=theme.TITLE),
                 border_style=theme.BORDER,
-                padding=(1, 2),
+                padding=(0, 0) if console.width < 60 else (1, 2),
             )
         )
         try:
