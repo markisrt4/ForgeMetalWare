@@ -149,6 +149,7 @@ def submit_workflow(
     *,
     authorized_job: Record | None = None,
     approved_workflow: Record | None = None,
+    published_revision: str | None = None,
 ) -> Record:
     """Reserve before dispatch and reconcile uncertain outcomes without retrying writes."""
     repo, sha = args.repository, args.revision
@@ -207,6 +208,27 @@ def submit_workflow(
             raise ValueError("Qualification source moved before dispatch")
         if "request_id" in values:
             values["request_id"] = correlation
+        if published_revision is not None:
+            if (
+                args.action != "resume-certification"
+                or args.workflow != "resume-release.yml"
+                or provider.revision(args.branch) != sha
+                or provider.revision("tags/v" + args.version) != published_revision
+            ):
+                raise ValueError("Recovery identity changed before dispatch")
+            record(
+                "certification-request",
+                f"{repo}@{args.version}/{args.run[0]}",
+                {
+                    "operation": operation,
+                    "approval": args.approve,
+                    "request": correlation,
+                    "retry_run": args.retry_run,
+                    "published_revision": published_revision,
+                    "owner_id": key.installation_id,
+                    "repository_id": key.repository_id,
+                },
+            )
         record("dispatch", repo, dict(operation, request=correlation, state="pending"))
         return provider.dispatch(args.workflow, args.branch, values)
 

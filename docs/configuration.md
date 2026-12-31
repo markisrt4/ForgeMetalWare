@@ -301,3 +301,9 @@ use `forge-release resume-certification --version X.Y.Z --run PACKAGE_RUN_ID`
 with the original profile. Recovery checks the successful publication job
 and both inventories before certification. Only a confirmed latest failed
 recovery permits `--retry-run`. Preserve all published assets.
+
+If a recovery dispatch loses its response, repeat the original
+`resume-certification` command. Forge reconciles the signed authorization,
+tenant and SQLite reservation against the exact run title and engine revision.
+Missing hosted evidence stays pending. Conflicting evidence stops recovery.
+An existing request can be observed again without authorizing another write.

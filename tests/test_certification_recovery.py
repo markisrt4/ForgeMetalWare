@@ -159,3 +159,61 @@ def test_history_prevents_duplicate_recovery(
     with pytest.raises(ValueError, match=message):
         resume_certification(provider, args, {"distribution": REPO})
     submit.assert_not_called()
+
+
+def test_lost_recovery_response_reattaches_without_dispatch(tmp_path, monkeypatch) -> None:
+    """Reconcile an approved but interrupted dispatch against exact hosted history."""
+    from forge_release.evidence import latest
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    provider, args = setup_recovery()
+    tenant = {"full_name": REPO, "id": 2, "owner": {"id": 1}}
+    provider.identity.return_value = tenant
+    provider.dispatch.side_effect = OSError("response lost")
+    schema = {
+        "definition_sha": "d" * 40,
+        "inputs": {
+            "request_id": {},
+            "certification_only": {"type": "boolean"},
+            "version": {},
+            "certification_run_id": {},
+        },
+    }
+    monkeypatch.setattr("forge_release.operations.workflow_schema", Mock(return_value=schema))
+    policy = {"distribution": REPO}
+    with pytest.raises(ApprovalRequired) as challenge:
+        resume_certification(provider, args, policy)
+    _, args = setup_recovery()
+    args.approve = challenge.value.token
+    assert resume_certification(provider, args, policy)["state"] == "pending"
+    token = latest("certification-request", REPO + "@0.12.5/42")["request"]
+    original = provider.run.return_value
+    recovery = {
+        **original,
+        "id": 45,
+        "repository": tenant,
+        "head_repository": tenant,
+        "head_sha": MAIN,
+        "path": ".github/workflows/resume-release.yml",
+        "display_title": f"Resume release / certification / 0.12.5 / 42 / initial / {token}",
+        "conclusion": "success",
+    }
+    provider.run.side_effect = lambda number: original if number == 42 else recovery
+    provider.history.return_value = [recovery]
+    provider.definition.return_value = schema
+    jobs = provider.jobs.return_value
+    provider.jobs.side_effect = lambda number: (
+        jobs if number == 42 else [dict(jobs[0], name="rollout", run_id=45)]
+    )
+    monkeypatch.setattr(
+        "forge_release.certification_recovery.monitor", Mock(return_value={"state": "verified"})
+    )
+    _, args = setup_recovery()
+    assert resume_certification(provider, args, policy)["certification"] == "verified"
+    assert latest("publication", REPO)["recovery_run"] == 45
+    provider.dispatch.assert_called_once()
+    provider.history.return_value.append(dict(recovery, id=46))
+    _, args = setup_recovery()
+    with pytest.raises(ValueError, match="Conflicting"):
+        resume_certification(provider, args, policy)
+    provider.dispatch.assert_called_once()

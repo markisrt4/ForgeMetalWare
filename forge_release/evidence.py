@@ -38,7 +38,13 @@ def reserve(token: str) -> None:
             raise ValueError("Operation already requested. Inspect current status")
 
 
-_RECEIPTS = {"publication", "product-approval", "product-publication", "product-verified"}
+_RECEIPTS = {
+    "publication",
+    "product-approval",
+    "product-publication",
+    "product-verified",
+    "certification-request",
+}
 
 
 def receipt_signature(kind: str, scope: str, body: Record, key: bytes) -> str:
@@ -98,6 +104,8 @@ def latest(kind: str, scope: str) -> Record:
                 if not hmac.compare_digest(head[0], receipt_signature(kind, scope, body, key)):
                     raise ValueError("Release receipt authentication failed")
                 authenticated = True
+        if kind == "certification-request" and row and not authenticated:
+            raise ValueError("Unauthenticated certification request")
         if kind in _RECEIPTS and body.pop("_authenticated", False) and not authenticated:
             raise ValueError("Missing authenticated release receipt")
         return body
