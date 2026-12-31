@@ -1,10 +1,11 @@
 """Prepare reviewable, manual-first registry enrollment changes."""
 
 import json
+import os
 import re
 import tomllib
-from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from forge_ci.registry import static_profile, valid_repository
@@ -103,7 +104,7 @@ def render(name: str, entry: dict[str, Any]) -> str:
 def propose(
     registry: Path, entries: dict[str, dict[str, Any]], *, apply: bool = False
 ) -> tuple[str, bool]:
-    """Review the complete delta before creating one exclusive proposal."""
+    """Extend a generated proposal without modifying the live registry."""
     if registry.is_symlink():
         raise ValueError("Registry must not be a symlink")
     original = registry.read_bytes()
@@ -113,40 +114,58 @@ def propose(
     live = config["repositories"]
     if not isinstance(live, dict):
         raise ValueError("Invalid registry")
-    known = {key.casefold(): key for key in live}
-    additions = ""
-    for name, entry in sorted(entries.items()):
-        if not valid_repository("owner/" + name) or entry.get("enabled") is not False:
-            raise ValueError("Invalid disabled proposal")
-        if name.casefold() in known:
-            if known[name.casefold()] != name or live.get(name) != entry:
-                raise ValueError("Existing enrollment differs; review manually")
-            continue
-        known[name.casefold()] = name
-        additions += render(name, entry)
-    if not additions:
-        return "", False
-    candidate = original + (b"" if original.endswith(b"\n") else b"\n") + additions.encode()
-    if tomllib.loads(candidate.decode())["repositories"] != live | entries:
-        raise ValueError("Generated enrollment mismatch")
     output = registry.with_name(registry.name + ".onboarding")
     if output.is_symlink() or (output.exists() and not output.is_file()):
         raise ValueError("Onboarding proposal must not be a symlink or special file")
-    if output.exists():
-        if output.read_bytes() != candidate:
-            raise ValueError("Existing onboarding proposal differs")
+    previous = output.read_bytes() if output.exists() else None
+    prefix = original + (b"" if original.endswith(b"\n") else b"\n")
+    pending: dict[str, Any] = {}
+    if previous is not None:
+        if not previous.startswith(prefix):
+            raise ValueError("Existing onboarding proposal differs from live registry")
+        proposed = tomllib.loads(previous.decode())
+        pending = {key: value for key, value in proposed["repositories"].items() if key not in live}
+        if (
+            proposed != (config | {"repositories": live | pending})
+            or previous != prefix + "".join(render(k, v) for k, v in pending.items()).encode()
+        ):
+            raise ValueError("Existing onboarding proposal differs from generated enrollment")
+    known = {key.casefold(): key for key in live}
+    for name, entry in [*pending.items(), *entries.items()]:
+        if (
+            not valid_repository("owner/" + name)
+            or entry.get("enabled") is not False
+            or entry.get("agent_dispatch") is not False
+        ):
+            raise ValueError("Invalid disabled proposal")
+        if name.casefold() in known:
+            if known[name.casefold()] != name or (live | pending).get(name) != entry:
+                raise ValueError("Existing enrollment differs; review manually")
+        known[name.casefold()] = name
+    merged = pending | {name: entry for name, entry in entries.items() if name not in live}
+    additions = "".join(render(name, entry) for name, entry in sorted(merged.items()))
+    if not additions:
+        return "", False
+    candidate = prefix + additions.encode()
+    if tomllib.loads(candidate.decode()) != (config | {"repositories": live | merged}):
+        raise ValueError("Generated enrollment mismatch")
+    if candidate == previous or not apply:
         return additions, False
-    if not apply:
-        return additions, False
-    with ExitStack() as rollback:
-        with output.open("xb") as stream:
-            rollback.callback(output.unlink, missing_ok=True)
-            stream.write(candidate)
-        for name in entries:
-            static_profile(output, name)
+    with TemporaryDirectory(prefix=".onboarding-", dir=registry.parent) as directory:
+        staged = Path(directory) / registry.name
+        staged.write_bytes(candidate)
+        for name in merged:
+            static_profile(staged, name)
         if registry.is_symlink() or registry.read_bytes() != original:
             raise ValueError("Registry changed during onboarding")
-        rollback.pop_all()
+        if output.is_symlink() or (output.exists() and not output.is_file()):
+            raise ValueError("Onboarding proposal changed during onboarding")
+        if (output.read_bytes() if output.exists() else None) != previous:
+            raise ValueError("Onboarding proposal changed during onboarding")
+        if previous is None:
+            os.link(staged, output)
+        else:
+            os.replace(staged, output)
     return additions, True
 
 
