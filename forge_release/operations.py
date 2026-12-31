@@ -88,6 +88,8 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 f"Source {request.get('source')} @ {request.get('revision')}\n"
                 + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
             )
+        if args.action == "prepare-candidate":
+            challenge.plan = json.dumps(request, indent=2, sort_keys=True)
         if args.action == "resume-certification":
             challenge.plan = (
                 f"Recover certification for {args.repository} v{args.version} "
