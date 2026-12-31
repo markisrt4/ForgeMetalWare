@@ -169,7 +169,8 @@ def test_local_launcher_ignores_host(source: Path, monkeypatch: pytest.MonkeyPat
             bootstrap.local_command(source, ["forge-release", "contract"])
         assert stopped.value.code == 7
         assert call.call_args.args[:2] == (
-            str(python), [str(python), "-I", "-m", "forge_ci.release", "contract"]
+            str(python),
+            [str(python), "-I", "-m", "forge_ci.release", "contract"],
         )
         env = call.call_args.args[2]
     else:
