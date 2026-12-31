@@ -6,6 +6,37 @@ batches, review the changes and batch related corrections before requesting
 user validation. Separate release blockers from optional improvements.
 Defer unrelated work, cosmetic changes and speculative refactoring.
 
+### Contributor quality and evidence
+
+Apply ORC's Law: inspect, reuse, extend; commonize before specializing.
+Before proposing changes, inspect the existing repository instructions,
+implementation, relevant branches, quality configuration and actual
+dependency interfaces. Use observed environment evidence for commands;
+do not assume executable locations, versions or available capabilities.
+
+Before committing Python changes, review production code and tests against
+the repository's Ruff and strict mypy policies, including formatting, imports,
+annotations, optional values and dependency types. For native changes,
+respect configured formatting, static analysis, naming and compiler policies.
+Preserve architectural boundaries. Do not weaken gates or introduce
+suppressions merely to make a change pass.
+
+Review the complete diff and branch revision before authorized publication.
+Keep related implementation and regression tests together. Verify the pushed
+revision and changes afterward. When execution is unavailable, perform a
+source-level compliance review and explicitly identify unexecuted checks.
+Do not represent inspection as successful tool execution.
+
+Own and consolidate corrections to contributor-introduced defects. Correct
+them directly within authorized scope when possible rather than transferring
+mechanical cleanup to the maintainer. Avoid overwriting external edits or
+requesting repeated full qualification for isolated corrections. Preserve
+maintainer ownership of independent acceptance and release qualification.
+
+Do not invoke Codex, escalate thinking effort, merge, publish releases or
+dispatch hosted CI without maintainer authorization. Use TMPDIR for temporary
+artifacts rather than HOME.
+
 ### Mandatory Forge-first execution
 
 Use Forge DevCore as the authoritative interface for supported repository
