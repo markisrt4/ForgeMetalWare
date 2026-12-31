@@ -66,6 +66,9 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
         if pin := plan.get("release_pin"):
             lines.append(f"  Distribution  {pin['repository']} v{pin['version']} ({plan['pin_source']})")
             lines.append(f"  SHA256SUMS    {pin['manifest']}")
+            if installed := plan.get("installed_runtime_version"):
+                note = " (differs from target)" if installed != pin["version"] else ""
+                lines.append(f"  Runtime channel  v{installed}{note}")
         lines.append("  Workflows     " + (", ".join(plan.get("workflows", [])) or "none"))
         if not args.preflight:
             if plan.get("workflow_action"):
