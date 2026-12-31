@@ -1,0 +1,80 @@
+"""Exercise version preparation within a unified release session."""
+
+import argparse
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from forge_release import session
+from forge_release.operations import ApprovalRequired
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_version_transition_continues_session(
+    monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    """Bind continuation to the published revision only after explicit approval."""
+    args = argparse.Namespace(
+        profile="techforge",
+        repository="example/project",
+        version="0.12.13",
+        branch="release/0.12.13",
+        revision="a" * 40,
+        approve=None,
+        json=True,
+    )
+    initial = Mock(version="0.12.12", contract_source=session.BUILTIN)
+    context = Mock(
+        version="0.12.13",
+        repository=args.repository,
+        revision="b" * 40,
+        profile_name=args.profile,
+    )
+    context.describe.return_value = {}
+    monkeypatch.setattr(session, "interactive", lambda request: True)
+    monkeypatch.setattr(session, "dashboard_profile", lambda request, root: True)
+    monkeypatch.setattr(session, "resolve", lambda *values: initial)
+    challenge = ApprovalRequired("Review candidate", "candidate-token")
+    challenge.plan = "Exact metadata changes"
+    calls: list[str | None] = []
+
+    def prepare(
+        request: argparse.Namespace, root: Path, *, publish: bool = False
+    ) -> dict[str, str]:
+        assert publish
+        assert request.action == "prepare-candidate"
+        assert request.version == "0.12.13"
+        calls.append(request.approve)
+        if request.approve is None:
+            raise challenge
+        assert request.approve == challenge.token
+        return {"branch": args.branch, "candidate_revision": context.revision}
+
+    def discover(request: argparse.Namespace, root: Path, has_contract: bool) -> tuple:
+        assert request.revision == context.revision
+        assert request.branch == args.branch
+        assert request.approve is None
+        return context, {}
+
+    monkeypatch.setattr(session, "prepare_candidate", prepare)
+    monkeypatch.setattr(session, "command_policy", discover)
+    monkeypatch.setattr(session, "latest", lambda *values, **options: {})
+    monkeypatch.setattr(session, "record", Mock())
+    monkeypatch.setattr(session.ReleaseStatus, "create", Mock())
+    progress = Mock()
+    progress.finish.return_value = {"state": "completed"}
+    monkeypatch.setattr(session, "Progress", Mock(return_value=progress))
+    continuation = Mock(return_value={"state": "completed"})
+    monkeypatch.setattr(session, "_continue", continuation)
+    execute = Mock()
+    result = session.run_session(args, execute, lambda message: "y" if approved else "n")
+    if approved:
+        assert result == {"state": "completed"}
+        assert calls == [None, challenge.token]
+        continuation.assert_called_once()
+        assert continuation.call_args.args[0].revision == context.revision
+    else:
+        assert result is None
+        assert calls == [None]
+        continuation.assert_not_called()
