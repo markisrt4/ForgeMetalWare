@@ -304,3 +304,25 @@ and `[release_dependencies]` (consumer to providers). For example,
 Consumers of Earth remain affected even if Earth is ignored. Forge rejects
 cycles, unknown endpoints and policies outside the affected graph.
 The existing DevCore synchronization job remains separate.
+
+### Isolated candidate inputs
+
+Upload the exact declared payload files at the root of one Actions artifact
+from the producer qualification workflow. Forge authenticates the first
+attempt, archive digest and inventory before generating local provenance.
+No candidate archive paths are extracted directly on the host.
+
+For each active consumer set `native_execution` to an approved Docker or
+Podman GHCR digest in its registry entry. Preload the image with a Forge
+runtime in a virtual environment, Git and all offline dependencies. Add
+`candidate = { artifact = "sdk", package = "MathForge" }` to libEarthForge.
+The SDK tar.gz must contain a CMake prefix, with no links. The build must
+resolve MathForge_DIR inside that prefix. For a wheel, use its distribution
+name. Forge checks the installed archive digest before and after validation.
+Optional `graphics = true` checks forge-platform runtime and development
+prerequisites without installing system packages.
+
+Each invocation fetches an exact consumer commit into temporary storage.
+Only the bare source, worker and verified inputs are mounted read-only.
+Provisioning and release validation run offline inside a disposable container.
+No consumer checkout, dependency pin or remote ref is updated.

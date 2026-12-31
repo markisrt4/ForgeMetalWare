@@ -39,22 +39,10 @@ def execution_policy(registry: Path, repository: str) -> tuple[str, str]:
     return runtime, image
 
 
-def container_command(
-    runtime: str,
-    image: str,
-    root: Path,
-    engine: Path,
-    output: Path,
-    target: Path,
-    name: str,
-) -> list[str]:
-    """Construct a bounded, credential-free native validation command."""
+def isolated_command(runtime: str, name: str) -> list[str]:
+    """Shared resource and isolation boundary for offline qualification."""
     if runtime not in ("docker", "podman"):
         raise ValueError("Unsupported OCI runtime")
-    for path in (root, engine, output, target):
-        if not path.is_absolute() or any(char in str(path) for char in ",\n"):
-            raise ValueError("Unsafe mount path")
-    destination = Path("/workspace") / target.relative_to(root)
     identity = (
         ["--userns=keep-id"] if runtime == "podman" else ["--user", f"{os.getuid()}:{os.getgid()}"]
     )
@@ -75,6 +63,27 @@ def container_command(
         "--tmpfs",
         "/tmp:rw,nosuid,nodev,size=512m",
         *identity,
+    ]
+
+
+def container_command(
+    runtime: str,
+    image: str,
+    root: Path,
+    engine: Path,
+    output: Path,
+    target: Path,
+    name: str,
+) -> list[str]:
+    """Construct a bounded, credential-free native validation command."""
+    if runtime not in ("docker", "podman"):
+        raise ValueError("Unsupported OCI runtime")
+    for path in (root, engine, output, target):
+        if not path.is_absolute() or any(char in str(path) for char in ",\n"):
+            raise ValueError("Unsafe mount path")
+    destination = Path("/workspace") / target.relative_to(root)
+    return [
+        *isolated_command(runtime, name),
         "--mount",
         f"type=bind,src={root},dst=/workspace,readonly",
         "--mount",
@@ -145,7 +154,9 @@ def validate_part(root: Path, part: str) -> int:
         sys.argv = previous
 
 
-def execute_container(command: list[str], runtime: str, name: str, *, timeout: int = 1500) -> int:
+def execute_container(
+    command: list[str], runtime: str, name: str, *, timeout: int = 1500, quiet: bool = False
+) -> int:
     """Execute a container and verify its removal on every exit path."""
     previous = signal.getsignal(signal.SIGTERM)
 
@@ -154,6 +165,11 @@ def execute_container(command: list[str], runtime: str, name: str, *, timeout: i
 
     signal.signal(signal.SIGTERM, interrupt)
     try:
+        if quiet:
+            return subprocess.run(
+                command, check=False, timeout=timeout, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode
         return subprocess.run(command, check=False, timeout=timeout).returncode
     finally:
         signal.signal(signal.SIGTERM, previous)
