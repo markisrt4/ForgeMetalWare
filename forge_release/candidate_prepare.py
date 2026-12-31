@@ -172,10 +172,6 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
             root, expected, tags, revision, branch if context else "", base if context else ""
         )
 
-    if context:
-        from forge_release.ancestry import reconcile
-
-        reconcile(root, args, context)
     remote = remote_state()
     updated = update_version(original, key, current, version)
     artifacts = {manifest: (original, updated)}

@@ -8,7 +8,6 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.quality_environment import repository_language
 from forge_core.sqlite_store import SQLiteExecutionStore
-from forge_release.ancestry import ReconciliationRequired
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import adapters, checkout, existing_database
 from forge_release.hosted_readiness import PrerequisiteError, hosted_plan, inspecting
@@ -80,12 +79,12 @@ def preflight(
             "Repository push permission", "blocked", "Review repository status and operator access"
         )
     if not branch or not revision or provider.branch_revision(branch) != revision:
-        raise ReconciliationRequired("Source branch is missing or has moved")
+        raise ValueError("Source branch is missing or has moved")
     previous = provider.branch_revision(target)
     plan = context.binding(previous)
     comparison = request(f"{provider.base}/compare/{previous}...{revision}")
     if comparison.get("status") != ("identical" if previous == revision else "ahead"):
-        raise ReconciliationRequired(
+        raise ValueError(
             f"Cannot fast-forward {target}: "
             f"{comparison.get('behind_by', '?')} target-only commits; "
             "reconcile the source branch before qualification"

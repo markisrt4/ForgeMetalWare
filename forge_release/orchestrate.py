@@ -6,7 +6,6 @@ from pathlib import Path
 
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
-from forge_release.ancestry import ReconciliationRequired, reconcile
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import checkout, require_local, validate
 from forge_release.hosted_readiness import require_checks
@@ -51,9 +50,6 @@ def qualify_and_integrate(
     version = context.version
     try:
         plan = preflight(provider, policy, branch, sha, context=context)
-    except ReconciliationRequired:
-        reconcile(Path.cwd(), args, context)
-        raise
     except ExistingTag:
         if independent or not publishing:
             raise
