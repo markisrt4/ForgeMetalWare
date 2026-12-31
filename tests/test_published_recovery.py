@@ -17,7 +17,11 @@ def test_platform_040(monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
     sha = "25627fcbb2b77de5ecd8026b4b6e580027db7133"
     context = Mock(repository=repo, revision=sha, version="0.4.0")
     plan = dict(
-        repository=repo, revision=sha, version="0.4.0", tag="v0.4.0", target="main",
+        repository=repo,
+        revision=sha,
+        version="0.4.0",
+        tag="v0.4.0",
+        target="main",
         publication={"workflow": "publish-release.yml"},
         certification={"workflow": "certify-release.yml", "job": "certify"},
     )
@@ -33,38 +37,55 @@ def test_platform_040(monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
     rows = {}
     workflows = {}
     for role, number, token in [
-        ("publication", publish, publication), ("certification", certify, certification)
+        ("publication", publish, publication),
+        ("certification", certify, certification),
     ]:
         name = plan[role]["workflow"]
         workflows[name] = dict(id=number, correlated=True, requirements={})
         rows[number] = dict(
-            id=number, repository=tenant, head_repository=tenant, workflow_id=number,
-            event="workflow_dispatch", path=".github/workflows/" + name, run_attempt=1,
-            actor={"login": "markisrt4"}, head_sha=sha, head_branch="main",
-            display_title=f"Forge {role} / {token}", status="completed", conclusion="success",
-            created_at="2026-01-02", updated_at="2026-01-01",
+            id=number,
+            repository=tenant,
+            head_repository=tenant,
+            workflow_id=number,
+            event="workflow_dispatch",
+            path=".github/workflows/" + name,
+            run_attempt=1,
+            actor={"login": "markisrt4"},
+            head_sha=sha,
+            head_branch="main",
+            display_title=f"Forge {role} / {token}",
+            status="completed",
+            conclusion="success",
+            created_at="2026-01-02",
+            updated_at="2026-01-01",
         )
     host.run.side_effect = rows.__getitem__
-    host.runs.side_effect = lambda branch, revision, name: [
-        rows[workflows[name]["id"]]
-    ] * (2 if scenario == "ambiguous" else 1)
+    host.runs.side_effect = lambda branch, revision, name: (
+        [rows[workflows[name]["id"]]] * (2 if scenario == "ambiguous" else 1)
+    )
     host.jobs.return_value = [
         dict(name="certify", run_id=certify, status="completed", conclusion="success")
     ]
     assets = dict(release_id=504891724, assets=[{"id": "sdk"}], provenance={"sha256": "a" * 64})
     evidence = dict(
         plan=dict(plan, workflows=workflows, repository_id=2, owner_id=1),
-        request=certification, run_id=None,
+        request=certification,
+        run_id=None,
         binding=dict(
-            publication_run=publish, publication_request=publication,
-            provenance_sha256="a" * 64, release_id=504891724, assets=assets["assets"],
+            publication_run=publish,
+            publication_request=publication,
+            provenance_sha256="a" * 64,
+            release_id=504891724,
+            assets=assets["assets"],
         ),
     )
     monkeypatch.setattr("forge_release.product_certification.latest", Mock(return_value={}))
     monkeypatch.setattr(recovery, "latest", Mock(return_value={}))
     monkeypatch.setattr(recovery, "workflow_plan", Mock(return_value=workflows))
     monkeypatch.setattr(recovery, "verify_assets", Mock(return_value=assets))
-    monkeypatch.setattr(recovery, "history", Mock(return_value={} if scenario == "missing" else evidence))
+    monkeypatch.setattr(
+        recovery, "history", Mock(return_value={} if scenario == "missing" else evidence)
+    )
     if scenario == "drift":
         rows[certify]["head_sha"] = "d" * 40
     if scenario == "moved":

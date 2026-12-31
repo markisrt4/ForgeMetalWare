@@ -57,7 +57,11 @@ class Progress:
             "elapsed": round(now - self.started, 3),
             "activity": self.activity,
             "stages": [
-                {"name": name, "state": state, "elapsed": round(self.timeline.elapsed(name, now), 3)}
+                {
+                    "name": name,
+                    "state": state,
+                    "elapsed": round(self.timeline.elapsed(name, now), 3),
+                }
                 for name, state in self.stages.copy().items()
             ],
             "recommended_action": sanitize(self.action),
@@ -70,11 +74,18 @@ class Progress:
         if self.activity:
             status = {"verified": "PASS", "failed": "FAIL"}.get(self.state, "WAIT")
             self.mark(self.activity, status)
-        self.action = str(result.get("recovery") or (
-            "" if self.state == "verified" else
-            "Inspect the failed stage and repeat release." if self.state == "failed" else
-            "Repeat release to reconcile existing work." if self.state == "pending" else outcome.action
-        ))
+        self.action = str(
+            result.get("recovery")
+            or (
+                ""
+                if self.state == "verified"
+                else "Inspect the failed stage and repeat release."
+                if self.state == "failed"
+                else "Repeat release to reconcile existing work."
+                if self.state == "pending"
+                else outcome.action
+            )
+        )
         if self.consumers.rows and result.get("consumers"):
             for row in result["consumers"]:
                 item = row["consumer"]
@@ -82,7 +93,8 @@ class Progress:
                 if existing and existing["state"] == "waiting":
                     self.consumers.update(item, row["state"], reused=row["state"] == "verified")
         warnings = [
-            row for row in self.consumers.rows.values()
+            row
+            for row in self.consumers.rows.values()
             if row["policy"] == "advisory" and row["state"] in ("failed", "unavailable")
         ]
         if warnings and not self.action:

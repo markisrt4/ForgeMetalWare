@@ -32,7 +32,12 @@ def test_worker_preflight_before_environment(tmp_path: Path) -> None:
         project_provision.provision(tmp_path, runtime)
     recover.assert_not_called()
     assert run.call_args.args[0] == [
-        str(runtime / "bin/python"), "-I", "-m", "forge_ci", "--repo", str(tmp_path),
+        str(runtime / "bin/python"),
+        "-I",
+        "-m",
+        "forge_ci",
+        "--repo",
+        str(tmp_path),
         "policy-preflight",
     ]
     assert run.call_args.kwargs["check"]
@@ -71,8 +76,12 @@ def test_graphics_probe() -> None:
     ):
         consumer_worker.require_graphics()
         probe.assert_called_once_with(("runtime", "development"), install=False)
-        for change in ({"schema_version": True}, {"missing": ["mesa"]}, {"groups": {}},
-                       {"status": "installed"}):
+        for change in (
+            {"schema_version": True},
+            {"missing": ["mesa"]},
+            {"groups": {}},
+            {"status": "installed"},
+        ):
             probe.return_value = {**result, **change}
             with pytest.raises(ValueError, match="Incomplete"):
                 consumer_worker.require_graphics()
@@ -84,7 +93,8 @@ def test_incompatible_probe_is_never_called() -> None:
 
     with (
         patch.object(
-            consumer_worker, "import_module",
+            consumer_worker,
+            "import_module",
             return_value=SimpleNamespace(provision_graphics=old_probe),
         ),
         pytest.raises(TypeError, match="install"),

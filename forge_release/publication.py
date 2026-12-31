@@ -171,8 +171,12 @@ def resume_reserved(
             return None
         remote = provider.identity()
         key = ExecutionKey(
-            "hosted-release", remote["owner"]["id"], remote["id"], context.version,
-            "publish", context.revision,
+            "hosted-release",
+            remote["owner"]["id"],
+            remote["id"],
+            context.version,
+            "publish",
+            context.revision,
         )
         if not any(old == key for old, _, _ in SQLiteExecutionStore(db).related(key)):
             return None
@@ -182,8 +186,13 @@ def resume_reserved(
 
 
 def observe_publication(
-    provider: GitHub, revision: str, version: str, timeout: int, plain: bool,
-    *, require_tag: bool = True,
+    provider: GitHub,
+    revision: str,
+    version: str,
+    timeout: int,
+    plain: bool,
+    *,
+    require_tag: bool = True,
 ) -> Record:
     """Reattach to a unique reservation without ever entering a dispatch path."""
     if require_tag and provider.revision("tags/v" + version) != revision:

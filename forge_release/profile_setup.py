@@ -122,7 +122,9 @@ def session_profile(root: Path, repository: str) -> str:
             context.require_enrollment()
         except ValueError:
             continue
-        saved = latest("release-session", f"{repository}@{context.version}", authenticated_only=True)
+        saved = latest(
+            "release-session", f"{repository}@{context.version}", authenticated_only=True
+        )
         if saved.get("binding") == context.describe():
             return key
         receipt = latest(
@@ -137,7 +139,8 @@ def session_profile(root: Path, repository: str) -> str:
         return compatible[0]
     if not (root / FILENAME).exists():
         engines = [
-            key for key in compatible
+            key
+            for key in compatible
             if profile(key).get("distribution") == repository
             and profile(key).get("registry") == "repositories.toml"
         ]

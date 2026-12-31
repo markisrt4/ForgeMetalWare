@@ -22,8 +22,10 @@ def impact(provider: GitHub, plan: Record) -> Record:
     runs = provider.runs(plan["source"], plan["revision"], spec["workflow"])
     number = next(
         (
-            row["id"] for row in runs
-            if row["status"] == "completed" and row["conclusion"] == "success"
+            row["id"]
+            for row in runs
+            if row["status"] == "completed"
+            and row["conclusion"] == "success"
             and row["event"] in ("push", "workflow_dispatch")
         ),
         None,
@@ -44,9 +46,8 @@ def impact(provider: GitHub, plan: Record) -> Record:
             try:
                 identity = remote.identity()
                 revision = remote.branch_revision(item["branch"])
-                if (
-                    identity["owner"]["id"] != plan["owner_id"]
-                    or not re.fullmatch("[0-9a-f]{40}", revision)
+                if identity["owner"]["id"] != plan["owner_id"] or not re.fullmatch(
+                    "[0-9a-f]{40}", revision
                 ):
                     raise ValueError("Downstream identity mismatch")
                 consumer.update(repository_id=identity["id"], revision=revision)
@@ -63,9 +64,19 @@ def impact(provider: GitHub, plan: Record) -> Record:
 def binding(plan: Record) -> Record:
     """Exclude only orchestration progress such as the integration head and operation."""
     fields = (
-        "repository", "repository_id", "owner_id", "revision", "source", "version",
-        "contract_digest", "policy_fingerprint", "engine_version", "workflows",
-        "consumer_plan", "candidate_archive", "consumer_qualification",
+        "repository",
+        "repository_id",
+        "owner_id",
+        "revision",
+        "source",
+        "version",
+        "contract_digest",
+        "policy_fingerprint",
+        "engine_version",
+        "workflows",
+        "consumer_plan",
+        "candidate_archive",
+        "consumer_qualification",
     )
     return {key: plan[key] for key in fields}
 
@@ -103,7 +114,9 @@ def check_consumers(provider: GitHub, plan: Record) -> Record:
                     item = row["consumer"]
                     seen = progress.consumers.rows.get(item["repository"], {}).get("state")
                     if seen in (None, "waiting"):
-                        progress.consumers.update(item, row["state"], reused=row["state"] == "verified")
+                        progress.consumers.update(
+                            item, row["state"], reused=row["state"] == "verified"
+                        )
             stage("Downstream qualification", "PASS")
             return evidence
     else:
@@ -119,7 +132,11 @@ def check_consumers(provider: GitHub, plan: Record) -> Record:
             state = item["policy"]
             old = previous.get("results", [])
             reused = False
-            if index < len(old) and old[index]["consumer"] == item and old[index]["state"] == "verified":
+            if (
+                index < len(old)
+                and old[index]["consumer"] == item
+                and old[index]["state"] == "verified"
+            ):
                 state = "verified"
                 reused = True
             elif item.get("unavailable"):
@@ -136,13 +153,19 @@ def check_consumers(provider: GitHub, plan: Record) -> Record:
             results.append({"consumer": item, "state": state})
             blocked = item["policy"] == "required" and state != "verified"
             save_phase(
-                "downstream", plan, binding=scope, assets=assets, results=results,
+                "downstream",
+                plan,
+                binding=scope,
+                assets=assets,
+                results=results,
                 state="failed" if blocked else "pending",
             )
             if blocked:
                 stage("Downstream qualification", "FAIL")
                 return {
-                    "state": "failed", "stage": item["repository"], "consumers": results,
+                    "state": "failed",
+                    "stage": item["repository"],
+                    "consumers": results,
                     "recovery": (
                         f"Required gate {item['repository']} {state}. "
                         "Check consumer access, offline image and candidate compatibility, then repeat release."

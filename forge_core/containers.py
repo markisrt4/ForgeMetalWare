@@ -45,8 +45,12 @@ def execute_container(
     try:
         if quiet:
             return subprocess.run(
-                command, check=False, timeout=timeout, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                command,
+                check=False,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             ).returncode
         return subprocess.run(command, check=False, timeout=timeout).returncode
     finally:

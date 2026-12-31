@@ -125,7 +125,10 @@ def snapshot(context: ReleaseContext, provider: GitHub, releases: list[Record]) 
             return result
         session = latest("release-session", scope, authenticated_only=True)
         if session.get("binding") == plan and session.get("state") in {
-            "authorized", "pending", "failed", "conflict"
+            "authorized",
+            "pending",
+            "failed",
+            "conflict",
         }:
             result.update(action="Resume release", recovery="Recheck the saved release session")
             return result

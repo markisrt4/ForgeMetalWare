@@ -219,7 +219,9 @@ def observe_product(
             verified = verify_assets(provider, plan, number, correlation, stage=stage)
             if "consumer_qualification" in plan:
                 qualified = receipt["downstream_evidence"]["assets"]
-                actual = [{k: v for k, v in row.items() if k != "asset_id"} for row in verified["assets"]]
+                actual = [
+                    {k: v for k, v in row.items() if k != "asset_id"} for row in verified["assets"]
+                ]
                 if actual != qualified:
                     raise ValueError("Published artifacts differ from downstream qualification")
             previous = latest("product-verified", scope)
@@ -422,9 +424,15 @@ def publish_product(
         downstream = check_consumers(provider, plan)
         if downstream.get("state") == "failed":
             return downstream
-        if publication_plan(
-            provider, context, publication_retry=predecessor, historical_engine=historical_engine
-        ) != plan:
+        if (
+            publication_plan(
+                provider,
+                context,
+                publication_retry=predecessor,
+                historical_engine=historical_engine,
+            )
+            != plan
+        ):
             raise ValueError("Downstream inputs changed during qualification")
     key = publication_key(plan)
     spec = plan["publication"]

@@ -98,10 +98,20 @@ def cohort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     for item in rows:
         item.update(revision="c" * 40, environment={"image": "sha256:" + "d" * 64})
     return dict(
-        repository=MATH, repository_id=1, owner_id=2, source="release/1.0.0", target="main",
-        revision="b" * 40, version="1.0.0", tag="v1.0.0", engine_version="0.12.13",
-        contract_digest="f" * 64, policy_fingerprint="e" * 64, workflows={},
-        consumer_plan=rows, candidate_archive={"run_id": 42, "digest": "sha256:" + "8" * 64},
+        repository=MATH,
+        repository_id=1,
+        owner_id=2,
+        source="release/1.0.0",
+        target="main",
+        revision="b" * 40,
+        version="1.0.0",
+        tag="v1.0.0",
+        engine_version="0.12.13",
+        contract_digest="f" * 64,
+        policy_fingerprint="e" * 64,
+        workflows={},
+        consumer_plan=rows,
+        candidate_archive={"run_id": 42, "digest": "sha256:" + "8" * 64},
         consumer_qualification={"workflow": "quality.yml"},
     )
 
@@ -124,7 +134,10 @@ def test_resume_consumer_checkpoint(cohort: dict, monkeypatch: pytest.MonkeyPatc
     report = downstream.check_consumers(provider, cohort)
     assert report == downstream.check_consumers(provider, cohort)
     assert [c.args[0]["repository"].split("/")[1] for c in runner.call_args_list] == [
-        "libEarthForge", "Atlas", "Atlas", "Atlas"
+        "libEarthForge",
+        "Atlas",
+        "Atlas",
+        "Atlas",
     ]
     provider.dispatch.assert_not_called()
 
@@ -167,9 +180,14 @@ def test_consumer_policy(cohort: dict, monkeypatch: pytest.MonkeyPatch, mode: st
     cohort["consumer_plan"][1]["policy"] = "deferred"
     runner = Mock(return_value=1)
     monkeypatch.setattr(downstream, "qualify", runner)
-    monkeypatch.setattr(downstream, "impact", lambda provider, plan: {
-        "consumer_plan": plan["consumer_plan"], "candidate_archive": plan["candidate_archive"]
-    })
+    monkeypatch.setattr(
+        downstream,
+        "impact",
+        lambda provider, plan: {
+            "consumer_plan": plan["consumer_plan"],
+            "candidate_archive": plan["candidate_archive"],
+        },
+    )
     provider = Mock()
     result = downstream.check_consumers(provider, cohort)
     if mode == "required":
@@ -201,13 +219,19 @@ def test_required_failure_stops_integration(cohort: dict, monkeypatch: pytest.Mo
 
     provider = Mock()
     cohort.update(
-        target_revision="4" * 40, execution_supported=True,
-        qualification=["quality.yml"], publication={"workflow": "publish.yml"},
+        target_revision="4" * 40,
+        execution_supported=True,
+        qualification=["quality.yml"],
+        publication={"workflow": "publish.yml"},
     )
     context = Mock(version=cohort["version"], contract={"certification": {"inputs": {}}})
     args = Namespace(
-        repository=MATH, action="release", branch=cohort["source"], revision=cohort["revision"],
-        json=True, approve="reviewed",
+        repository=MATH,
+        action="release",
+        branch=cohort["source"],
+        revision=cohort["revision"],
+        json=True,
+        approve="reviewed",
     )
     monkeypatch.setattr(product_certification, "resume_product", Mock(return_value=None))
     monkeypatch.setattr(orchestrate, "preflight", Mock(return_value=cohort))
@@ -217,10 +241,16 @@ def test_required_failure_stops_integration(cohort: dict, monkeypatch: pytest.Mo
     monkeypatch.setattr(orchestrate, "require_local", Mock())
     monkeypatch.setattr(orchestrate, "gate", Mock())
     monkeypatch.setattr(orchestrate, "publish_and_certify", Mock())
-    monkeypatch.setattr(orchestrate, "qualification_plan", Mock(return_value={
-        "local": "verified",
-        "hosted": [{"workflow": "quality.yml", "state": "verified", "run_id": 42}],
-    }))
+    monkeypatch.setattr(
+        orchestrate,
+        "qualification_plan",
+        Mock(
+            return_value={
+                "local": "verified",
+                "hosted": [{"workflow": "quality.yml", "state": "verified", "run_id": 42}],
+            }
+        ),
+    )
     monkeypatch.setattr(downstream, "qualify", Mock(return_value=1))
     result = orchestrate.qualify_and_integrate(provider, args, {}, context=context)
     assert result["state"] == "failed" and result["stage"] == "markisrt4/libEarthForge"

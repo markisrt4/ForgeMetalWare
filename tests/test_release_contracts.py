@@ -893,8 +893,13 @@ def test_certification_preflight_capability(
 @pytest.mark.parametrize(
     ("language", "interruption"),
     [
-        ("python", "none"), ("python", "lost"), ("python", "failed"), ("python", "drift"),
-        ("python", "blocked"), ("cpp", "none"), ("mixed", "lost"),
+        ("python", "none"),
+        ("python", "lost"),
+        ("python", "failed"),
+        ("python", "drift"),
+        ("python", "blocked"),
+        ("cpp", "none"),
+        ("mixed", "lost"),
     ],
 )
 def test_independent_lifecycle(
@@ -1256,7 +1261,9 @@ def test_successive_session_decisions(
     assert args.approve is None
 
 
-def test_session_recovers_certification_once(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_session_recovers_certification_once(
+    product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from forge_release import session
 
     devcore_checkout(product, monkeypatch)
@@ -1269,8 +1276,15 @@ def test_session_recovers_certification_once(product: Path, monkeypatch: pytest.
             return dict(state="failed", publish="verified", certify="unverified", run_id=41)
         assert request.run == [41] and not request.workflow
         request.workflow = "resume-release.yml"
-        approval(request, dict(workflow=request.workflow, revision=TARGET, definition="abc",
-                               retry=request.retry_run))
+        approval(
+            request,
+            dict(
+                workflow=request.workflow,
+                revision=TARGET,
+                definition="abc",
+                retry=request.retry_run,
+            ),
+        )
         return dict(state="failed", certification="failed", run_id=42)
 
     result = session.run_session(console.options(["release"]), execute, prompt)

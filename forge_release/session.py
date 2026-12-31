@@ -49,7 +49,9 @@ def run_session(
     resumed = prior.get("binding") == binding
     display = ReleaseStatus.create(args.json, context.repository, context.revision, context.version)
     progress = Progress(display, started, prior["progress"] if resumed else {})
-    progress.consumers = ConsumerView(binding.get("consumer_qualification", {}).get("consumers", []))
+    progress.consumers = ConsumerView(
+        binding.get("consumer_qualification", {}).get("consumers", [])
+    )
     progress.mark("Discovery", "PASS")
     try:
         result = _continue(request, execute, prompt, context, guided, previous, progress)

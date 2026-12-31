@@ -260,7 +260,6 @@ def submit_workflow(
 
         rows = recovery_runs(provider, args.branch, sha, args.workflow)
         if getattr(args, "action", "") == "resume-certification":
-
             title = (
                 f"Resume release / certification / {args.version} / {args.run[0]} / "
                 f"{args.retry_run or 'initial'} / {correlation}"

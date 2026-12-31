@@ -64,14 +64,19 @@ def qualify_and_integrate(
         existing = unclaimed_publication(provider, plan, independent)
         if existing:
             return existing
-    evidence = qualification_plan(provider, policy, repo, branch, sha, context=context, approved=plan)
+    evidence = qualification_plan(
+        provider, policy, repo, branch, sha, context=context, approved=plan
+    )
     # Keep the authorized pre-transition plan only for the exact observed fast-forward.
     completed = False
     if previous == sha and publishing:
         checkpoint = history("integration", plan) or history("qualification", plan)
         if checkpoint and dict(checkpoint["plan"], target_revision=sha, ahead=0) == plan:
             saved_token = checkpoint.get("approval")
-            if saved_token and saved_token in {args.approve, getattr(args, "_session_approval", None)}:
+            if saved_token and saved_token in {
+                args.approve,
+                getattr(args, "_session_approval", None),
+            }:
                 plan = checkpoint["plan"]
                 completed = True
     progress_stage("Authorization")
@@ -131,7 +136,9 @@ def qualify_and_integrate(
                 display.mark(workflow, "RUN")
                 display.announce()
             if stage["state"] == "required":
-                refreshed = qualification_plan(provider, policy, repo, branch, sha, context=context, approved=plan)
+                refreshed = qualification_plan(
+                    provider, policy, repo, branch, sha, context=context, approved=plan
+                )
                 stage = next(item for item in refreshed["hosted"] if item["workflow"] == workflow)
             if stage["state"] == "required":
                 revalidate(provider, context, plan, integrated=completed)

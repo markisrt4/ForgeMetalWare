@@ -194,8 +194,11 @@ class ReleaseContext:
             "certification": self.contract["certification"],
             "recovery": self.contract["recovery"],
             "downstream": self.contract.get("downstream"),
-            **({"consumer_qualification": self.contract["consumer_qualification"]}
-               if "consumer_qualification" in self.contract else {}),
+            **(
+                {"consumer_qualification": self.contract["consumer_qualification"]}
+                if "consumer_qualification" in self.contract
+                else {}
+            ),
             "retirement": self.contract["retirement"],
             **(
                 {"cleanup": self.contract.get("cleanup", {"local": True, "remote": True})}

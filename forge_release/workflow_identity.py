@@ -82,9 +82,7 @@ def correlated_runs(provider: Provider, plan: Record, role: str, token: str) -> 
     return matches
 
 
-def recovery_runs(
-    provider: Provider, branch: str, revision: str, workflow: str
-) -> list[Record]:
+def recovery_runs(provider: Provider, branch: str, revision: str, workflow: str) -> list[Record]:
     """Never infer a unique recovery match from the provider's capped recent page."""
     rows = provider.runs(branch, revision, workflow)
     if len(rows) >= 20:

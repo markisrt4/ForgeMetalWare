@@ -49,14 +49,26 @@ def fetch(repository: str, revision: str, source: Path) -> None:
     for args in (
         ["init", "--bare", "--template=", str(source)],
         [
-            "-C", str(source), "-c", "credential.helper=!gh auth git-credential",
-            "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules",
-            f"https://github.com/{repository}.git", f"{revision}:refs/heads/candidate",
+            "-C",
+            str(source),
+            "-c",
+            "credential.helper=!gh auth git-credential",
+            "fetch",
+            "--depth=1",
+            "--no-tags",
+            "--no-recurse-submodules",
+            f"https://github.com/{repository}.git",
+            f"{revision}:refs/heads/candidate",
         ],
     ):
         subprocess.run(
-            ["git", *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, check=True, timeout=180,
+            ["git", *args],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=180,
         )
 
 
@@ -73,11 +85,26 @@ def qualify(consumer: Record, assets: Path) -> int:
             if path.resolve() != path or any(c in str(path) for c in ',\n"'):
                 raise ValueError("Unsafe consumer mount")
             command.extend(["--mount", f"type=bind,src={path},dst={target},readonly"])
-        command.extend([
-            "--tmpfs", "/work:rw,exec,nosuid,nodev,size=3g,mode=1777",
-            "--env", "HOME=/work", "--env", "PIP_NO_INDEX=1", "--workdir", "/work",
-            "--entrypoint", "python3", env["image"], "-I", "/worker.py",
-            consumer["repository"], consumer["revision"], env["file"], env["package"],
-            str(int(env["graphics"])),
-        ])
+        command.extend(
+            [
+                "--tmpfs",
+                "/work:rw,exec,nosuid,nodev,size=3g,mode=1777",
+                "--env",
+                "HOME=/work",
+                "--env",
+                "PIP_NO_INDEX=1",
+                "--workdir",
+                "/work",
+                "--entrypoint",
+                "python3",
+                env["image"],
+                "-I",
+                "/worker.py",
+                consumer["repository"],
+                consumer["revision"],
+                env["file"],
+                env["package"],
+                str(int(env["graphics"])),
+            ]
+        )
         return execute_container(command, runtime, label, quiet=True)

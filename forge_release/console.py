@@ -427,7 +427,11 @@ def console(arguments: list[str]) -> int:
         return outcome.status
     except KeyboardInterrupt:
         if args.action == "release" and args.json:
-            print(json.dumps({"state": "interrupted", "session": getattr(args, "release_progress", {})}))
+            print(
+                json.dumps(
+                    {"state": "interrupted", "session": getattr(args, "release_progress", {})}
+                )
+            )
         return 130
     except (
         OSError,

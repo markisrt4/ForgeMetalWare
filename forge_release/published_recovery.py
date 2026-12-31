@@ -55,9 +55,17 @@ def reconcile_published(provider: GitHub, context: ReleaseContext, saved: Record
     )
     number = publication["id"]
     if saved and (
-        any(saved["plan"][k] != plan[k] for k in (
-            "repository", "repository_id", "owner_id", "revision", "tag", "contract_digest"
-        ))
+        any(
+            saved["plan"][k] != plan[k]
+            for k in (
+                "repository",
+                "repository_id",
+                "owner_id",
+                "revision",
+                "tag",
+                "contract_digest",
+            )
+        )
         or saved["request"] != token
         or saved.get("run_id") not in (None, number)
     ):

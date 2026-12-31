@@ -39,7 +39,10 @@ class ConsumerView:
         }
         if state != "waiting":
             outcome = {
-                "running": "RUN", "failed": "FAIL", "unavailable": "FAIL", "verified": "PASS"
+                "running": "RUN",
+                "failed": "FAIL",
+                "unavailable": "FAIL",
+                "verified": "PASS",
             }.get(state, "SKIP")
             self.timeline.transition(StageEvent(key, outcome), time.monotonic())
 

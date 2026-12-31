@@ -106,7 +106,9 @@ def test_guided_actor_configuration(hosted, approve, monkeypatch, tmp_path) -> N
     inputs, settings, _ = hosted
     provider, context, identity, workflows, previous = inputs
     settings["variables"].clear()
-    args = Namespace(repository=context.repository, action="release", profile="local", approve=None, json=False)
+    args = Namespace(
+        repository=context.repository, action="release", profile="local", approve=None, json=False
+    )
     context.version = "1.2.3"
     context.profile_name = "local"
     context.describe.return_value = {"revision": context.revision}

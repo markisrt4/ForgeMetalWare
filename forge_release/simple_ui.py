@@ -169,7 +169,9 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         saved = latest(
             "release-progress", f"{context.repository}@{version}", authenticated_only=True
         )
-        rows = ConsumerView(context.contract.get("consumer_qualification", {}).get("consumers", [])).report()
+        rows = ConsumerView(
+            context.contract.get("consumer_qualification", {}).get("consumers", [])
+        ).report()
         if saved.get("binding") == context.describe():
             progress = saved["progress"]
             status["session"] = f"{progress['state']} · {progress['elapsed']:.1f}s"

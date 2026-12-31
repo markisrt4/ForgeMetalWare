@@ -202,7 +202,8 @@ def validate(
         if builtin or "downstream" in data:
             raise ValueError("Consumer qualification is independent of synchronization")
         spec = table(
-            data["consumer_qualification"], "consumer qualification",
+            data["consumer_qualification"],
+            "consumer qualification",
             "registry workflow artifact policies",
         )
         local_file(root, spec["registry"])

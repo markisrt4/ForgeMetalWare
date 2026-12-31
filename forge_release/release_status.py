@@ -177,7 +177,9 @@ class ReleaseStatus:
             if report["activity"]:
                 body.append(f"Now  {safe(report['activity'])}\n", style=theme.PRIMARY)
             if report["consumers"]:
-                body.append_text(graph(report["consumers"], limit=2 if self.console.width < 60 else 5))
+                body.append_text(
+                    graph(report["consumers"], limit=2 if self.console.width < 60 else 5)
+                )
                 body.append("\n")
             done = [row["name"] for row in report["stages"] if row["state"] == "PASS"]
             if done:

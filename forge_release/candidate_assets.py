@@ -28,8 +28,9 @@ def candidate_archive(provider: GitHub, plan: Record, number: int) -> Record:
     """Reject reruns, foreign repositories and missing or ambiguous archives."""
     spec = plan["consumer_qualification"]
     workflow = spec["workflow"]
-    row = gate(provider, positive(number), plan["repository"], plan["revision"],
-               plan["source"], workflow)
+    row = gate(
+        provider, positive(number), plan["repository"], plan["revision"], plan["source"], workflow
+    )
     if (
         positive(row["workflow_id"]) != plan["workflows"][workflow]["id"]
         or positive(row["run_attempt"]) != 1
@@ -52,8 +53,11 @@ def candidate_archive(provider: GitHub, plan: Record, number: int) -> Record:
     ):
         raise ValueError("Unverifiable candidate archive")
     return dict(
-        id=positive(item["id"]), run_id=number, digest=item["digest"],
-        size_in_bytes=item["size_in_bytes"], expired=False,
+        id=positive(item["id"]),
+        run_id=number,
+        digest=item["digest"],
+        size_in_bytes=item["size_in_bytes"],
+        expired=False,
     )
 
 

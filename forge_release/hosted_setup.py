@@ -103,9 +103,6 @@ def remediate(
         if prompt(review).strip().lower() != "y":
             return False
         configure_actor(args, token)
-    elif (
-        prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower()
-        != "y"
-    ):
+    elif prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower() != "y":
         return False
     return True

@@ -18,7 +18,11 @@ from forge_release.evidence import checkout, interpreter, validate
 @runtime_checkable
 class _GraphicsProbe(Protocol):
     def __call__(
-        self, groups: tuple[Literal["runtime"], Literal["development"]], /, *, install: Literal[False]
+        self,
+        groups: tuple[Literal["runtime"], Literal["development"]],
+        /,
+        *,
+        install: Literal[False],
     ) -> object: ...
 
 
@@ -61,8 +65,9 @@ def main(repository: str, revision: str, file: str, package: str, graphics: str)
     if graphics == "1":
         require_graphics()
     root = Path("/work/project")
-    subprocess.run(["git", "clone", "--no-local", "-b", "candidate", "/source", str(root)],
-                   check=True)
+    subprocess.run(
+        ["git", "clone", "--no-local", "-b", "candidate", "/source", str(root)], check=True
+    )
     if checkout(root) != revision:
         raise ValueError("Consumer checkout drift")
     os.chdir(root)
@@ -85,8 +90,18 @@ def main(repository: str, revision: str, file: str, package: str, graphics: str)
         with artifact.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         subprocess.run(
-            [str(python), "-I", "-m", "pip", "install", "--no-index", "--no-deps",
-             "--force-reinstall", str(artifact)], check=True,
+            [
+                str(python),
+                "-I",
+                "-m",
+                "pip",
+                "install",
+                "--no-index",
+                "--no-deps",
+                "--force-reinstall",
+                str(artifact),
+            ],
+            check=True,
         )
         if wheel_digest(python, package) != digest:
             raise ValueError("Candidate wheel was not installed")

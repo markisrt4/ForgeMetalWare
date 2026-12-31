@@ -249,10 +249,12 @@ def test_provider_access_finding(code: int, monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.parametrize("write", [False, True])
 def test_timeout_retry_boundary(write: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    call = Mock(side_effect=[
-        subprocess.TimeoutExpired("gh", 30),
-        subprocess.CompletedProcess([], 0, b'{"id": 42}', b""),
-    ])
+    call = Mock(
+        side_effect=[
+            subprocess.TimeoutExpired("gh", 30),
+            subprocess.CompletedProcess([], 0, b'{"id": 42}', b""),
+        ]
+    )
     monkeypatch.setattr(subprocess, "run", call)
     monkeypatch.setattr("forge_release.provider.time.sleep", Mock())
     if write:
