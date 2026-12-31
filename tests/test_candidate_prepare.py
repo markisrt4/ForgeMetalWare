@@ -182,9 +182,7 @@ def test_recovery_without_receipt(checkout: Path, monkeypatch: pytest.MonkeyPatc
     assert not git(checkout, "status", "--porcelain")
 
 
-def test_recovery_rejects_changed_checkout(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_recovery_rejects_changed_checkout(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Reject an authenticated receipt for a different local revision."""
     receipt = {
         "state": "committed",
@@ -228,9 +226,7 @@ def test_recovery_reconciles_successful_push(
     assert observations == ["published"]
 
 
-def test_recovery_rejects_remote_conflict(
-    checkout: Path, tmp_path: Path
-) -> None:
+def test_recovery_rejects_remote_conflict(checkout: Path, tmp_path: Path) -> None:
     """Reject a candidate branch advanced independently on the remote."""
     parent = git(checkout, "rev-parse", "HEAD")
     git(checkout, "switch", "-c", "release/0.12.4")
@@ -258,9 +254,7 @@ def test_recovery_retries_unchanged_remote(
     git(checkout, "remote", "add", "origin", str(remote))
     git(checkout, "push", "origin", "HEAD:refs/heads/main")
     git(checkout, "switch", "-c", "release/0.12.4")
-    snapshot = remote_candidate(
-        checkout, "release/0.12.4", ("v0.12.4",), parent, "main", "main"
-    )
+    snapshot = remote_candidate(checkout, "release/0.12.4", ("v0.12.4",), parent, "main", "main")
     git(checkout, "commit", "--allow-empty", "-m", "Candidate")
     candidate = git(checkout, "rev-parse", "HEAD")
     receipt = {
