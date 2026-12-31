@@ -1,6 +1,7 @@
 """Exercise version preparation within a unified release session."""
 
 import argparse
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -32,6 +33,7 @@ def test_version_transition_continues_session(
         profile_name=args.profile,
     )
     context.describe.return_value = {}
+    monkeypatch.setattr(session, "repository_writer", lambda root: nullcontext(True))
     monkeypatch.setattr(session, "interactive", lambda request: True)
     monkeypatch.setattr(session, "dashboard_profile", lambda request, root: True)
     monkeypatch.setattr(session, "resolve", lambda *values: initial)

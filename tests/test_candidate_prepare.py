@@ -413,3 +413,22 @@ def test_content_identity(checkout: Path) -> None:
     assert commit_tree(checkout, git(checkout, "rev-parse", "HEAD")) != original
     with pytest.raises(ValueError):
         commit_tree(checkout, "HEAD")
+
+
+def test_nested_release_writer(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second session or standalone preparation cannot enter an active writer."""
+    from unittest.mock import Mock
+
+    from forge_core.repository_lock import repository_writer
+    from forge_release import console, session
+
+    monkeypatch.chdir(checkout)
+    execute = Mock()
+    with repository_writer(checkout) as acquired:
+        assert acquired
+        with pytest.raises(ValueError, match="Release deferred"):
+            session.run_session(console.options(["release"]), execute)
+        for action in ("prepare-release", "prepare-candidate"):
+            with pytest.raises(ValueError, match="deferred"):
+                console.execute(console.options([action]))
+    execute.assert_not_called()

@@ -1,5 +1,6 @@
 """Release prerequisites use metadata only and fail closed on incomplete reads."""
 
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -121,6 +122,7 @@ def test_guided_actor_configuration(hosted, approve, monkeypatch, tmp_path) -> N
     context.profile_name = "local"
     context.describe.return_value = {"revision": context.revision}
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(session, "repository_writer", lambda root: nullcontext(True))
     monkeypatch.setattr(session, "interactive", lambda _: True)
     monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
     monkeypatch.setattr(session, "resolve", Mock(return_value=context))
