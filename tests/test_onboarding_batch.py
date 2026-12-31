@@ -93,7 +93,7 @@ def test_receipt_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         }
 
     monkeypatch.setattr(onboarding_batch, "snapshot", snapshot)
-    args = argparse.Namespace(distribution=None, version=None, manifest_sha256=None)
+    args = argparse.Namespace(distribution=None, version=None, manifest_sha256=None, offline=True)
     onboarding_batch.defaults(args)
     assert (args.distribution, args.version, args.manifest_sha256) == ("owner/dist", "1.2.3", "a" * 64)
 
@@ -143,6 +143,24 @@ def test_plain_readiness(central: Path, capsys) -> None:
     """Keep human previews concise and distinguish missing adoption inputs."""
     assert onboarding.main(["onboard", "owner/math"], root=central) == 0
     output = capsys.readouterr().out
-    assert "owner/math" in output and "1/1 ready" in output
+    assert "owner/math" in output and "Registry preview  1/1 ready" in output
+    assert "ADOPTION BLOCKED" in output
+    assert "Checkout adoption  0/1 ready" in output
+    assert "Certification  0/1 certified" in output
     assert "--checkout-root" in output and "--manifest-sha256" in output
     assert "proposed_files" not in output
+
+
+def test_published_pin_precedes_installed_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stale installed channel must not select the online onboarding target."""
+    monkeypatch.setattr(onboarding_batch, "profile", lambda: {"distribution": "owner/dist"})
+    monkeypatch.setattr(onboarding_batch, "snapshot", lambda **kw: {
+        "channels": {"stable": "1.2.3"},
+        "versions": {"1.2.3": {"version": "1.2.3", "digest": "a" * 64}},
+    })
+    monkeypatch.setattr(onboarding_batch, "published_pin", lambda *a: ("1.2.4", "b" * 64))
+    args = argparse.Namespace(distribution=None, version=None, manifest_sha256=None)
+    onboarding_batch.defaults(args)
+    assert args.version == "1.2.4"
+    assert args.manifest_sha256 == "b" * 64
+    assert args.installed_runtime_version == "1.2.3"
