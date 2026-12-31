@@ -289,6 +289,43 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
     receipt = latest("candidate-publication", scope, authenticated_only=True)
     if receipt.get("state") == "authorized":
         candidate = git(root, "rev-parse", "HEAD")
+        if candidate == receipt["revision"]:
+            context = resolve(root, receipt["profile"], repository)
+            context.require_enrollment()
+            if (
+                context.policy_fingerprint != receipt["policy_fingerprint"]
+                or context.contract_digest != receipt["contract_digest"]
+                or git(root, "branch", "--show-current") != receipt["branch"]
+            ):
+                raise ValueError("Interrupted candidate preparation requires checkout reconciliation")
+            paths = receipt["metadata"]
+            changed = set(git(root, "diff", "--name-only", "HEAD").splitlines())
+            untracked = git(root, "ls-files", "--others", "--exclude-standard")
+            if untracked or not changed <= set(paths):
+                raise ValueError("Interrupted candidate contains unrelated changes")
+            for path, contents in receipt["metadata_changes"].items():
+                artifact = local_file(root, path)
+                if artifact.read_bytes() not in {
+                    contents["before"].encode("utf-8"),
+                    contents["after"].encode("utf-8"),
+                }:
+                    raise ValueError("Interrupted candidate metadata differs from approval")
+            tags = (
+                (receipt["tag"], version)
+                if context.contract_source == BUILTIN
+                else (receipt["tag"],)
+            )
+            remote = remote_candidate(
+                root, receipt["branch"], tags, candidate,
+                receipt["source_branch"], receipt["target"],
+            )
+            if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
+                raise ValueError("Candidate recovery remote state changed")
+            for path, contents in receipt["metadata_changes"].items():
+                local_file(root, path).write_text(contents["after"], encoding="utf-8")
+            git(root, "add", "--", *paths)
+            git(root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths)
+            candidate = git(root, "rev-parse", "HEAD")
         if (
             git(root, "status", "--porcelain", "--untracked-files=all")
             or git(root, "branch", "--show-current") != receipt["branch"]
