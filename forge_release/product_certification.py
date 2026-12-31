@@ -16,11 +16,11 @@ from forge_release.product_publication import (
     observe_product,
     observe_run,
     publication_scope,
-    verify_run,
 )
 from forge_release.provider import GitHub
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
+from forge_release.workflow_identity import correlated_runs
 
 
 def certify_product(
@@ -105,17 +105,18 @@ def certify_product(
         return positive(provider.dispatch(workflow, plan["target"], inputs))
 
     def find(correlation: str) -> list[int]:
-        matches = []
-        for row in provider.runs(plan["target"], plan["revision"], workflow):
-            if row.get("display_title") == "Forge certification / " + correlation:
-                verify_run(plan, row, positive(row["id"]), correlation, "certification")
-                matches.append(row["id"])
-        return matches
+        return correlated_runs(provider, plan, "certification", correlation)
 
     with closing(database()) as db:
         store = SQLiteExecutionStore(db)
         prior = store.related(key)
-        if prior and (not previous or prior[0][1] != previous["request"]):
+        if prior and (
+            len(prior) != 1
+            or not previous
+            or prior[0][0] != key
+            or prior[0][1] != previous["request"]
+            or (previous["run_id"] is not None and previous["run_id"] != prior[0][2])
+        ):
             raise ValueError("Certification reservation needs inspection")
         if previous and not prior:
             raise ValueError("Missing certification reservation")

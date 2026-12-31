@@ -11,6 +11,21 @@ from forge_release.evidence import database, record, require_local
 from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub, request
 from forge_release.release_status import ReleaseStatus
+from forge_release.workflow_identity import require_run
+
+
+def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
+    """Reconcile only exact DevCore dispatches, including legacy revisionless keys."""
+    title = f"Forge release / {token}"
+    matches = []
+    for row in provider.runs("main", key.base_sha, "package-release.yml"):
+        if row.get("display_title") == title:
+            require_run(
+                row, row["id"], "package-release.yml", "main",
+                repository_id=key.repository_id, revision=key.base_sha, title=title,
+            )
+            matches.append(row["id"])
+    return matches
 
 
 def publication_key(
@@ -27,17 +42,16 @@ def publication_key(
                 continue
             raise ValueError("Earlier publication is unresolved; inspect its original request")
         run = provider.run(number)
-        if (
-            run.get("id") != number
-            or run.get("repository", {}).get("id") != key.repository_id
-            or run.get("head_repository", {}).get("id") != key.repository_id
-            or run.get("path") != ".github/workflows/package-release.yml"
-            or run.get("head_branch") != "main"
-            or run.get("event") != "workflow_dispatch"
-            or run.get("display_title") != f"Forge release / {correlation}"
-            or not re.fullmatch(r"[a-f0-9]{40}", str(run.get("head_sha")))
-            or (old.base_sha and old.base_sha != run.get("head_sha"))
-        ):
+        try:
+            require_run(
+                run, number, "package-release.yml", "main",
+                repository_id=key.repository_id,
+                revision=old.base_sha or None,
+                title=f"Forge release / {correlation}",
+            )
+        except ValueError as exc:
+            raise ValueError("Earlier publication receipt identity mismatch") from exc
+        if not re.fullmatch(r"[a-f0-9]{40}", str(run.get("head_sha"))):
             raise ValueError("Earlier publication receipt identity mismatch")
         if run.get("head_sha") == key.base_sha:
             reusable.append(old)
@@ -107,14 +121,9 @@ def publish_hosted(
         )
 
     def find(correlation: str) -> list[int]:
-        return [
-            row["id"]
-            for row in provider.runs("main", revision, "package-release.yml")
-            if row.get("display_title") == f"Forge release / {correlation}"
-            and row.get("head_repository", {}).get("id") == remote["id"]
-            and row.get("event") == "workflow_dispatch"
-        ]
+        return package_runs(provider, candidate, correlation)
 
+    candidate = key
     if request(f"{provider.base}/git/matching-refs/tags/v{version}"):
         raise ValueError("Existing or overlapping release tag; inspect publication recovery")
     with closing(database()) as db:
@@ -157,13 +166,7 @@ def observe_publication(
             from forge_core.recovery import reconcile
 
             def find(token: str) -> list[int]:
-                return [
-                    run["id"]
-                    for run in provider.runs("main", revision, "package-release.yml")
-                    if run.get("display_title") == f"Forge release / {token}"
-                    and run.get("head_repository", {}).get("id") == remote["id"]
-                    and run.get("event") == "workflow_dispatch"
-                ]
+                return package_runs(provider, key, token)
 
             tenant = ExecutionTenant(key.capability, key.installation_id, key.repository_id)
             number = reconcile(store, tenant, correlation, find).run_id

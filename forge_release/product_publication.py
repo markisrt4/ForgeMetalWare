@@ -25,12 +25,13 @@ from forge_release.evidence import (
     require_local,
 )
 from forge_release.materialization import install, staging
-from forge_release.operations import approval, gate, monitor, workflow_schema
+from forge_release.operations import approval, authorization, gate, monitor, workflow_schema
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
 from forge_release.qualification import qualification_plan
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
+from forge_release.workflow_identity import correlated_runs, verify_run
 
 
 def publication_scope(repository: str, version: str) -> str:
@@ -61,40 +62,6 @@ def outcome(receipt: Record, phase: str, **details: object) -> Record:
         )
     record("product-publication", publication_scope(plan["repository"], plan["version"]), result)
     return result
-
-
-def verify_run(
-    plan: Record, row: Record, number: int, correlation: str, role: str = "publication"
-) -> None:
-    """Bind the exact workflow, tenant, branch, commit, first attempt and request."""
-    workflow = plan[role]["workflow"]
-    expected = {
-        "id": number,
-        "event": "workflow_dispatch",
-        "head_sha": plan["revision"],
-        "head_branch": plan["target"],
-        "path": ".github/workflows/" + workflow,
-        "workflow_id": plan["workflows"][workflow]["id"],
-        "run_attempt": 1,
-        "display_title": f"Forge {role} / " + correlation,
-    }
-    for field, value in expected.items():
-        actual = row.get(field)
-        if field in {"id", "workflow_id", "run_attempt"}:
-            actual = positive(actual)
-        if actual != value:
-            raise ValueError(
-                f"Publication run identity mismatch: {field}: "
-                f"expected {value!r}, observed {actual!r}"
-            )
-    for key in ("repository", "head_repository"):
-        repo = row[key]
-        if (
-            repo["full_name"] != plan["repository"]
-            or positive(repo["id"]) != plan["repository_id"]
-            or positive(repo["owner"]["id"]) != plan["owner_id"]
-        ):
-            raise ValueError(f"Publication run tenant mismatch: {key}")
 
 
 def observe_run(
@@ -191,7 +158,7 @@ def observe_product(
         or plan["version"] != version
         or plan["repository_id"] != identity["id"]
         or plan["owner_id"] != identity["owner"]["id"]
-        or receipt["approval"] != f"publish-only:{provider.repository}:{fingerprint(plan)}"
+        or receipt["approval"] != authorization("publish-only", provider.repository, plan)
     ):
         raise ValueError("Publication approval identity mismatch")
     correlation = receipt["request"]
@@ -199,12 +166,7 @@ def observe_product(
     workflow = plan["publication"]["workflow"]
 
     def find(token: str) -> list[int]:
-        matches = []
-        for row in provider.runs(plan["target"], plan["revision"], workflow):
-            if row.get("display_title") == "Forge publication / " + token:
-                verify_run(plan, row, positive(row["id"]), token)
-                matches.append(row["id"])
-        return matches
+        return correlated_runs(provider, plan, "publication", token)
 
     with closing(database()) as db:
         store = SQLiteExecutionStore(db)
@@ -406,7 +368,7 @@ def publish_product(
     )
     if retry is not None:
         prior = existing["plan"]
-        if existing["approval"] != f"publish-only:{context.repository}:{fingerprint(prior)}":
+        if existing["approval"] != authorization("publish-only", context.repository, prior):
             raise ValueError("Original publication approval identity mismatch")
         if retry_binding(prior, plan) != prior:
             raise ValueError("Retry publication plan differs from original approval")
@@ -422,7 +384,7 @@ def publish_product(
         )
         if plan != expected:
             raise ValueError("Publication differs from approved integration")
-        token = f"publish-only:{context.repository}:{fingerprint(plan)}"
+        token = authorization("publish-only", context.repository, plan)
     else:
         token = approval(
             args,
@@ -437,7 +399,7 @@ def publish_product(
         )
         if retry is not None:
             retry_token = token
-            token = f"publish-only:{context.repository}:{fingerprint(plan)}"
+            token = authorization("publish-only", context.repository, plan)
     if (
         publication_plan(
             provider, context, publication_retry=predecessor, historical_engine=historical_engine

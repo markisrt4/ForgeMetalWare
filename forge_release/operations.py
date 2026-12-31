@@ -26,9 +26,14 @@ class ApprovalRequired(ValueError):
         self.plan = ""
 
 
+def authorization(action: str, repository: str, request: Record) -> str:
+    """Bind approval and subsequent reconciliation to identical canonical inputs."""
+    return f"{action}:{repository}:{fingerprint(request)}"
+
+
 def approval(args: argparse.Namespace, request: Record) -> str:
     """Display the exact challenge before any consequential action."""
-    token = f"{args.action}:{args.repository}:{fingerprint(request)}"
+    token = authorization(args.action, args.repository, request)
     if args.approve != token:
         challenge = ApprovalRequired(
             f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}",
@@ -206,6 +211,22 @@ def submit_workflow(
         return provider.dispatch(args.workflow, args.branch, values)
 
     def find(correlation: str) -> list[int]:
+        if getattr(args, "action", "") == "resume-certification":
+            from forge_release.workflow_identity import require_run
+
+            title = (
+                f"Resume release / certification / {args.version} / {args.run[0]} / "
+                f"{args.retry_run or 'initial'} / {correlation}"
+            )
+            matches = []
+            for row in provider.runs(args.branch, sha, args.workflow):
+                if row.get("display_title") == title:
+                    require_run(
+                        row, row["id"], args.workflow, args.branch,
+                        repository=repo, repository_id=remote["id"], revision=sha, title=title,
+                    )
+                    matches.append(row["id"])
+            return matches
         return [
             run["id"]
             for run in provider.runs(args.branch, sha, args.workflow)

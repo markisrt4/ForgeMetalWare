@@ -145,3 +145,13 @@ of the destination. A process interruption can leave a private staging tree
 or a complete directory before the observation is recorded. Inspect existing
 files and repeat observation with a fresh path. Never republish for recovery.
 Omit the option for the existing verification-only behavior.
+
+### Local release receipts
+
+Publication approvals, observations and verified inventory use the existing
+private qualification key. Each append atomically updates an authenticated
+head for its evidence kind and scope. A missing key or inconsistent signed
+head stops reconciliation. Preserve the database and private key together.
+Existing unsigned history remains readable and still requires hosted checks
+before observation can verify a publication. Approval tokens bind the exact
+action, repository and canonical plan. They cannot substitute for a reservation.

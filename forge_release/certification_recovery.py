@@ -8,6 +8,7 @@ from forge_release.evidence import record
 from forge_release.operations import monitor, submit_workflow
 from forge_release.provider import Provider
 from forge_release.release_status import ReleaseStatus
+from forge_release.workflow_identity import require_run
 
 
 def resume_certification(provider: Provider, args: argparse.Namespace, policy: Record) -> Record:
@@ -20,16 +21,11 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     number = args.run[0]
     published = provider.revision("tags/v" + args.version)
     original = provider.run(number)
-    if (
-        original.get("id") != number
-        or original.get("repository", {}).get("full_name") != args.repository
-        or original.get("head_repository", {}).get("full_name") != args.repository
-        or original.get("path") != ".github/workflows/package-release.yml"
-        or original.get("event") != "workflow_dispatch"
-        or original.get("head_branch") != "main"
-        or original.get("head_sha") != published
-        or original.get("status") != "completed"
-    ):
+    require_run(
+        original, number, "package-release.yml", "main",
+        repository=args.repository, revision=published,
+    )
+    if original.get("status") != "completed":
         raise ValueError("Original package run does not match the published revision")
     if not any(
         job.get("name") == "publish" and job.get("conclusion") == "success"
@@ -52,15 +48,11 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         previous = provider.run(args.retry_run)
         title = previous.get("display_title", "")
         prefix = f"Resume release / certification / {args.version} / {number} / "
+        require_run(
+            previous, args.retry_run, args.workflow, "main", repository=args.repository
+        )
         if (
-            args.retry_run <= 0
-            or previous.get("id") != args.retry_run
-            or previous.get("repository", {}).get("full_name") != args.repository
-            or previous.get("head_repository", {}).get("full_name") != args.repository
-            or previous.get("path") != ".github/workflows/resume-release.yml"
-            or previous.get("event") != "workflow_dispatch"
-            or previous.get("head_branch") != "main"
-            or previous.get("status") != "completed"
+            previous.get("status") != "completed"
             or previous.get("conclusion") != "failure"
             or not title.startswith(prefix)
         ):
@@ -68,23 +60,20 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         args.input.append(f"retry_run={args.retry_run}")
     prefix = f"Resume release / certification / {args.version} / {number} / "
     history = provider.history("resume-release.yml", original["created_at"])
-    matching = [
-        row
-        for row in history
-        if str(row.get("display_title", "")).startswith(prefix)
-        and row.get("repository", {}).get("full_name") == args.repository
-        and row.get("head_repository", {}).get("full_name") == args.repository
-        and row.get("path") == ".github/workflows/resume-release.yml"
-        and row.get("event") == "workflow_dispatch"
-        and row.get("head_branch") == "main"
-    ]
+    matching = []
+    for row in history:
+        if str(row.get("display_title", "")).startswith(prefix):
+            require_run(row, row["id"], args.workflow, "main", repository=args.repository)
+            matching.append(row)
     if matching:
         latest = max(matching, key=lambda row: int(row["id"]))
         if any(row.get("status") != "completed" for row in matching):
             raise ValueError("Recovery already active; watch the existing run")
         if any(row.get("conclusion") == "success" for row in matching):
             raise ValueError("Recovery already succeeded; inspect existing evidence")
-        if latest["id"] != args.retry_run:
+        if latest["id"] != args.retry_run or any(
+            row.get("conclusion") != "failure" for row in matching
+        ):
             raise ValueError("Retry requires --retry-run for the latest failed recovery")
     submission = submit_workflow(provider, args)
     result = dict(submission, publication="succeeded", original_run=number)
@@ -106,15 +95,12 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     )
     if observed["state"] == "verified":
         run = provider.run(submission["run_id"])
-        if (
-            run["path"] != ".github/workflows/resume-release.yml"
-            or run["head_branch"] != "main"
-            or run["head_sha"] != revision
-            or run["repository"]["full_name"] != args.repository
-            or run["conclusion"] != "success"
-            or not run["display_title"].startswith(prefix)
-            or not run["display_title"].endswith(" / " + submission["request"])
-        ):
+        require_run(
+            run, submission["run_id"], args.workflow, "main",
+            repository=args.repository, revision=revision,
+            title=f"{prefix}{args.retry_run or 'initial'} / {submission['request']}",
+        )
+        if run["status"] != "completed" or run["conclusion"] != "success":
             raise ValueError("Mismatched certification recovery receipt")
         record(
             "publication",
