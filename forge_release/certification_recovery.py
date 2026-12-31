@@ -100,6 +100,7 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         raise ValueError("Recovery requires the current main revision")
     if args.input or args.workflow:
         raise ValueError("Certification recovery inputs are fixed")
+    args = argparse.Namespace(**vars(args))
     args.branch, args.revision = "main", revision
     args.workflow = "resume-release.yml"
     args.input = [
