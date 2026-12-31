@@ -1,10 +1,13 @@
 """One bounded, restartable release interaction for the console and both dashboards."""
 
 import argparse
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+from forge_ci.environment import quality_python
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
@@ -21,6 +24,26 @@ from forge_release.release_status import ReleaseStatus
 from forge_release.session_progress import Progress
 
 MAX_CHALLENGES = 8
+
+
+def reconcile_environment(root: Path, context: ReleaseContext) -> None:
+    """Refresh the dedicated DevCore environment after a candidate transition."""
+    if context.contract_source != BUILTIN:
+        return
+    bootstrap = root / "forge_ci/bootstrap.py"
+    if not bootstrap.is_file():
+        return
+    python = quality_python(root)
+    check = [str(python), "-I", "-m", "forge_ci.environment_health", "--require-baseline"]
+    context.recheck(root)
+    try:
+        if subprocess.run(check, cwd=root, check=False).returncode:
+            base = getattr(sys, "_base_executable", sys.executable)
+            subprocess.run([base, "-m", "forge_ci.bootstrap"], cwd=root, check=True)
+            subprocess.run(check, cwd=root, check=True)
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Candidate environment reconciliation failed") from exc
+    context.recheck(root)
 
 
 def run_session(
@@ -102,6 +125,7 @@ def run_session(
     )
     progress.mark("Discovery", "PASS")
     try:
+        reconcile_environment(root, context)
         result = _continue(request, execute, prompt, context, guided, previous, progress)
         if result is None:
             progress.state = "cancelled"
