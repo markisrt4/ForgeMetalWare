@@ -11,6 +11,7 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
+from forge_release.consumer_view import relation
 from forge_release.consumer_progress import ConsumerProgress, certification_anchor
 from forge_release.evidence import database, fingerprint, record, require_local, tooling
 from forge_release.provider import Provider, dispatch_inputs
@@ -112,7 +113,7 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 image = item.get("environment", {}).get("image", "")
                 challenge.plan += (
                     f"\n{item['policy']} | {item['repository']} "
-                    f"@ {item.get('revision', item['branch'])} {image}"
+                    f"@ {item.get('revision', item['branch'])} {image}\n  {relation(item)}"
                 )
         raise challenge
     return token

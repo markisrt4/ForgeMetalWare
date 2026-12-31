@@ -13,6 +13,7 @@ from forge_release.evidence import fingerprint
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.milestones import history, save_phase
 from forge_release.provider import GitHub
+from forge_release.session_progress import current, stage
 
 
 def impact(provider: GitHub, plan: Record) -> Record:
@@ -91,13 +92,23 @@ def require_evidence(plan: Record) -> Record:
 
 def check_consumers(provider: GitHub, plan: Record) -> Record:
     """Checkpoint each result so a later interruption cannot repeat verified work."""
+    progress = current.get()
     scope = binding(plan)
     previous = history("downstream", plan)
     if previous and previous["binding"] == scope:
         if previous["state"] == "verified":
-            return require_evidence(plan)
+            evidence = require_evidence(plan)
+            if progress:
+                for row in evidence["consumers"]:
+                    item = row["consumer"]
+                    seen = progress.consumers.rows.get(item["repository"], {}).get("state")
+                    if seen in (None, "waiting"):
+                        progress.consumers.update(item, row["state"], reused=row["state"] == "verified")
+            stage("Downstream qualification", "PASS")
+            return evidence
     else:
         previous = {}
+    stage("Downstream qualification")
     results: list[Record] = []
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / "candidate"
@@ -107,15 +118,21 @@ def check_consumers(provider: GitHub, plan: Record) -> Record:
         for index, item in enumerate(plan["consumer_plan"]):
             state = item["policy"]
             old = previous.get("results", [])
+            reused = False
             if index < len(old) and old[index]["consumer"] == item and old[index]["state"] == "verified":
                 state = "verified"
+                reused = True
             elif item.get("unavailable"):
                 state = "unavailable"
             elif state in ("required", "advisory"):
+                if progress:
+                    progress.consumers.update(item, "running")
                 try:
                     state = "verified" if qualify(item, target) == 0 else "failed"
                 except (OSError, subprocess.SubprocessError):
                     state = "unavailable"
+            if progress:
+                progress.consumers.update(item, state, reused=reused)
             results.append({"consumer": item, "state": state})
             blocked = item["policy"] == "required" and state != "verified"
             save_phase(
@@ -123,8 +140,16 @@ def check_consumers(provider: GitHub, plan: Record) -> Record:
                 state="failed" if blocked else "pending",
             )
             if blocked:
-                return {"state": "failed", "stage": item["repository"], "consumers": results}
+                stage("Downstream qualification", "FAIL")
+                return {
+                    "state": "failed", "stage": item["repository"], "consumers": results,
+                    "recovery": (
+                        f"Required gate {item['repository']} {state}. "
+                        "Check consumer access, offline image and candidate compatibility, then repeat release."
+                    ),
+                }
     save_phase("downstream", plan, binding=scope, assets=assets, results=results, state="verified")
+    stage("Downstream qualification", "PASS")
     return require_evidence(plan)
 
 

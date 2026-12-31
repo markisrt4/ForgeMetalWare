@@ -13,6 +13,7 @@ from rich.text import Text
 from forge_core import theme
 from forge_core.redaction import sanitize
 from forge_release.console import execute
+from forge_release.consumer_view import ConsumerView, graph
 from forge_release.contracts import FILENAME
 from forge_release.dashboard import git_context, report_lines
 from forge_release.discovery import resolve
@@ -110,7 +111,10 @@ def show_result(console: Console, result: dict[str, object]) -> None:
         if value := result.get(field):
             body.append(f"\n{field.capitalize()}: {safe(value)}")
     consumers = result.get("consumers")
-    if isinstance(consumers, list):
+    if isinstance(session, dict) and session.get("consumers"):
+        body.append("\n")
+        body.append_text(graph(session["consumers"]))
+    elif isinstance(consumers, list):
         for row in consumers:
             item = row["consumer"]
             body.append(
@@ -165,12 +169,14 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         saved = latest(
             "release-progress", f"{context.repository}@{version}", authenticated_only=True
         )
+        rows = ConsumerView(context.contract.get("consumer_qualification", {}).get("consumers", [])).report()
         if saved.get("binding") == context.describe():
             progress = saved["progress"]
             status["session"] = f"{progress['state']} · {progress['elapsed']:.1f}s"
             if progress["activity"]:
                 status["session"] += " · " + progress["activity"]
             status["next"] = progress["recommended_action"]
+            rows = progress.get("consumers") or rows
         content = Text(style=theme.BODY)
         content.append(f"Product: {args.repository}\n", style=f"bold {theme.BODY}")
         content.append(f"Profile: {selected} | Engine: {policy.get('distribution', 'local')}\n")
@@ -194,6 +200,9 @@ def simple_dashboard(args: argparse.Namespace) -> int:
         ):
             if status.get(key):
                 content.append(f"{key.capitalize()}: {safe(status[key])}\n")
+        if rows:
+            content.append_text(graph(rows, limit=2 if console.width < 60 else 4))
+            content.append("\n  D  Dependency graph and gate results\n", style=theme.NAVIGATION)
         content.append("Branch: ", style=theme.SECONDARY)
         content.append((args.branch or "Detached checkout") + "\n\n", style=theme.BRANCH)
         content.append("Published: ", style=theme.SECONDARY)
@@ -225,10 +234,13 @@ def simple_dashboard(args: argparse.Namespace) -> int:
             )
         )
         try:
-            choice = console.input(Text("Select [1-5]: ", style=theme.PROMPT)).strip().lower()
+            prompt = "Select [1-5, D]: " if rows else "Select [1-5]: "
+            choice = console.input(Text(prompt, style=theme.PROMPT)).strip().lower()
             if choice in {"5", "q", ""}:
                 return 0
-            if choice == "1" and (status["completed"] or status["action"] == "Inspect release"):
+            if choice == "d" and rows:
+                console.print(graph(rows))
+            elif choice == "1" and (status["completed"] or status["action"] == "Inspect release"):
                 data = {**context.describe(), **status}
                 console.print(Text(sanitize("\n".join(report_lines(data)))))
             elif choice == "1":

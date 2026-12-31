@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import StageEvent, Timeline, release_outcome
 from forge_core.redaction import sanitize
+from forge_release.consumer_view import ConsumerView
 
 if TYPE_CHECKING:
     from forge_release.release_status import ReleaseStatus
@@ -22,6 +23,7 @@ class Progress:
     """One monotonic clock and stage history spanning successive decisions."""
 
     def __init__(self, display: ReleaseStatus | None, started: float, saved: Record) -> None:
+        self.consumers = ConsumerView([])
         self.display = display
         self.started = started - saved.get("elapsed", 0.0)
         self.timeline = Timeline()
@@ -59,6 +61,7 @@ class Progress:
                 for name, state in self.stages.copy().items()
             ],
             "recommended_action": sanitize(self.action),
+            "consumers": self.consumers.report(),
         }
 
     def finish(self, result: Record) -> Record:
@@ -72,6 +75,18 @@ class Progress:
             "Inspect the failed stage and repeat release." if self.state == "failed" else
             "Repeat release to reconcile existing work." if self.state == "pending" else outcome.action
         ))
+        if self.consumers.rows and result.get("consumers"):
+            for row in result["consumers"]:
+                item = row["consumer"]
+                existing = self.consumers.rows.get(item["repository"])
+                if existing and existing["state"] == "waiting":
+                    self.consumers.update(item, row["state"], reused=row["state"] == "verified")
+        warnings = [
+            row for row in self.consumers.rows.values()
+            if row["policy"] == "advisory" and row["state"] in ("failed", "unavailable")
+        ]
+        if warnings and not self.action:
+            self.action = "Review advisory consumer failures before downstream adoption."
         return dict(result, session=self.report())
 
     @contextmanager

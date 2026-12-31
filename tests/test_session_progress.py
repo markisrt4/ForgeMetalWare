@@ -52,3 +52,40 @@ def test_session_frame(width: int) -> None:
     console.print(display.render())
     text = output.getvalue()
     assert "Elapsed" in text and "Integration" in text and "Discovery" in text
+
+
+def test_downstream_view_prioritizes_blockers() -> None:
+    from forge_release.consumer_view import ConsumerView, graph
+
+    earth = dict(repository="org/libEarthForge", direct=True, via=["libMathForge"], policy="required")
+    atlas = dict(repository="org/Atlas", direct=False, via=["libEarthForge"], policy="advisory")
+    view = ConsumerView([earth, atlas])
+    view.update(earth, "verified", reused=True)
+    view.update(atlas, "running")
+    compact = graph(view.report(), limit=1).plain
+    assert "1/2" in compact and "Atlas" in compact and "+1 more" in compact
+    view.update(atlas, "failed")
+    detail = graph(view.report()).plain
+    assert "transitive via libEarthForge" in detail
+    assert "direct via libMathForge" in detail and "cached" in detail
+    assert "BLOCKED" not in detail
+    view.update(earth, "unavailable")
+    assert "BLOCKED" in graph(view.report(), limit=1).plain
+
+
+def test_session_consumer_projection() -> None:
+    from forge_release.consumer_view import ConsumerView
+
+    item = dict(
+        repository="org/Atlas", direct=False, via=["libEarthForge"], policy="advisory",
+        revision="a" * 40, environment={"private": "never render"},
+    )
+    progress = Progress(None, 0, {})
+    progress.consumers = ConsumerView([item])
+    result = progress.finish({
+        "state": "verified", "consumers": [{"consumer": item, "state": "failed"}],
+    })
+    assert result["state"] == "verified"
+    assert "advisory" in result["session"]["recommended_action"]
+    assert "private" not in json.dumps(result["session"])
+    assert result["session"]["consumers"][0]["revision"] == item["revision"]

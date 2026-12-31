@@ -8,6 +8,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
+from forge_release.consumer_view import ConsumerView
 from forge_release.discovery import BUILTIN, ReleaseContext, command_policy
 from forge_release.evidence import fingerprint, latest, record
 from forge_release.hosted_readiness import PrerequisiteError
@@ -48,6 +49,7 @@ def run_session(
     resumed = prior.get("binding") == binding
     display = ReleaseStatus.create(args.json, context.repository, context.revision, context.version)
     progress = Progress(display, started, prior["progress"] if resumed else {})
+    progress.consumers = ConsumerView(binding.get("consumer_qualification", {}).get("consumers", []))
     progress.mark("Discovery", "PASS")
     try:
         result = _continue(request, execute, prompt, context, guided, previous, progress)

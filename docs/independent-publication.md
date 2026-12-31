@@ -392,3 +392,18 @@ are observed again on resume. The dashboard shows the last saved activity
 and next action. JSON release results include a `session` object with
 elapsed seconds, stage states and durations, activity and recommended
 action. JSON and redirected input retain explicit authorization.
+
+### Reading downstream progress
+
+Press **D** on the release dashboard to see the dependency graph. Each
+consumer lists affected parents, direct or transitive impact, policy and
+the observed result. Saved results are historical until the release engine
+rechecks the plan. The live view prioritizes running consumers and blockers
+on narrow screens. Progress counts evaluated required and advisory gates.
+Deferred and ignored consumers are listed separately from that count.
+Cached passes come from verified checkpoints. Advisory failures remain
+visible even when the release succeeds.
+
+JSON exposes the same observations under `session.consumers`, including
+revision, parents (`via`), policy, status (`state`), elapsed seconds and
+reuse. Resolve a required failure before repeating the release command.

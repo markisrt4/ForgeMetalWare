@@ -20,6 +20,7 @@ from forge_core.ecosystem import Record
 from forge_core.lifecycle import StageEvent, Timeline, hosted_seconds, live_session
 from forge_core.redaction import sanitize
 from forge_release.consumer_progress import ConsumerProgress, coverage_lines
+from forge_release.consumer_view import graph
 from forge_release.provider import Provider
 from forge_release.session_progress import Progress, current
 
@@ -175,6 +176,9 @@ class ReleaseStatus:
             report = self.progress.report()
             if report["activity"]:
                 body.append(f"Now  {safe(report['activity'])}\n", style=theme.PRIMARY)
+            if report["consumers"]:
+                body.append_text(graph(report["consumers"], limit=2 if self.console.width < 60 else 5))
+                body.append("\n")
             done = [row["name"] for row in report["stages"] if row["state"] == "PASS"]
             if done:
                 body.append("Done  " + " · ".join(done) + "\n", style=theme.SUCCESS)
