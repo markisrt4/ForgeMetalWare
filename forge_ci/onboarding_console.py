@@ -26,13 +26,19 @@ def readiness(plan: dict[str, Any], args: argparse.Namespace) -> Outcome:
         adoption.append(plan["pin_required"])
     if args.adopt or args.checkout:
         blockers.extend(adoption)
+    plan["registry_blockers"] = [
+        plan[key] for key in ("proposal_conflict", "enrollment_blocker") if plan.get(key)
+    ]
     plan["adoption_blockers"] = adoption
     plan["blockers"] = blockers
     if blockers:
         return Outcome(2, "BLOCKED", "Onboarding prerequisites missing", "Resolve listed blockers")
     if args.apply:
         return Outcome(0, "COMPLETE", "Local changes prepared", "Review the local changes")
-    return Outcome(0, "READY", "Enrollment preview complete", "Review before using --apply")
+    return Outcome(
+        0, "ADOPTION BLOCKED" if adoption else "READY",
+        "Enrollment preview complete", "Review before using --apply",
+    )
 
 
 def display(output: Any, args: argparse.Namespace, status: int) -> int:
@@ -83,10 +89,13 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
         print(json.dumps(output, indent=2, sort_keys=True))
     else:
         mode = "Preflight" if args.preflight else "Apply" if args.apply else "Preview"
-        print(f"{mode}  {ready}/{len(plans)} ready  ·  exit {status}")
+        stage = "Registry preview" if mode == "Preview" else mode
+        print(f"{stage}  {ready}/{len(plans)} ready  ·  exit {status}")
         if not args.preflight:
             count = sum(not plan["adoption_blockers"] and not plan["blockers"] for plan in plans)
             print(f"Checkout adoption  {count}/{len(plans)} ready")
+            certified = sum(bool(plan.get("certified")) for plan in plans)
+            print(f"Certification  {certified}/{len(plans)} certified")
         if status:
             print(outcome_detail(next(
                 Outcome(**p["outcome"]) for p in plans if p["outcome"]["status"] == status
