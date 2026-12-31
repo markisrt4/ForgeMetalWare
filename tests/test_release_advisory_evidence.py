@@ -1,8 +1,11 @@
 """Regression coverage for advisory outcomes in release evidence."""
 
+import time
+from pathlib import Path
+
 import pytest
 
-from forge_release.evidence import check_stages, fingerprint
+from forge_release.evidence import check_stages, fingerprint, release_severity, verify
 
 
 @pytest.mark.parametrize(
@@ -31,3 +34,51 @@ def test_release_advisory_evidence(name: str, outcome: str, code: int, accepted:
     else:
         with pytest.raises(ValueError, match="Incomplete or unsuccessful"):
             check_stages(data)
+
+
+def test_bound_style_warnings(tmp_path: Path) -> None:
+    """Require the mandatory pass and reject stale or missing severity metadata."""
+    policy = release_severity(tmp_path)
+    required = ["pytest", "Dependency revisions", "Tool preflight", "Environment preflight", "mypy"]
+    rows: list[list[object]] = [[stage, "PASS", 0] for stage in required]
+    rows.extend([["Ruff formatting", "WARN", 1], ["Ruff advisory lint", "WARN", 1]])
+    stages = {"python": rows}
+    data = {
+        "language": "python",
+        "stages": stages,
+        "stage_digest": fingerprint(stages),
+        "issued": time.time(),
+        "state": "verified",
+        "severity": policy,
+    }
+    expected = {"severity": policy}
+    with pytest.raises(ValueError, match="Incomplete"):
+        verify(data, expected)
+    rows.append(["Ruff mandatory lint", "PASS", 0])
+    data["stage_digest"] = fingerprint(stages)
+    verify(data, expected)
+    with pytest.raises(ValueError, match="severity"):
+        verify(data, {"severity": dict(policy, version=2)})
+    with pytest.raises(ValueError, match="severity"):
+        verify(data, {"severity": dict(policy, tools={})})
+    del data["severity"]
+    with pytest.raises(ValueError, match="severity"):
+        verify(data, expected)
+
+
+def test_native_warning_boundary(tmp_path: Path) -> None:
+    """Only a completed native format check may return a formatting warning."""
+    rows = [["Native matrix", "PASS", 0], ["Native tests", "PASS", 0]]
+    rows.append(["Native formatting", "WARN", 3])
+    stages = {"native": rows}
+    data = {
+        "language": "cpp",
+        "stages": stages,
+        "stage_digest": fingerprint(stages),
+        "severity": release_severity(tmp_path),
+    }
+    check_stages(data)
+    rows[-1][-1] = 1
+    data["stage_digest"] = fingerprint(stages)
+    with pytest.raises(ValueError, match="Incomplete"):
+        check_stages(data)

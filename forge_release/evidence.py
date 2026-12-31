@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -210,6 +211,40 @@ def commit_tree(root: Path, revision: str) -> str:
     return tree.split(":")[1]
 
 
+def release_severity(root: Path) -> Record:
+    """Bind effective defaults as well as repository overrides and tool requirements."""
+    from forge_ci.aggregate import MANDATORY_RUFF_RULES
+    from forge_ci.policy import (
+        DOCUMENTATION_WARNING,
+        TOOL_VERSIONS,
+        effective_severity,
+        module_policy,
+        warning_codes,
+    )
+
+    path = root / "forge-ci.toml"
+    config = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    levels = effective_severity(config, "release")
+    mode, limit = module_policy(config.get("quality", {}))
+    warnings = warning_codes(levels)
+    native = {name: warnings.pop(name) for name in ("Native formatting", "C++ naming")}
+    if mode == "advisory":
+        warnings["Module size"] = 3
+    if "warning" in (levels["documentation"], levels["annotations"]):
+        for name in ("Doxygen contracts", "Interface contracts", "Doxygen generation"):
+            warnings[name] = DOCUMENTATION_WARNING
+        native["Native documentation"] = DOCUMENTATION_WARNING
+    return {
+        "version": 1,
+        "levels": levels,
+        "module_size": mode,
+        "module_limit": limit,
+        "mandatory_ruff": MANDATORY_RUFF_RULES,
+        "tools": dict(TOOL_VERSIONS),
+        "warnings": {"python": warnings, "native": native},
+    }
+
+
 def binding(root: Path, repository: str, sha: str) -> Record:
     """Bind a release gate to current local policy, runtime and dependency provenance."""
     from forge_core.quality_environment import repository_language
@@ -238,19 +273,29 @@ def binding(root: Path, repository: str, sha: str) -> Record:
             os.environ.get("TERMUX_VERSION", ""),
         ],
         "policy": fingerprint(policy),
+        "severity": release_severity(root),
         "environment": environment_receipt(root, interpreter(root)),
     }
 
 
-def successful_stage(adapter: str, row: list[object]) -> bool:
+def successful_stage(
+    adapter: str, row: list[object], severity: Record | None = None
+) -> bool:
     """Accept only recognized advisory outcomes from the bound release execution."""
     name, outcome, code = row
     if type(code) is not int:
         return False
     if outcome == "PASS" and code == 0:
         return True
-    # The trusted adapter emits WARN only under its active severity policy.
-    # The receipt binds that policy and is collected only on overall success.
+    if severity is not None:
+        allowed = severity["warnings"][adapter]
+        return (
+            outcome == "WARN"
+            and isinstance(name, str)
+            and isinstance(allowed, dict)
+            and allowed.get(name) == code
+        )
+    # Historical engines supported only these two advisory outcomes.
     return (
         adapter == "python"
         and outcome == "WARN"
@@ -277,19 +322,23 @@ def check_stages(data: Record) -> None:
         or data.get("stage_digest") != fingerprint(stages)
     ):
         raise ValueError("Missing qualification adapter")
+    severity = data.get("severity")
     for adapter, rows in stages.items():
         required = (
             {"pytest", "Dependency revisions", "Tool preflight", "Environment preflight", "mypy"}
             if adapter == "python"
             else {"Native matrix", "Native formatting", "Native tests"}
         )
+        if severity is not None and adapter == "python" and isinstance(rows, list):
+            if any(isinstance(row, list) and row and str(row[0]).startswith("Ruff ") for row in rows):
+                required.update({"Ruff mandatory lint", "Ruff advisory lint", "Ruff formatting"})
         if (
             not isinstance(rows, list)
             or any(
                 not isinstance(row, list)
                 or len(row) != 3
                 or not isinstance(row[0], str)
-                or not successful_stage(adapter, row)
+                or not successful_stage(adapter, row, severity)
                 for row in rows
             )
             or not required.issubset(row[0] for row in rows)
@@ -343,6 +392,10 @@ def verify(data: Record, expected: Record) -> None:
             # Pre-tree receipts remain usable only for their original exact revision.
             if data.get("revision") == expected.get("revision"):
                 continue
+        if key == "severity" and (
+            not isinstance(data.get(key), dict) or fingerprint(data[key]) != fingerprint(value)
+        ):
+            raise ValueError("Qualification severity changed")
         if data.get(key) != value:
             raise ValueError(f"Qualification {key} changed")
     check_stages(data)
@@ -456,6 +509,7 @@ def require_historical_local(repository: str, sha: str, version: str) -> Record:
             raise ValueError("Historical qualification identity mismatch")
         expected = binding(root, repository, sha)
         expected["tooling"] = data["tooling"]
+        expected.pop("severity", None)  # The supported predecessor predates this policy.
         verify(data, expected)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"Cannot verify historical qualification: {exc}") from exc
