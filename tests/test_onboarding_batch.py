@@ -191,3 +191,27 @@ def test_published_pin_precedes_installed_receipt(monkeypatch: pytest.MonkeyPatc
     assert args.version == "1.2.4"
     assert args.manifest_sha256 == "b" * 64
     assert args.installed_runtime_version == "1.2.3"
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+def test_apply_developer_credentials(
+    central: Path, monkeypatch: pytest.MonkeyPatch, authorized: bool
+) -> None:
+    """Explicit developer credentials must pass preflight before any proposal is written."""
+    calls: list[bool] = []
+
+    def check(*args: object, use_gh_auth: bool, **kwargs: object) -> dict[str, bool]:
+        calls.append(use_gh_auth)
+        return {"repository_read": True, "ssh_read": True, "status_write": authorized}
+
+    monkeypatch.setattr(onboarding_batch, "preflight", check)
+    original = (central / "repositories.toml").read_bytes()
+    options = ["onboard", "owner/math", "--apply", "--use-gh-auth"]
+    if authorized:
+        assert onboarding.main(options, root=central) == 0
+    else:
+        with pytest.raises(SystemExit):
+            onboarding.main(options, root=central)
+    assert calls == [True]
+    assert (central / "repositories.toml.onboarding").exists() == authorized
+    assert (central / "repositories.toml").read_bytes() == original
