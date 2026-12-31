@@ -98,11 +98,9 @@ def update_version(original: str, key: str, current: str, version: str) -> str:
     raise ValueError("Cannot uniquely update canonical version")
 
 
-def prepare_candidate(
-    args: argparse.Namespace, root: Path, *, publish: bool = False
-) -> Record:
+def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = False) -> Record:
     """Approve candidate metadata preparation and optional publication."""
-    if git(root, "status", "--porcelain"):
+    if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Candidate preparation requires a clean working tree")
     branch = git(root, "branch", "--show-current")
     local = root / FILENAME
@@ -221,7 +219,7 @@ def prepare_candidate(
     if context:
         context.recheck(root)
     if (
-        git(root, "status", "--porcelain")
+        git(root, "status", "--porcelain", "--untracked-files=all")
         or git(root, "rev-parse", "HEAD") != revision
         or git(root, "branch", "--show-current") != branch
     ):
@@ -253,7 +251,11 @@ def prepare_candidate(
         git(root, "add", "--", *paths)
         git(root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths)
         candidate = git(root, "rev-parse", "HEAD")
-        if git(root, "rev-parse", "HEAD^") != revision or git(root, "status", "--porcelain"):
+        if (
+            git(root, "rev-list", "--parents", "-n", "1", candidate)
+            != f"{candidate} {revision}"
+            or git(root, "status", "--porcelain", "--untracked-files=all")
+        ):
             raise ValueError("Candidate commit requires manual review")
         changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
         if set(changed.splitlines()) != set(paths):
@@ -311,7 +313,7 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
     candidate = receipt["candidate_revision"]
     branch = receipt["branch"]
     if (
-        git(root, "status", "--porcelain")
+        git(root, "status", "--porcelain", "--untracked-files=all")
         or git(root, "rev-parse", "HEAD") != candidate
         or git(root, "branch", "--show-current") != branch
         or git(root, "rev-parse", "HEAD^") != receipt["revision"]
@@ -329,7 +331,9 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
             or context.contract_digest != receipt["contract_digest"]
         ):
             raise ValueError("Candidate recovery policy changed")
-        tags = (receipt["tag"], version) if context.contract_source == BUILTIN else (receipt["tag"],)
+        tags = (
+            (receipt["tag"], version) if context.contract_source == BUILTIN else (receipt["tag"],)
+        )
         remote = remote_candidate(
             root, branch, tags, receipt["revision"], receipt["source_branch"], receipt["target"]
         )
