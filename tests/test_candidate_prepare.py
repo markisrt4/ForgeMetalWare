@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from forge_release.candidate_prepare import git, prepare_candidate, select_version
+from forge_release.evidence import fingerprint
 from forge_release.operations import ApprovalRequired
 
 
@@ -63,7 +64,11 @@ def test_approved_branch_creation(checkout: Path) -> None:
     assert git(checkout, "branch", "--show-current") == "main"
     assert not git(checkout, "status", "--porcelain")
     args.approve = challenge.value.token
-    assert prepare_candidate(args, checkout)["state"] == "prepared"
+    result = prepare_candidate(args, checkout)
+    assert result["state"] == "prepared"
+    assert result["metadata_digest"] == fingerprint(
+        {"pyproject.toml": ['[project]\nversion = "0.12.3"\n', '[project]\nversion = "0.12.4"\n']}
+    )
     assert git(checkout, "branch", "--show-current") == "release/0.12.4"
     assert 'version = "0.12.4"' in (checkout / "pyproject.toml").read_text()
 
