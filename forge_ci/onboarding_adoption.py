@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import re
 import stat
+import subprocess
 import tomllib
 from contextlib import ExitStack
 from pathlib import Path
@@ -79,6 +80,10 @@ def adopt(
                 raise ValueError("Unknown locked installer; manual review required")
         elif version_tuple(legacy_version(root, digest)) > version_tuple(pin["version"]):
             raise ValueError("Refusing legacy installer downgrade")
+        if digest == ENVIRONMENT:
+            env = root / "dependencies.env"
+            watched.add("dependencies.env")
+            previous["dependencies.env"] = (env.read_bytes(), env.stat().st_mode)
         replacements[INSTALLER] = (original, files[INSTALLER])
     agents = root / "AGENTS.md"
     if agents.exists():
@@ -94,7 +99,11 @@ def adopt(
             distribution=pin["repository"], version=pin["version"],
             manifest_sha256=pin["manifest"], offline=offline, dry_run=transaction is None,
         )
-        report.update(consumer.upgrade(root, args, transaction=transaction))
+        if transaction is None:
+            _, previous_pin, target_pin = consumer.upgrade_plan(root, args)
+            report[LOCK] = "verify" if previous_pin == target_pin else "upgrade"
+        else:
+            report.update(consumer.upgrade(root, args, transaction=transaction))
     elif transaction is not None:
         consumer._verify(pin, offline)
     if transaction is None:
@@ -107,6 +116,14 @@ def adopt(
             raise ValueError(f"{name} changed during verification")
     if (root / "forge.toml").exists():
         raise ValueError("Consumer changed during verification")
+    for name in pending.keys() | replacements.keys():
+        if name.endswith(".sh") or name == "ci/forge":
+            subprocess.run(
+                ["bash", "--noprofile", "--norc", "-n"],
+                input=files[name].encode(),
+                env={},
+                check=True,
+            )
     write_missing(root, files, pending, transaction)
     for name, (old, new) in replacements.items():
         replace_checked(root / name, old, new)

@@ -36,7 +36,7 @@ def consumer_files(
     ):
         raise ValueError("Invalid distribution repository or release version")
     if (
-        not (shared and module_root == ".")
+        not ((shared or language in ("c", "cpp")) and module_root == ".")
         and not re.fullmatch(
             r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*",
             module_root,

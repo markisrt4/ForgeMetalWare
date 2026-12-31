@@ -1,0 +1,232 @@
+"""Resolve trusted inputs and coordinate a reviewable onboarding transaction."""
+
+import argparse
+import os
+import subprocess
+from collections.abc import Callable
+from contextlib import ExitStack
+from copy import copy
+from pathlib import Path
+from typing import Any
+
+from forge_ci import consumer
+from forge_ci.github_tools import repository
+from forge_ci.onboarding_adoption import adopt
+from forge_ci.onboarding_apply import verify_checkout
+from forge_ci.onboarding_enrollment import enrollment, propose, validate_branch
+from forge_ci.onboarding_preflight import preflight
+from forge_ci.registry import valid_repository
+from forge_core.ecosystem import profile, requirements
+from forge_core.platform import resolve, snapshot
+
+Plan = dict[str, Any]
+
+
+def release_pin(args: argparse.Namespace) -> dict[str, str]:
+    """Validate a complete independent pin before rendering or adopting files."""
+    pin = {
+        "repository": args.distribution,
+        "version": args.version,
+        "manifest": args.manifest_sha256,
+    }
+    consumer._validate_pin(pin)
+    return pin
+
+
+def defaults(args: argparse.Namespace) -> None:
+    """Select a trusted profile and installed receipt, never consumer-supplied hashes."""
+    if args.distribution and args.version and args.manifest_sha256:
+        release_pin(args)
+        return
+    policy = profile()
+    args.distribution = args.distribution or policy.get("distribution")
+    if not args.distribution:
+        return
+    state = snapshot(readonly=True)
+    limits = requirements(policy.get("platform", {}))
+    version = args.version or limits.get("exact") or state["channels"].get(limits["channel"])
+    if version and version in state["versions"]:
+        receipt = resolve(state, requirements(policy.get("platform", {}), {"exact": version}))
+        args.version = version
+        if args.manifest_sha256 and args.manifest_sha256 != receipt["digest"]:
+            raise ValueError("Manifest conflicts with trusted runtime receipt")
+        args.manifest_sha256 = receipt["digest"]
+        release_pin(args)
+
+
+def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
+    """Discover only direct siblings and verify identity before reading local policy."""
+    parent = args.checkout_root or root.parent
+    path = args.checkout or parent / args.repository.split("/")[1]
+    if not args.checkout and not path.exists() and not path.is_symlink():
+        if args.adopt:
+            raise ValueError(f"Missing checkout for {args.repository}")
+        return None
+    if Path(os.path.abspath(path)) != path.resolve() or path.resolve() == root.resolve():
+        raise ValueError("Unsafe consumer checkout")
+    try:
+        verify_checkout(path, args.repository, plan["revision"])
+    except (ValueError, subprocess.CalledProcessError):
+        if args.checkout or args.adopt:
+            raise
+        plan["checkout_warning"] = "Local checkout does not match the selected revision or origin"
+        return None
+    plan["checkout"] = str(path.resolve())
+    return path
+
+
+def prepare(args: argparse.Namespace, plan: Plan) -> dict[str, Any] | None:
+    """Separate the inspected qualification branch from opt-in release sync."""
+    plan["qualification_branch"] = plan["branch"]
+    plan["release_branch"] = args.release_branch
+    if not args.module_root or not args.docs or plan["language"] == "unknown" or (
+        plan["language"] == "mixed" and not plan["native_roots"]
+    ):
+        plan["enrollment_blocker"] = "Specify language and applicable source roots"
+        return None
+    entry = enrollment(
+        args.repository, plan["branch"], args.module_root, args.docs,
+        language=plan["language"], quality_extras=plan["quality_extras"],
+        module_roots=plan["module_roots"], native_roots=plan["native_roots"],
+        validation_only=True, release_branch=args.release_branch,
+    )
+    if "release" in entry:
+        entry["release"]["pins"] = plan["layout"]
+    plan["enrollment"] = entry
+    return entry
+
+
+def run(
+    root: Path, args: argparse.Namespace, planner: Callable[[Path, argparse.Namespace], Plan]
+) -> tuple[Plan | list[Plan], int]:
+    """Plan all targets first, then apply approved changes in one rollback scope."""
+    targets = args.repository
+    if args.use_gh_auth and not args.preflight:
+        raise ValueError("--use-gh-auth requires --preflight")
+    if len(targets) > 1 and (args.checkout or args.assessment_checkout):
+        raise ValueError("Use --checkout-root for multiple repositories")
+    if args.checkout and args.checkout_root:
+        raise ValueError("Choose --checkout or --checkout-root")
+    if not all(valid_repository(target) for target in targets):
+        raise ValueError("Expected owner/repository")
+    if len({target.split("/")[1].casefold() for target in targets}) != len(targets):
+        raise ValueError("Duplicate repository name")
+    branches: dict[str, str] = {}
+    for option in args.branch or []:
+        name, _, branch = option.rpartition("=")
+        if name in branches or (name and name not in targets) or option.startswith("="):
+            raise ValueError("Unknown or duplicate branch target")
+        validate_branch(branch)
+        branches[name] = branch
+    if args.release_branch is not None:
+        validate_branch(args.release_branch)
+    if args.apply:
+        owner = repository(root).split("/")[0].casefold()
+        if any(target.split("/")[0].casefold() != owner for target in targets):
+            raise ValueError("Consumer must belong to the registry owner")
+    explicit_templates = bool(args.version or args.distribution)
+    defaults(args)
+    if explicit_templates and not (args.version and args.distribution):
+        raise ValueError("Templates require a trusted distribution and version")
+    registry = root / "repositories.toml"
+    entries: dict[str, Plan] = {}
+    plans: list[Plan] = []
+    writes: list[tuple[Path, Plan]] = []
+    for target in targets:
+        options = copy(args)
+        options.repository = target
+        options.branch = branches.get(target, branches.get(""))
+        plan = planner(root, options)
+        plans.append(plan)
+        if not args.preflight:
+            entry = prepare(options, plan)
+            if entry is not None:
+                entries[target.split("/")[1]] = entry
+            elif args.apply:
+                raise ValueError(f"{target}: {plan['enrollment_blocker']}")
+            path = locate(root, options, plan)
+            if path:
+                if plan["layout"] == "contract":
+                    consumer.safe_inputs(path, "forge.toml", "ci/forge.lock")
+                    if not (path / "forge.toml").is_file() or (path / "ci/forge.lock").exists():
+                        raise ValueError("Shared consumer layout mismatch")
+                    plan["audit"] = consumer.migrate(path)
+                    if args.apply and (args.adopt or args.checkout):
+                        writes.append((path, plan))
+                    continue
+                plan["audit"] = consumer.review(
+                    path,
+                    argparse.Namespace(
+                        action="audit", version=None, distribution=None, manifest_sha256=None,
+                    ),
+                )
+            if args.version and args.manifest_sha256 and args.distribution:
+                plan["release_pin"] = release_pin(args)
+            else:
+                plan["pin_required"] = "Supply an independent distribution, version and manifest SHA256"
+            if path and (args.adopt or args.checkout or not args.apply):
+                if "release_pin" in plan and "proposed_files" in plan:
+                    if args.apply:
+                        writes.append((path, plan))
+                    else:
+                        plan["adoption"] = adopt(
+                            path, target, plan["revision"], plan["proposed_files"], offline=args.offline,
+                        )
+                elif args.apply:
+                    raise ValueError("Checkout adoption requires independently trusted release pins")
+    if args.apply or (registry.is_file() and entries and not args.preflight):
+        try:
+            delta, _ = propose(registry, entries)
+            if not delta:
+                for plan in plans:
+                    plan["proposal_status"] = "already enrolled"
+        except ValueError as exc:
+            if args.apply:
+                raise
+            for plan in plans:
+                plan["proposal_conflict"] = str(exc)
+    status = 0
+    if args.preflight or args.apply:
+        for plan in plans:
+            diagnostics: dict[str, str] = {}
+            checks = preflight(
+                root, plan["repository"], plan["revision"],
+                use_gh_auth=args.use_gh_auth, diagnostics=diagnostics,
+            )
+            plan.update(
+                preflight=checks, preflight_diagnostics=diagnostics,
+                credential_source="developer" if args.use_gh_auth else "quality-token",
+            )
+            if not checks or not all(checks.values()):
+                if args.apply:
+                    raise ValueError(f"Credential preflight failed: {checks}")
+                status = 1
+    if args.apply:
+        with ExitStack() as transaction:
+            for path, plan in writes:
+                if plan["layout"] == "contract":
+                    verify_checkout(path, plan["repository"], plan["revision"])
+                    consumer.safe_inputs(path, "forge.toml", "ci/forge.lock")
+                    if not (path / "forge.toml").is_file() or (path / "ci/forge.lock").exists():
+                        raise ValueError("Shared consumer layout changed")
+                    plan["adoption"] = consumer.migrate(path, apply=True, transaction=transaction)
+                    continue
+                changes = adopt(
+                    path, plan["repository"], plan["revision"], plan["proposed_files"],
+                    transaction=transaction, offline=args.offline,
+                )
+                plan.update(
+                    adoption=changes, release_verified=True,
+                    created_files=[key for key, state in changes.items() if state == "created"],
+                )
+            additions, created = propose(registry, entries, apply=True)
+            transaction.pop_all()
+        for plan in plans:
+            plan["proposal_created"] = created
+            if additions:
+                plan["proposal"] = "repositories.toml.onboarding"
+    if not explicit_templates:
+        for plan in plans:
+            if "proposed_files" in plan:
+                plan["template_paths"] = sorted(plan.pop("proposed_files"))
+    return (plans[0] if len(plans) == 1 else plans), status

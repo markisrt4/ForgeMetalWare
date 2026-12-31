@@ -2,9 +2,9 @@
 
 import argparse
 import json
+import re
 import subprocess
 import tomllib
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -53,6 +53,8 @@ def inspect(
         "--jq",
         ".commit.sha",
     )
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("Invalid selected revision")
     files = json.loads(capture(root, "gh", "api", f"repos/{repository}/contents?ref={revision}"))
     names = {entry["name"] for entry in files}
     python = "pyproject.toml" in names
@@ -131,10 +133,92 @@ def inspect(
     }
 
     resolve(plan, config)
+    if not plan["module_roots"] and plan["language"] in ("mixed", "python"):
+        packages = sorted({
+            path.split("/")[0] for path in paths
+            if path.endswith("/__init__.py") and path.split("/")[0] not in {"tests", "ci"}
+        })
+        if packages:
+            plan["module_roots"] = validate_roots(packages)
+    if not plan["native_roots"] and plan["language"] in ("c", "cpp", "mixed"):
+        plan["native_roots"] = [
+            name for name in ("include", "src", "tests", "apps")
+            if any(path.startswith(name + "/") for path in paths)
+        ]
+    plan["layout"] = "contract" if "forge.toml" in names else "installer"
     plan["needs_manifest"] = plan["language"] in ("python", "mixed") and not manifest
     if plan["language"] in ("c", "cpp"):
         plan.update(needs_manifest=False, quality_extras=[])
     return plan
+
+
+def plan_consumer(root: Path, args: argparse.Namespace) -> dict[str, Any]:
+    """Plan one immutable target using an independent copy of the batch defaults."""
+    result = inspect(
+        root, args.repository, branch=args.branch, language_override=args.language
+    )
+    if args.module_root:
+        result["module_roots"] = validate_roots(args.module_root)
+    if args.native_root:
+        result["native_roots"] = validate_roots(args.native_root, allow_dot=True)
+    if args.cmake_directory:
+        result["cmake_directory"] = validate_roots([args.cmake_directory], allow_dot=True)[0]
+    modules = result.get("module_roots", [])
+    native = result.get("native_roots", [])
+    pure_native = result["language"] in ("c", "cpp")
+    if pure_native:
+        result.update(needs_manifest=False, quality_extras=[])
+    args.module_root = next(iter(native if pure_native else modules), None)
+    requested_docs = args.docs
+    args.docs = args.docs or result.get("docs") or ("interfaces" if pure_native or modules else None)
+    result["docs"] = args.docs
+    if args.assessment_checkout:
+        from forge_ci.onboarding_assessment import assess
+
+        result["standards_assessment"] = assess(
+            args.assessment_checkout,
+            module_roots=modules,
+            docs=requested_docs,
+        )
+    if (
+        result["layout"] != "contract"
+        and args.distribution and args.version and args.module_root and args.docs
+        and (result["language"] == "python" or native)
+    ):
+        from forge_ci.onboarding_templates import consumer_files
+
+        result["proposed_files"] = consumer_files(
+            args.module_root,
+            args.docs,
+            args.distribution,
+            args.version,
+            manifest=args.manifest_sha256 or "",
+            language=result["language"],
+            quality_extras=result["quality_extras"],
+            native_roots=native,
+            module_roots=modules,
+            cmake_directory=result["cmake_directory"],
+        )
+        if result.get("existing_workflows"):
+            result["proposed_files"].pop(".github/workflows/forge-quality.yml", None)
+        if result.get("needs_manifest"):
+            from forge_ci.consumer_policy import minimal_manifest
+
+            files = result["proposed_files"]
+            files["pyproject.toml"] = minimal_manifest(
+                Path(args.repository), modules, result["profile"]
+            )
+            if result["profile"] == "application":
+                from forge_ci.consumer_policy import render_policy
+
+                settings = tomllib.loads(files["forge-ci.toml"])
+                settings["profile"] = "application"
+                settings["quality"]["stages"].remove("build")
+                files["forge-ci.toml"] = render_policy(settings)
+        for name in result.get("existing_files", []):
+            result["proposed_files"].pop(name, None)
+        result["template_warning"] = "Review existing files before installation"
+    return result
 
 
 def main(arguments: list[str], *, root: Path) -> int:
@@ -146,9 +230,15 @@ def main(arguments: list[str], *, root: Path) -> int:
     repositories.add_argument("--owner")
     repositories.add_argument("--registry", type=Path, default=root / "repositories.toml")
     onboard = sub.add_parser("onboard")
-    onboard.add_argument("repository")
-    onboard.add_argument("--branch", help="Inspect a named branch instead of the default branch")
-    modes = onboard.add_mutually_exclusive_group(required=True)
+    onboard.add_argument("repository", nargs="+")
+    onboard.add_argument("--adopt", action="store_true", help="Include discovered checkouts")
+    onboard.add_argument("--checkout-root", type=Path)
+    onboard.add_argument("--release-branch", help="Explicit release target for the proposal")
+    onboard.add_argument(
+        "--branch", "--qualification-branch", action="append",
+        help="Qualification branch or owner/repo=branch for one batch member",
+    )
+    modes = onboard.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument(
         "--preflight",
@@ -179,140 +269,11 @@ def main(arguments: list[str], *, root: Path) -> int:
     args = parser.parse_args(arguments)
     try:
         if args.action == "onboard":
-            if args.use_gh_auth and not args.preflight:
-                raise ValueError("--use-gh-auth requires --preflight")
-            result = inspect(
-                root, args.repository, branch=args.branch, language_override=args.language
-            )
-            if args.module_root:
-                result["module_roots"] = validate_roots(args.module_root)
-            if args.native_root:
-                result["native_roots"] = validate_roots(args.native_root, allow_dot=True)
-            if args.cmake_directory:
-                result["cmake_directory"] = validate_roots([args.cmake_directory], allow_dot=True)[0]
-            modules = result.get("module_roots", [])
-            native = result.get("native_roots", [])
-            pure_native = result["language"] in ("c", "cpp")
-            if pure_native:
-                result.update(needs_manifest=False, quality_extras=[])
-            args.module_root = next(iter(native if pure_native else modules), None)
-            requested_docs = args.docs
-            args.docs = args.docs or result.get("docs") or ("interfaces" if pure_native or modules else None)
-            result["docs"] = args.docs
-            if args.assessment_checkout:
-                from forge_ci.onboarding_assessment import assess
+            from forge_ci.onboarding_batch import run
 
-                result["standards_assessment"] = assess(
-                    args.assessment_checkout,
-                    module_roots=modules,
-                    docs=requested_docs,
-                )
-            if args.distribution or args.version:
-                from forge_ci.onboarding_templates import consumer_files
-
-                if not all((args.distribution, args.version, args.module_root, args.docs)):
-                    raise ValueError(
-                        "Templates require distribution, version, module root and docs"
-                    )
-                result["proposed_files"] = consumer_files(
-                    args.module_root,
-                    args.docs,
-                    args.distribution,
-                    args.version,
-                    manifest=args.manifest_sha256 or "",
-                    language=result["language"],
-                    quality_extras=result["quality_extras"],
-                    native_roots=native,
-                    module_roots=modules,
-                    cmake_directory=result["cmake_directory"],
-                )
-                if result.get("existing_workflows"):
-                    result["proposed_files"].pop(".github/workflows/forge-quality.yml", None)
-                if result.get("needs_manifest"):
-                    from forge_ci.consumer_policy import minimal_manifest
-
-                    files = result["proposed_files"]
-                    files["pyproject.toml"] = minimal_manifest(
-                        Path(args.repository), modules, result["profile"]
-                    )
-                    if result["profile"] == "application":
-                        from forge_ci.consumer_policy import render_policy
-
-                        settings = tomllib.loads(files["forge-ci.toml"])
-                        settings["profile"] = "application"
-                        settings["quality"]["stages"].remove("build")
-                        files["forge-ci.toml"] = render_policy(settings)
-                for name in result.get("existing_files", []):
-                    result["proposed_files"].pop(name, None)
-                result["template_warning"] = "Review existing files before installation"
-            if args.checkout:
-                from forge_ci.onboarding_adoption import adopt
-
-                if not args.manifest_sha256 or "proposed_files" not in result:
-                    raise ValueError("Checkout adoption requires independently trusted release pins")
-                if not args.apply:
-                    result["adoption"] = adopt(
-                        args.checkout, args.repository, result["revision"],
-                        result["proposed_files"], offline=args.offline,
-                    )
-            if args.apply:
-                from forge_ci.github_tools import repository
-                from forge_ci.onboarding_enrollment import enroll
-                from forge_ci.onboarding_preflight import preflight
-
-                if repository(root).split("/")[0].lower() != args.repository.split("/")[0].lower():
-                    raise ValueError("Consumer must belong to the registry owner")
-                if (
-                    result["language"] not in {"python", "c", "cpp", "mixed"}
-                    or not args.module_root
-                    or not args.docs
-                ):
-                    raise ValueError(
-                        "Enrollment requires a supported language, --module-root and --docs"
-                    )
-                checks = preflight(root, args.repository, result["revision"])
-                if not all(checks.values()):
-                    raise ValueError(f"Credential preflight failed: {checks}")
-                with ExitStack() as transaction:
-                    if args.checkout:
-                        result["adoption"] = adopt(
-                            args.checkout, args.repository, result["revision"],
-                            result["proposed_files"], transaction=transaction, offline=args.offline,
-                        )
-                        result["release_verified"] = True
-                        result["created_files"] = [
-                            key for key, state in result["adoption"].items() if state == "created"
-                        ]
-                    result["proposal_created"] = enroll(
-                        root / "repositories.toml",
-                        args.repository,
-                        result["branch"],
-                        args.module_root,
-                        args.docs,
-                        language=result["language"],
-                        quality_extras=result["quality_extras"],
-                        module_roots=modules,
-                        native_roots=native,
-                        validation_only=args.branch is not None,
-                    )
-                    result["proposal"] = "repositories.toml.onboarding"
-                    transaction.pop_all()
-            if args.preflight:
-                from forge_ci.onboarding_preflight import preflight
-
-                diagnostics: dict[str, str] = {}
-                checks = preflight(
-                    root,
-                    args.repository,
-                    result["revision"],
-                    use_gh_auth=args.use_gh_auth,
-                    diagnostics=diagnostics,
-                )
-                result["credential_source"] = "developer" if args.use_gh_auth else "quality-token"
-                result["preflight"] = checks
-                result["preflight_diagnostics"] = diagnostics
-                print(json.dumps(result, indent=2, sort_keys=True))
-                return int(not all(checks.values()))
+            output, status = run(root, args, plan_consumer)
+            print(json.dumps(output, indent=2, sort_keys=True))
+            return status
         elif args.operation == "discover":
             if not args.owner:
                 parser.error("discover requires --owner")

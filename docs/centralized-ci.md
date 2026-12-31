@@ -161,48 +161,48 @@ Enabling size exceptions selects the consumer's `forge-ci-exceptions.toml`.
 A static profile configures checks and does not grant correction or webhook
 authorization.
 
-## Onboard a new Python consumer
+## Preview and adopt consumers
 
-Run discovery from the central checkout before applying templates:
-
-```sh
-forge-ci onboard example-org/sample-library --dry-run \\
-  --distribution example-org/forge-dist --version 0.10.2 \\
-  --module-root src/sample --docs docstrings
-forge-ci onboard example-org/sample-library --preflight --use-gh-auth
-```
-
-When the project lives on a development branch, pass its branch name explicitly:
+From the central checkout, preview one or more consumers without creating
+files, downloading release assets or posting credential probes.
 
 ```sh
-forge-ci onboard example-org/sample-library --dry-run --branch feature/ci-onboarding
+forge-ci onboard owner/library
+forge-ci onboard owner/math owner/earth --branch owner/earth=feature/geographic-asset-pipelines
 ```
 
-Use the same `--branch` for preflight and for the local enrollment proposal.
-Branch-specific proposals list the branch for hosted validation, remain disabled
-for maintainer review, and omit release synchronization. Discovery resolves the
-branch tip once and inspects the files at that commit.
+The default qualification branch is each repository's default branch.
+Use `--branch NAME` for all targets or repeat `--branch owner/repo=NAME` for
+individual targets. The preview lists the inspected commit, source roots,
+workflow inventory and disabled enrollment. Use `--release-branch main`
+only when proposing release synchronization for every selected target.
+Review the release branch separately if its policy differs from qualification.
 
-Developer preflight uses the authenticated GitHub CLI account. Service preflight
-uses the explicitly supplied `FORGE_QUALITY_TOKEN` instead. Neither certifies
-validation. SSH is checked independently using noninteractive authentication;
-load the registered private key with `ssh-add` if necessary. Diagnostics report
-classified failures, not raw command output. Do not paste tokens into logs.
+Discovery checks siblings of the central checkout, or direct children of
+`--checkout-root DIR`, against GitHub origin and the selected commit.
+Use `--checkout PATH` for a single explicit checkout. The selected ecosystem
+profile supplies the distribution. An installed channel receipt supplies
+the version and trusted SHA256 of SHA256SUMS. When unavailable, supply
+`--distribution OWNER/DIST --version X.Y.Z --manifest-sha256 DIGEST`
+from independent release evidence. A consumer's lock or wheel checksum
+cannot establish trust. Use `--offline DIR` for local release assets.
 
-Discovery reads package metadata at the inspected revision and selects declared
-`dev` and `quality` extras only. An explicit `quality_extras = []` in the registry
-means install the base project without optional extras. Review custom extras
-separately. Existing workflows are preserved; conflicting template files are
-rejected rather than overwritten.
+`--dry-run` remains an alias for preview. Both `--preflight` and `--apply`
+probe SSH and post credential probe statuses. They require
+`FORGE_QUALITY_TOKEN`. Only standalone preflight accepts `--use-gh-auth`
+for the developer's GitHub CLI credentials.
 
-With the service token available in the environment, run the same discovery
-command with `--apply --checkout ../sample-library` instead of `--dry-run`.
-The checkout must match the inspected revision. Review the generated consumer
-files and `repositories.toml.onboarding` proposal before committing either.
-Keep correction and agent dispatch disabled until explicitly authorized.
-Certify the exact committed consumer revision using hosted validation after
-reviewed registry enrollment. A successful credential probe is not certification.
+After review, `--apply` writes one local `repositories.toml.onboarding`.
+The live registry stays unchanged. An identical proposal is reused.
+Move any different proposal aside after review. To also edit consumer files,
+use `--apply --adopt` for discovered checkouts or `--apply --checkout PATH`
+for one explicit checkout. Review and commit the resulting files separately.
 
+Adoption keeps existing project settings and workflows, reconciles the
+managed section in AGENTS.md and verifies locked upgrades. Only recognized
+installer bytes qualify for automatic replacement. Shared consumers use
+shared sync. A local failure rolls back changes across the batch. Credential
+probe statuses are external and remain visible. No probe certifies a revision.
 
 ## Independent documentation enforcement
 
