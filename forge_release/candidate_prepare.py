@@ -253,8 +253,16 @@ def prepare_candidate(
         candidate = git(root, "rev-parse", "HEAD")
         if git(root, "rev-parse", "HEAD^") != revision or git(root, "status", "--porcelain"):
             raise ValueError("Candidate commit requires manual review")
+        changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
+        if set(changed.splitlines()) != set(paths):
+            raise ValueError("Candidate commit contains unexpected changes")
         for path, (_, content) in artifacts.items():
-            if git(root, "show", f"HEAD:{path.relative_to(root)}") != content.strip():
+            committed = subprocess.check_output(
+                ["git", "show", f"{candidate}:{path.relative_to(root)}"],
+                cwd=root,
+                timeout=30,
+            )
+            if committed != content.encode("utf-8"):
                 raise ValueError("Committed candidate metadata differs from approval")
         if remote_state() != remote:
             raise ValueError("Remote candidate changed before publication")
