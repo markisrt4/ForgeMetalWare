@@ -32,7 +32,11 @@ def test_dependency_entrypoint_failure(monkeypatch):
 
 def test_packaging_uses_shared_compatibility():
     script = (ROOT / "development/package_candidate.sh").read_text()
-    assert "forge-ci validate --profile release --no-cache-results" in script
+    selection = script.split("options=()", 1)[1].split("esac", 1)[0]
+    assert 'case "${CI:-}:${GITHUB_ACTIONS:-}" in' in selection
+    assert "true:*|1:*|*:true|*:1) options+=(--no-cache-results) ;;" in selection
+    assert script.count("--no-cache-results") == 1
+    assert 'forge-ci validate --profile release "${options[@]}"' in script
     assert '"$work/installed/bin/python" -I -m forge_ci.termux_compat' in script
     assert '\npython -m pip install "${wheels[0]}"' not in script
     assert "python -m mypy " not in script

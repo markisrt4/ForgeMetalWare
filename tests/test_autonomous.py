@@ -170,7 +170,7 @@ def test_transfer(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert evidence.qualify(repo, name, run) == 0
     rerun = Mock(side_effect=run)
     assert evidence.qualify(repo, name, rerun) == 0
-    rerun.assert_called_once()
+    rerun.assert_called_once()  # Incomplete native provenance must still force a fresh run.
     key = tmp_path / "key"
     key.write_bytes(os.urandom(32))
     key.chmod(0o600)
@@ -771,7 +771,11 @@ def test_equivalent_qualification(
         return 0
 
     assert evidence.qualify(repo, name, run) == 0
-    assert evidence.qualify(repo, name, lambda: 1) == 0
+    rerun = Mock(side_effect=run)
+    assert evidence.qualify(repo, name, rerun) == 0
+    rerun.assert_not_called()
+    assert evidence.qualify(repo, name, rerun, force=True) == 0
+    rerun.assert_called_once_with()
     source = evidence.checkout(repo)
     scope = f"{name}@{source}"
     original = evidence.latest("validation", scope)
