@@ -29,6 +29,7 @@ def assess(
     checkout: Path,
     *,
     module_root: str | None = None,
+    module_roots: list[str] | None = None,
     docs: str | None = None,
 ) -> dict[str, Any]:
     """Read a checkout and classify applicable gates and safe documentation edits."""
@@ -37,6 +38,8 @@ def assess(
         raise ValueError("Checkout does not exist")
     config_path = root / "forge-ci.toml"
     config: dict[str, Any] = {}
+    if config_path.is_symlink():
+        raise ValueError("Unsafe consumer configuration")
     if config_path.is_file():
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
     quality = config.get("quality", {})
@@ -47,8 +50,9 @@ def assess(
     if language not in {"python", "c", "cpp", "mixed", "unknown"}:
         raise ValueError("Unsupported language")
     source = module_root or quality.get("module_root") or config.get("doxygen_root")
-    if not isinstance(source, str):
-        source = None
+    sources = module_roots or ([source] if source else quality.get("module_roots", []))
+    if not isinstance(sources, list) or not all(isinstance(item, str) and item for item in sources):
+        raise ValueError("Invalid module roots")
     if docs is not None and docs not in {"docstrings", "interfaces", "both", "none"}:
         raise ValueError("Unsupported documentation mode")
     doxygen = documentation.get("doxygen_docstrings", bool(config.get("doxygen_root")))
@@ -121,11 +125,16 @@ def assess(
                     or not doxygen_file.is_file()
                 ):
                     findings.append(_finding("native_docs", "Invalid Doxygen config"))
-    if language in {"python", "mixed"} and doxygen and not source:
+    if language in {"python", "mixed"} and doxygen and not sources:
         findings.append(_finding("module_root", "Doxygen checks require a source root"))
-    if language in {"python", "mixed"} and source:
+    for source in sources if language in {"python", "mixed"} else []:
         target = (root / source).resolve()
-        if not target.is_relative_to(root) or not target.is_dir():
+        if (
+            Path(source).is_absolute()
+            or target != root / source
+            or not target.is_relative_to(root)
+            or not target.is_dir()
+        ):
             findings.append(_finding("module_root", f"Invalid module root: {source}"))
         elif doxygen:
             existing_errors = documentation_errors(target)

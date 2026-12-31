@@ -47,17 +47,10 @@ from pathlib import Path
 
 engine, checkout, repository, registry_path = sys.argv[1:]
 sys.path.insert(0, engine)
-from forge_ci.registry import documentation_profile, static_profile
-from forge_ci.static_policy import verify_static_policy
+from forge_ci.static_policy import verify_registered_policy
 
-registry = Path(registry_path)
-doxygen, interfaces, links, legends, legend_class = documentation_profile(registry, repository)
 try:
-    verify_static_policy(
-        Path(checkout), *static_profile(registry, repository),
-        doxygen=doxygen, interfaces=interfaces, markdown_links=links,
-        mermaid_legends=legends, legend_class=legend_class,
-    )
+    verify_registered_policy(Path(checkout), Path(registry_path), repository)
 except (OSError, ValueError, TypeError) as exc:
     print(f"{repository}: {exc}", file=sys.stderr)
     raise SystemExit(1) from exc

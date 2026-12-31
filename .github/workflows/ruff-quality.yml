@@ -86,7 +86,7 @@ jobs:
           revision=$(git -C consumer rev-parse HEAD)
           echo "Authorized revision: $revision (requested: ${EXPECTED_SHA:-branch HEAD})"
           [[ -z "$EXPECTED_SHA" || "$revision" == "$EXPECTED_SHA" ]]
-          language=$(python3 -c 'from pathlib import Path; from forge_ci.language import repository_language; print(repository_language(Path("consumer")))')
+          language=$(python3 -c 'from pathlib import Path; import sys; from forge_ci.static_policy import certification_language; print(certification_language(Path("consumer"), Path("repositories.toml"), sys.argv[1]))' "$TARGET_REPO")
           echo "language=$language" >> "$GITHUB_OUTPUT"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - id: policy

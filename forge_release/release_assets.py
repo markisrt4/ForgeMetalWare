@@ -21,8 +21,8 @@ from forge_release.artifact_metadata import (
     METADATA_LIMIT,
     declarations,
     identity,
-    positive as positive,
 )
+from forge_release.artifact_metadata import positive as positive
 from forge_release.contracts import name
 from forge_release.provider import GitHub, pages, request
 

@@ -161,48 +161,101 @@ Enabling size exceptions selects the consumer's `forge-ci-exceptions.toml`.
 A static profile configures checks and does not grant correction or webhook
 authorization.
 
-## Onboard a new Python consumer
+## Preview and adopt consumers
 
-Run discovery from the central checkout before applying templates:
-
-```sh
-forge-ci onboard example-org/sample-library --dry-run \\
-  --distribution example-org/forge-dist --version 0.10.2 \\
-  --module-root src/sample --docs docstrings
-forge-ci onboard example-org/sample-library --preflight --use-gh-auth
-```
-
-When the project lives on a development branch, pass its branch name explicitly:
+From the central checkout, preview one or more consumers without creating
+files, downloading release assets or posting credential probes.
 
 ```sh
-forge-ci onboard example-org/sample-library --dry-run --branch feature/ci-onboarding
+forge-ci onboard owner/library
+forge-ci onboard markisrt4/libMathForge markisrt4/libEarthForge
+forge-ci onboard owner/math owner/earth --branch owner/earth=feature/geographic-asset-pipelines
 ```
 
-Use the same `--branch` for preflight and for the local enrollment proposal.
-Branch-specific proposals list the branch for hosted validation, remain disabled
-for maintainer review, and omit release synchronization. Discovery resolves the
-branch tip once and inspects the files at that commit.
+### Choose an ecosystem profile
 
-Developer preflight uses the authenticated GitHub CLI account. Service preflight
-uses the explicitly supplied `FORGE_QUALITY_TOKEN` instead. Neither certifies
-validation. SSH is checked independently using noninteractive authentication;
-load the registered private key with `ssh-add` if necessary. Diagnostics report
-classified failures, not raw command output. Do not paste tokens into logs.
+Onboarding resolves one profile for the whole batch. The explicit
+`--profile NAME` option takes precedence over `FORGE_PROFILE`. Otherwise,
+discovery matches the central GitHub origin and the owners of all targets.
+It prefers the profile that manages the engine's `repositories.toml`.
+Without a registry match, discovery considers profiles that explicitly
+enroll the entire batch. A product profile can reference DevCore as its
+distribution without managing the consumer registry.
 
-Discovery reads package metadata at the inspected revision and selects declared
-`dev` and `quality` extras only. An explicit `quality_extras = []` in the registry
-means install the base project without optional extras. Review custom extras
-separately. Existing workflows are preserved; conflicting template files are
-rejected rather than overwritten.
+When several profiles still match, an interactive preview asks for a name
+or number. Redirected commands, CI, `--json`, `--preflight` and `--apply`
+never prompt. They stop before contacting consumers and list preview
+commands for the matching profiles. Choose one and repeat the same selection
+when applying. Profile selection grants no repository or release permissions.
 
-With the service token available in the environment, run the same discovery
-command with `--apply --checkout ../sample-library` instead of `--dry-run`.
-The checkout must match the inspected revision. Review the generated consumer
-files and `repositories.toml.onboarding` proposal before committing either.
-Keep correction and agent dispatch disabled until explicitly authorized.
-Certify the exact committed consumer revision using hosted validation after
-reviewed registry enrollment. A successful credential probe is not certification.
+```sh
+forge-ci --profile techforge onboard markisrt4/libMathForge markisrt4/libEarthForge
+python -m forge_ci onboard markisrt4/libMathForge markisrt4/libEarthForge --profile techforge --json
+```
 
+The human preview shows the selected ecosystem. JSON records it as
+`ecosystem_profile`. The separate `profile` field describes the consumer's
+library or application layout. Validation commands retain their own
+`--profile quick|smart|full|release` option.
+
+### Review branches and adoption
+
+Without a matching checkout, qualification uses the remote default branch.
+Use `--branch NAME` for all targets or repeat `--branch owner/repo=NAME` for
+individual targets. The preview lists the inspected commit, source roots,
+workflow inventory and disabled enrollment. Release sync is proposed against
+each remote default branch, even when qualifying a feature branch. Use
+`--release-branch NAME` to override it or `--qualification-only` to omit it.
+Review the release branch separately if its policy differs from qualification.
+
+Discovery checks siblings of the central checkout, or direct children of
+`--checkout-root DIR`, against GitHub origin and the selected commit.
+Use `--checkout PATH` for a single explicit checkout. The selected ecosystem
+profile supplies the distribution. An installed channel receipt supplies
+the version and trusted SHA256 of SHA256SUMS. When unavailable, supply
+`--distribution OWNER/DIST --version X.Y.Z --manifest-sha256 DIGEST`
+from independent release evidence. A consumer's lock or wheel checksum
+cannot establish trust. Use `--offline DIR` for local release assets.
+
+`--dry-run` remains an alias for preview. Both `--preflight` and `--apply`
+probe SSH and post credential probe statuses. They require
+`FORGE_QUALITY_TOKEN`. Only standalone preflight accepts `--use-gh-auth`
+for the developer's GitHub CLI credentials.
+
+After review, `--apply` writes one local `repositories.toml.onboarding`.
+The live registry stays unchanged. An identical proposal is reused.
+Move any different proposal aside after review. To also edit consumer files,
+use `--apply --adopt` for discovered checkouts or `--apply --checkout PATH`
+for one explicit checkout. Review and commit the resulting files separately.
+
+Adoption keeps existing project settings and workflows, reconciles the
+managed section in AGENTS.md and verifies locked upgrades. Only recognized
+installer bytes qualify for automatic replacement. Shared consumers use
+shared sync. A local failure rolls back changes across the batch. Credential
+probe statuses are external and remain visible. No probe certifies a revision.
+
+Onboarding reads the local adoption branch and HEAD without switching branches.
+A matching checkout supplies the default qualification branch. An explicit
+`--branch` overrides that choice. Adoption requires an attached branch and
+the exact qualification commit. Resolve any mismatch manually before applying.
+
+The engine origin selects the release profile. The TechForge profile names
+the public distribution separately from the source repository. Installed
+receipts, authenticated publication records and stable GitHub asset metadata
+can supply missing pins. The provider digest must identify SHA256SUMS.
+Apply independently verifies the downloaded manifest, wheel and bootstrap.
+Offline adoption needs local evidence or explicit pins.
+
+Human previews summarize enrollment and adoption separately. Pass `--json`
+for a single object or a list of repository plans with structured outcomes.
+Exit 0 means the requested operation is ready or complete. An enrollment
+preview may still list checkout prerequisites. Exit 1 indicates failed
+credential probes and exit 2 means blocked or invalid input.
+
+The inventory includes regular YAML files directly under `.github/workflows`
+at the pinned revision. A placeholder directory does not count. For example,
+MathForge needs a workflow proposal, while EarthForge keeps its existing
+quality and geographic asset workflows. No workflow is dispatched.
 
 ## Independent documentation enforcement
 

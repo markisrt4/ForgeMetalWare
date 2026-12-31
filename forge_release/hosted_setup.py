@@ -84,9 +84,7 @@ def guided_release(
             if proposal:
                 token = authorization("configure-actor", args.repository, proposal)
                 distribution = proposal.get("distribution")
-                destination = (
-                    f"Distribution {distribution['repository']}\n" if distribution else ""
-                )
+                destination = f"Distribution {distribution['repository']}\n" if distribution else ""
                 review = (
                     f"{message}\nRepository {args.repository} (ID {proposal['repository_id']})\n"
                     f"Candidate {proposal['revision']}\n{destination}"
@@ -96,5 +94,8 @@ def guided_release(
                 if prompt(review).strip().lower() != "y":
                     return None
                 configure_actor(args, token)
-            elif prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower() != "y":
+            elif (
+                prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower()
+                != "y"
+            ):
                 return None

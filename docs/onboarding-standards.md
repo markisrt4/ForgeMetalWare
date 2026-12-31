@@ -76,7 +76,7 @@ mermaid_legends = true
 mermaid_legend_class = "forge-diagram-legend"
 ```
 
-The Doxygen source root comes from `quality.module_root`. Existing
+The Doxygen source roots come from `quality.module_root` or `quality.module_roots`. Existing
 `doxygen_root` is still accepted and must agree with that root. Registry
 `static.docs = "docstrings"` and `"interfaces"` remain valid legacy defaults.
 An explicit trusted `repositories.<name>.documentation` policy overrides those
@@ -94,3 +94,23 @@ and hosted Doxygen provisioning. Native Doxygen is distinct from Python's
 `doxygen_docstrings` check; mixed projects require both. The read-only
 assessment flags missing native Doxygen configuration and does not claim that
 native source comments are compliant without running the native gate.
+
+### Native and mixed certification
+
+Discovery reads the selected commit's `forge-ci.toml` before considering
+packaging hints. Repeat `--module-root` or `--native-root` to replace a
+declared list in the plan. Review the workflow inventory separately.
+An existing workflow does not prove coverage.
+
+The legacy Python static profile retains `root`. Extended profiles use
+`language`, an ordered Python `roots` array when applicable, and an ordered
+`native_roots` array for C, C++ and mixed projects. Native-only profiles use
+`docs = "none"` and `size_exceptions = false` for the Python checks.
+The native gate owns native documentation, analysis, builds and tests.
+
+Release certification continues to dispatch the central read-only full gate
+at the selected SHA. Mixed profiles require the Python adapter and explicit
+native validation. Both paths must pass at that SHA. Hosted static checks
+run docstring and size checks per Python root and repository checks once.
+Release preflight compares declarations only. Checkout authorization also
+rejects missing or redirected roots before executing extended profiles.

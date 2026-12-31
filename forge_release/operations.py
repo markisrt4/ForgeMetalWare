@@ -249,8 +249,14 @@ def submit_workflow(
             for row in provider.runs(args.branch, sha, args.workflow):
                 if row.get("display_title") == title:
                     require_run(
-                        row, row["id"], args.workflow, args.branch,
-                        repository=repo, repository_id=remote["id"], revision=sha, title=title,
+                        row,
+                        row["id"],
+                        args.workflow,
+                        args.branch,
+                        repository=repo,
+                        repository_id=remote["id"],
+                        revision=sha,
+                        title=title,
                     )
                     matches.append(row["id"])
             return matches

@@ -247,7 +247,9 @@ def execute(args: argparse.Namespace) -> Record:
             or args.branch
             or args.revision
         ):
-            raise ValueError("Product recovery requires only the exact --version and original --run")
+            raise ValueError(
+                "Product recovery requires only the exact --version and original --run"
+            )
         args.repository = product.repository
         if checkout(Path.cwd()) != product.revision:
             raise ValueError("Checkout differs from requested release revision")

@@ -30,8 +30,11 @@ def reattach(
     ):
         raise ValueError("Recovery approval or tenant changed")
     key = ExecutionKey(
-        "workflow", saved["owner_id"], saved["repository_id"],
-        operation["revision"], fingerprint(operation),
+        "workflow",
+        saved["owner_id"],
+        saved["repository_id"],
+        operation["revision"],
+        fingerprint(operation),
     )
     title = f"{prefix}{saved['retry_run'] or 'initial'} / {token}"
     rows = [row for row in matching if row["display_title"] == title]
@@ -43,9 +46,15 @@ def reattach(
         raise ValueError("Conflicting certification history")
     for row in rows:
         require_run(
-            row, row["id"], operation["workflow"], operation["branch"],
-            repository=repo, repository_id=key.repository_id, owner_id=key.installation_id,
-            revision=key.sha, title=title,
+            row,
+            row["id"],
+            operation["workflow"],
+            operation["branch"],
+            repository=repo,
+            repository_id=key.repository_id,
+            owner_id=key.installation_id,
+            revision=key.sha,
+            title=title,
         )
     with closing(database()) as db:
         store = SQLiteExecutionStore(db)
@@ -57,7 +66,9 @@ def reattach(
     if result.state == RecoveryState.CONFLICT or (rows and result.run_id != rows[0]["id"]):
         raise ValueError("Recovery receipt differs from hosted history")
     return dict(
-        operation, request=token, run_id=result.run_id,
+        operation,
+        request=token,
+        run_id=result.run_id,
         state="confirmed" if result.run_id is not None else "pending",
     )
 
@@ -73,8 +84,12 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     published = provider.revision("tags/v" + args.version)
     original = provider.run(number)
     require_run(
-        original, number, "package-release.yml", "main",
-        repository=args.repository, revision=published,
+        original,
+        number,
+        "package-release.yml",
+        "main",
+        repository=args.repository,
+        revision=published,
     )
     if original.get("status") != "completed":
         raise ValueError("Original package run does not match the published revision")
@@ -96,9 +111,7 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         previous = provider.run(args.retry_run)
         title = previous.get("display_title", "")
         prefix = f"Resume release / certification / {args.version} / {number} / "
-        require_run(
-            previous, args.retry_run, args.workflow, "main", repository=args.repository
-        )
+        require_run(previous, args.retry_run, args.workflow, "main", repository=args.repository)
         if (
             previous.get("status") != "completed"
             or previous.get("conclusion") != "failure"

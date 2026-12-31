@@ -37,6 +37,36 @@ def class_body(source: str, start: int) -> str:
     return ""
 
 
+def direct_members(body: str) -> tuple[str, bool]:
+    """Remove brace groups, preserving declarations with braced arguments."""
+    parts: list[str] = []
+    parentheses = 0
+    index = 0
+    shared = False
+    while index < len(body):
+        char = body[index]
+        if char == "{":
+            depth = 1
+            end = index + 1
+            while end < len(body) and depth:
+                depth += int(body[end] == "{") - int(body[end] == "}")
+                end += 1
+            if parentheses:
+                parts.append(" ")
+            else:
+                parts.append(";")
+                shared = True
+            index = end
+            continue
+        if char == "(":
+            parentheses += 1
+        elif char == ")":
+            parentheses = max(0, parentheses - 1)
+        parts.append(char)
+        index += 1
+    return "".join(parts), shared
+
+
 @dataclass(frozen=True)
 class Declaration:
     """Source evidence for a C++ record."""
@@ -69,12 +99,8 @@ def declarations(source: str) -> list[Declaration]:
         name = match.group(1)
         scopes.append(name)
         body = class_body(clean, match.end())
-        shared = "{" in body or "protected:" in body
-        while "{" in body:
-            reduced = re.sub(r"\{[^{}]*\}", ";", body)
-            if reduced == body:
-                break
-            body = reduced
+        body, shared = direct_members(body)
+        shared = shared or "protected:" in body
         inherited = bool(re.search(r"(?<!:):(?!:)", match.group()))
         if re.search(r"\bvirtual\b[^;]*\)\s*[^;]*=\s*0\s*;", body) or (
             inherited and PURE.search(body)

@@ -36,6 +36,8 @@ def audit(path: Path) -> list[dict[str, str]]:
                     raise ValueError(f"Invalid {key}")
             permits(path, name, "feature/audit")
             permits(path, name, "feature/audit", agent=True)
+            if adapter == "native" and "static" in entry:
+                static_profile(path, name)
             if adapter == "python":
                 static_profile(path, name)
                 documentation_profile(path, name)

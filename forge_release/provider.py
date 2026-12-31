@@ -231,7 +231,7 @@ def workflow_requirements(document: Record) -> Record:
                 pending.extend(value)
         elif isinstance(value, str) and "${{" in value:
             for match in re.finditer(r"(?i)\b(vars|secrets)\s*(?:\.\s*|\[\s*)", value):
-                tail = value[match.end():]
+                tail = value[match.end() :]
                 pattern = (
                     r"['\"]([a-zA-Z_][a-zA-Z_0-9]*)['\"]\s*\]"
                     if "[" in match[0]

@@ -67,7 +67,9 @@ def preflight(
     ):
         raise ValueError("Hosted repository identity mismatch")
     if type(identity.get("permissions", {}).get("push")) is not bool:
-        raise PrerequisiteError("Repository push permission", "unverifiable", "Check account access")
+        raise PrerequisiteError(
+            "Repository push permission", "unverifiable", "Check account access"
+        )
     if (
         identity.get("permissions", {}).get("push") is not True
         or identity.get("archived")

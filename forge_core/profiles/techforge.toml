@@ -2,6 +2,7 @@ name = "M.R. TechForge"
 provider = "github"
 owner = "markisrt4"
 distribution = "markisrt4/forge-devcore"
+onboarding_distribution = "markisrt4/forge-ci-dist"
 registry = "repositories.toml"
 [platform]
 minimum = "0.12.2"

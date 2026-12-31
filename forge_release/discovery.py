@@ -58,13 +58,58 @@ def enrolled(policy: Record, repository: str) -> bool:
     return owner == policy.get("owner") and product in policy.get("repositories", {})
 
 
+class AmbiguousProfile(ValueError):
+    """Expose eligible names so each command can render its own retry syntax."""
+
+    def __init__(self, repository: str, names: list[str]) -> None:
+        self.names = names
+        super().__init__(
+            f"Ambiguous profiles for {repository}: {', '.join(names)}. Select --profile NAME."
+        )
+
+
+def onboarding_candidates(
+    matches: dict[str, Record], repository: str, targets: tuple[str, ...]
+) -> dict[str, Record]:
+    """Prefer the engine's own registry over products using it as a distribution."""
+    owners = {target.split("/")[0].casefold() for target in targets}
+    eligible = {
+        key: policy for key, policy in matches.items() if owners == {policy["owner"].casefold()}
+    }
+    if matches and not eligible:
+        raise ValueError("No matching ecosystem profile owns all onboarding targets")
+    registries = {
+        key: policy
+        for key, policy in eligible.items()
+        if policy.get("distribution") == repository
+        and policy.get("registry") == "repositories.toml"
+    }
+    if registries:
+        return registries
+    scoped = {
+        key: policy
+        for key, policy in eligible.items()
+        if all(enrolled(policy, target) for target in targets)
+    }
+    return scoped or eligible
+
+
 def select_profile(
-    repository: str, explicit: str | None = None, *, interactive: bool = False
+    repository: str,
+    explicit: str | None = None,
+    *,
+    interactive: bool = False,
+    onboarding: tuple[str, ...] = (),
 ) -> tuple[str, Record]:
     """Honor CLI and environment overrides before considering automatic matches."""
     override = explicit or os.getenv("FORGE_PROFILE")
     if override:
-        return override, profile(override)
+        selected = profile(override)
+        if onboarding and selected.get("provider") == "github":
+            if not enrolled(selected, repository):
+                raise ValueError(f"Profile {override} does not match engine {repository}")
+            onboarding_candidates({override: selected}, repository, onboarding)
+        return override, selected
     matches: dict[str, Record] = {}
     for key in sorted(profiles()):
         try:
@@ -75,20 +120,26 @@ def select_profile(
             ) from exc
         if enrolled(policy, repository):
             matches[key] = policy
+    if onboarding:
+        matches = onboarding_candidates(matches, repository, onboarding)
     if len(matches) > 1 and interactive:
         names = list(matches)
         for number, key in enumerate(names, 1):
             print(f"{number}. {key}")
-        answer = input("Select release profile by name or number: ").strip()
+        operation = "onboarding" if onboarding else "release"
+        try:
+            answer = input(f"Select {operation} profile by name or number: ").strip()
+        except EOFError:
+            raise AmbiguousProfile(repository, names) from None
         if answer not in matches and answer.isdecimal() and 1 <= int(answer) <= len(names):
             answer = names[int(answer) - 1]
         if answer not in matches:
+            if onboarding:
+                raise AmbiguousProfile(repository, names)
             raise ValueError("Choose a listed profile or pass --profile NAME")
         return answer, matches[answer]
     if len(matches) > 1:
-        raise ValueError(
-            f"Ambiguous profiles for {repository}: {', '.join(matches)}. Select --profile NAME."
-        )
+        raise AmbiguousProfile(repository, list(matches))
     if matches:
         return next(iter(matches.items()))
     return "standalone", profile("standalone")

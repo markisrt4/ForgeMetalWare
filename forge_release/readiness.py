@@ -61,7 +61,9 @@ def workflow_plan(
         matching = [row for row in inventory if row["path"] == path]
         if len(matching) != 1 or matching[0]["state"] != "active":
             state = "missing" if not matching else "inactive" if len(matching) == 1 else "ambiguous"
-            raise PrerequisiteError(name, state, f"Review workflow registration on {default_branch}")
+            raise PrerequisiteError(
+                name, state, f"Review workflow registration on {default_branch}"
+            )
         entry = active_workflow(inventory, name)
         if type(entry.get("id")) is not int or entry["id"] <= 0:
             raise ValueError(f"Expected one active workflow for {name}")
@@ -83,7 +85,8 @@ def workflow_plan(
                     raise ValueError(f"{name} does not accept dispatch")
                 mapped_inputs(spec, definition["inputs"])
         if definition["dispatchable"] and (
-            name in contract["qualification"] or any(name == spec["workflow"] for spec in dispatched)
+            name in contract["qualification"]
+            or any(name == spec["workflow"] for spec in dispatched)
         ):
             with inspecting(f"Register {name} on {default_branch} before integration"):
                 registered = provider.definition(path, default_revision)

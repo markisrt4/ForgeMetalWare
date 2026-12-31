@@ -165,7 +165,9 @@ def test_changed_proposal_never_writes(hosted, monkeypatch) -> None:
     write = Mock(side_effect=AssertionError("unapproved write"))
     monkeypatch.setattr(hosted_setup, "request", write)
     with pytest.raises(ValueError, match="changed during review"):
-        hosted_setup.configure_actor(Namespace(profile="local", repository=args[1].repository), "old")
+        hosted_setup.configure_actor(
+            Namespace(profile="local", repository=args[1].repository), "old"
+        )
     write.assert_not_called()
 
 

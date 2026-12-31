@@ -22,8 +22,13 @@ def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
     for row in provider.runs("main", key.base_sha, "package-release.yml"):
         if row.get("display_title") == title:
             require_run(
-                row, row["id"], "package-release.yml", "main",
-                repository_id=key.repository_id, revision=key.base_sha, title=title,
+                row,
+                row["id"],
+                "package-release.yml",
+                "main",
+                repository_id=key.repository_id,
+                revision=key.base_sha,
+                title=title,
             )
             matches.append(row["id"])
     return matches
@@ -45,7 +50,10 @@ def publication_key(
         run = provider.run(number)
         try:
             require_run(
-                run, number, "package-release.yml", "main",
+                run,
+                number,
+                "package-release.yml",
+                "main",
                 repository_id=key.repository_id,
                 revision=old.base_sha or None,
                 title=f"Forge release / {correlation}",

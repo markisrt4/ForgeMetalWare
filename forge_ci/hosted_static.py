@@ -9,30 +9,37 @@ from pathlib import Path
 from forge_ci.policy import DEFAULT_MODULE_LIMIT, module_policy
 from forge_ci.registry import documentation_profile, static_profile
 from forge_ci.static_commands import markdown, mermaid, validator
-from forge_ci.static_policy import verify_static_policy
+from forge_ci.static_policy import verify_registered_policy
 
 
 def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list[str]]:
     """Resolve the trusted hosted documentation and size policy."""
     module_root, _, exceptions = static_profile(registry, repository)
     doxygen, interfaces, links, legends, legend_class = documentation_profile(registry, repository)
-    source = root / module_root
-    if source.resolve() != source or not source.is_relative_to(root):
-        raise ValueError("Unsafe hosted module root")
-    if not source.is_dir():
-        raise ValueError("Missing hosted module root")
+    modules = (module_root,) if isinstance(module_root, str) else module_root.modules
+    native = () if isinstance(module_root, str) else module_root.native
     commands = []
-    if doxygen:
-        commands.append(
-            validator(
-                "forge_ci_engine.check_docstrings",
-                "--root",
-                str(source),
-                "--scope-root",
-                str(root),
-                engine=engine,
+    for name in (*modules, *native):
+        source = root / name
+        if source.resolve() != source or not source.is_relative_to(root):
+            raise ValueError("Unsafe hosted module root")
+        if not source.is_dir():
+            raise ValueError("Missing hosted module root")
+    if not modules:
+        raise ValueError("Native-only policy requires native validation")
+    for name in modules:
+        source = root / name
+        if doxygen:
+            commands.append(
+                validator(
+                    "forge_ci_engine.check_docstrings",
+                    "--root",
+                    str(source),
+                    "--scope-root",
+                    str(root),
+                    engine=engine,
+                )
             )
-        )
     if interfaces:
         commands.append(validator("forge_ci.interface_docs", "--root", str(root), engine=engine))
     if links:
@@ -49,24 +56,26 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
     )
     if mode == "disabled":
         return commands
-    size = validator(
-        "forge_ci.module_size",
-        "--max-lines",
-        str(limit),
-        "--root",
-        str(source),
-        "--scope-root",
-        str(root),
-        engine=engine,
-    )
-    if mode == "advisory":
-        size.append("--advisory")
-    if exceptions == "true":
-        exception_file = root / "forge-ci-exceptions.toml"
-        if exception_file.is_symlink() or not exception_file.is_file():
-            raise ValueError("Unsafe or missing hosted module exceptions")
-        size.extend(["--exceptions", str(exception_file)])
-    commands.append(size)
+    for name in modules:
+        source = root / name
+        size = validator(
+            "forge_ci.module_size",
+            "--max-lines",
+            str(limit),
+            "--root",
+            str(source),
+            "--scope-root",
+            str(root),
+            engine=engine,
+        )
+        if mode == "advisory":
+            size.append("--advisory")
+        if exceptions == "true":
+            exception_file = root / "forge-ci-exceptions.toml"
+            if exception_file.is_symlink() or not exception_file.is_file():
+                raise ValueError("Unsafe or missing hosted module exceptions")
+            size.extend(["--exceptions", str(exception_file)])
+        commands.append(size)
     return commands
 
 
@@ -77,18 +86,7 @@ def main() -> int:
     root = Path.cwd()
     repository = sys.argv[1]
     try:
-        doxygen, interfaces, links, legends, legend_class = documentation_profile(
-            registry, repository
-        )
-        verify_static_policy(
-            root,
-            *static_profile(registry, repository),
-            doxygen=doxygen,
-            interfaces=interfaces,
-            markdown_links=links,
-            mermaid_legends=legends,
-            legend_class=legend_class,
-        )
+        verify_registered_policy(root, registry, repository)
         commands = plan(engine, registry, repository, root)
     except (OSError, ValueError, TypeError) as exc:
         print(f"Hosted static policy rejected: {exc}", file=sys.stderr)

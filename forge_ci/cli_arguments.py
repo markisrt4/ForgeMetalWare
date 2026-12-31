@@ -9,7 +9,11 @@ from forge_ci.capabilities import PROFILES, QUALITY_ACTIONS
 
 def quality_parser() -> argparse.ArgumentParser:
     """Construct the local validation argument parser."""
-    parser = argparse.ArgumentParser(description="ForgeMetalWare repository quality gates")
+    parser = argparse.ArgumentParser(
+        description="ForgeMetalWare repository quality gates",
+        epilog="Ecosystem onboarding: forge-ci onboard OWNER/REPO [--profile NAME]. "
+        "Use forge-ci onboard --help for profile selection and batch options.",
+    )
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--check-ssh", action="store_true")
     parser.add_argument("--remote", default="origin")

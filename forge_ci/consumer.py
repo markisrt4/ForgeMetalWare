@@ -59,8 +59,10 @@ def _verify(pin: dict[str, str], offline: Path | None) -> None:
         verify_release(pin["repository"], pin["version"], manifest=pin["manifest"], offline=offline)
 
 
-def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
-    """Verify an explicit release before changing only the existing lock."""
+def upgrade_plan(
+    root: Path, args: argparse.Namespace
+) -> tuple[bytes, dict[str, str], dict[str, str]]:
+    """Check lock transition rules without downloading release assets."""
     from forge_release.cli import version_tuple
 
     name = "ci/forge.lock"
@@ -81,6 +83,17 @@ def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
         raise ValueError("Refusing consumer lock downgrade")
     if args.version == previous and old != target:
         raise ValueError("Manifest changed for the same version")
+    return original, old, target
+
+
+def upgrade(
+    root: Path, args: argparse.Namespace, *, transaction: ExitStack | None = None
+) -> dict[str, str]:
+    """Verify an explicit release before changing only the existing lock."""
+    name = "ci/forge.lock"
+    lock = root / name
+    original, old, target = upgrade_plan(root, args)
+    repository, previous = old["repository"], old["version"]
     _verify(target, args.offline)
     safe_inputs(root, name, "forge.toml")
     if (
@@ -99,7 +112,11 @@ def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
         with (root / backup).open("xb") as stream:
             rollback.callback((root / backup).unlink, missing_ok=True)
             stream.write(original)
-        replace_checked(lock, original, render_lock(repository, args.version, args.manifest_sha256))
+        rendered = render_lock(repository, args.version, args.manifest_sha256)
+        replace_checked(lock, original, rendered)
+        if transaction is not None:
+            rollback.callback(replace_checked, lock, rendered.encode(), original.decode())
+            transaction.callback(rollback.pop_all().close)
         rollback.pop_all()
     return {name: "updated", backup: "recovery copy"}
 
@@ -519,7 +536,12 @@ def shared_files(root: Path) -> dict[str, str]:
 
 
 def migrate(
-    root: Path, *, apply: bool = False, diff: bool = False, policy: dict[str, Any] | None = None
+    root: Path,
+    *,
+    apply: bool = False,
+    diff: bool = False,
+    policy: dict[str, Any] | None = None,
+    transaction: ExitStack | None = None,
 ) -> dict[str, str]:
     """Only add missing files. Divergent wrappers require deliberate migration."""
     safe_inputs(root, "forge-ci.toml", "forge.toml", "CMakeLists.txt", "pyproject.toml")
@@ -530,10 +552,22 @@ def migrate(
     if apply and not diff and all(value == "missing" for value in changes.values()):
         with ExitStack() as rollback:
             write_missing(root, files, changes, rollback)
+            instructions = root / "AGENTS.md"
+            before = instructions.read_bytes() if instructions.exists() else None
             agents = reconcile(root, apply=True)
+            if transaction is not None:
+                if agents and before is None:
+                    rollback.callback(instructions.unlink, missing_ok=True)
+                elif agents and before is not None:
+                    from forge_ci.agent_policy import proposed
+
+                    after = proposed(before.decode()).encode()
+                    rollback.callback(replace_checked, instructions, after, before.decode())
+                transaction.callback(rollback.pop_all().close)
             rollback.pop_all()
     elif (
-        apply
+        transaction is None
+        and apply
         and not diff
         and agents == {"AGENTS.md": "missing"}
         and (root / "ci/forge.lock").is_file()

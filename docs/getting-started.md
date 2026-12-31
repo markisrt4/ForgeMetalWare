@@ -15,7 +15,7 @@ For native-only projects replace `forge-ci setup` with `forge-ci setup-tools`. S
 
 ## New repository
 
-Follow [consumer onboarding](centralized-ci.md#onboard-a-new-python-consumer) for Python or [native configuration](native.md) for C/C++. Use the pinned distribution and repository policy. For native tests see [native testing](native-testing.md).
+Follow [consumer onboarding](centralized-ci.md#preview-and-adopt-consumers) for Python or [native configuration](native.md) for C/C++. Use the pinned distribution and repository policy. For native tests see [native testing](native-testing.md).
 
 ## Everyday work
 

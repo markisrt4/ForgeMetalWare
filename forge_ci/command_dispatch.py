@@ -16,8 +16,33 @@ def setup_options(arguments: list[str]) -> list[str] | None:
     return None
 
 
+def onboarding_options(arguments: list[str]) -> list[str]:
+    """Route root ecosystem selectors only for onboarding, leaving quality profiles intact."""
+    if "onboard" not in arguments:
+        return arguments
+    prefix = arguments.copy()
+    repo: list[str] = []
+    profiles: list[str] = []
+    while prefix and prefix[0] != "onboard":
+        option, equals, value = prefix.pop(0).partition("=")
+        if option not in ("--repo", "--profile") or (not equals and not prefix):
+            return arguments
+        if not equals:
+            value = prefix.pop(0)
+            if value.startswith("-"):
+                return arguments
+        if option == "--repo":
+            if repo:
+                return arguments
+            repo = ["--repo", value]
+        else:
+            profiles.append("--profile=" + value)
+    return [*repo, "onboard", *profiles, *prefix[1:]] if prefix else arguments
+
+
 def dispatch(arguments: list[str]) -> int | None:
     """Return a specialized command result, or defer to quality parsing."""
+    arguments = onboarding_options(arguments)
     action_index = 2 if arguments[:1] == ["--repo"] else 0
     if arguments and arguments[0].startswith("--repo="):
         arguments = ["--repo", arguments[0].partition("=")[2], *arguments[1:]]

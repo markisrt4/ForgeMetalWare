@@ -29,9 +29,13 @@ def inspecting(check: str) -> Iterator[None]:
     except PrerequisiteError:
         raise
     except AccessDenied:
-        raise PrerequisiteError(check, "inaccessible", "Use an authorized account to verify") from None
+        raise PrerequisiteError(
+            check, "inaccessible", "Use an authorized account to verify"
+        ) from None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-        raise PrerequisiteError(check, "unverifiable", "Verify hosted visibility and retry") from None
+        raise PrerequisiteError(
+            check, "unverifiable", "Verify hosted visibility and retry"
+        ) from None
 
 
 def branch_policy(provider: GitHub, target: str, integrating: bool) -> Record:
@@ -62,7 +66,12 @@ def branch_policy(provider: GitHub, target: str, integrating: bool) -> Record:
         if rule["type"] == "required_status_checks":
             for item in rule["parameters"]["required_status_checks"]:
                 required.add((item["context"], item.get("integration_id")))
-        elif rule["type"] not in {"deletion", "creation", "non_fast_forward", "required_linear_history"}:
+        elif rule["type"] not in {
+            "deletion",
+            "creation",
+            "non_fast_forward",
+            "required_linear_history",
+        }:
             blocked = True
     if integrating and blocked:
         raise PrerequisiteError(
@@ -94,7 +103,9 @@ def require_checks(provider: GitHub, plan: Record) -> None:
                 if r["name"] == name and (app in (None, -1) or r["app"]["id"] == app)
             ]
             if app in (None, -1):
-                results.extend(s["state"] == "success" for s in statuses["statuses"] if s["context"] == name)
+                results.extend(
+                    s["state"] == "success" for s in statuses["statuses"] if s["context"] == name
+                )
             if not results or not all(results):
                 raise PrerequisiteError(
                     "Required target checks", "blocked", "Complete required checks on this revision"
@@ -127,7 +138,9 @@ def hosted_plan(
                 external -= {"actions", "github"}
         if mode not in {"all", "local_only", "selected"} or (mode != "all" and external):
             raise PrerequisiteError(
-                "Actions allowlist", "unverifiable", "Review external actions with the administrator"
+                "Actions allowlist",
+                "unverifiable",
+                "Review external actions with the administrator",
             )
     with inspecting("Target protection"):
         branch = branch_policy(provider, contract["target"], previous != context.revision)
@@ -143,7 +156,9 @@ def hosted_plan(
         secrets.update(requirements.get("secrets", []))
     if builtin:
         variables.update(("FORGE_CI_ACTOR", "FORGE_CI_DIST_REPOSITORY"))
-        secrets.update(("FORGE_RELEASE_TOKEN", "FORGE_RELEASE_SSH_KEY", "FORGE_RELEASE_SSH_KNOWN_HOSTS"))
+        secrets.update(
+            ("FORGE_RELEASE_TOKEN", "FORGE_RELEASE_SSH_KEY", "FORGE_RELEASE_SSH_KNOWN_HOSTS")
+        )
     publication = workflows[contract["publication"]["workflow"]]
     writers = publication.get("requirements", {}).get("writers")
     if writers is not None and (
@@ -165,7 +180,8 @@ def hosted_plan(
             missing = secrets - available.keys()
             if missing:
                 raise PrerequisiteError(
-                    "Actions secrets", "missing",
+                    "Actions secrets",
+                    "missing",
                     "Have a maintainer provision " + ", ".join(sorted(missing)) + " in GitHub",
                 )
     with inspecting("Actions variables"):
@@ -174,7 +190,9 @@ def hosted_plan(
         settings = provider.action_settings("variables", identity["owner"]["type"])
         missing = variables - settings.keys()
         if any(not settings[name].strip() for name in variables - missing):
-            raise PrerequisiteError("Actions variables", "invalid", "Review empty required variables")
+            raise PrerequisiteError(
+                "Actions variables", "invalid", "Review empty required variables"
+            )
         if "FORGE_CI_ACTOR" in variables - missing and settings["FORGE_CI_ACTOR"] != actor:
             raise PrerequisiteError(
                 "FORGE_CI_ACTOR", "mismatch", "Authenticate as the configured FORGE_CI_ACTOR"
@@ -182,7 +200,9 @@ def hosted_plan(
         if "FORGE_CI_DIST_REPOSITORY" in variables - missing:
             repo = settings["FORGE_CI_DIST_REPOSITORY"]
             if not valid_repository(repo) or repo.casefold() == context.repository.casefold():
-                raise PrerequisiteError("Distribution", "invalid", "Review the distribution repository")
+                raise PrerequisiteError(
+                    "Distribution", "invalid", "Review the distribution repository"
+                )
             with inspecting("Distribution repository"):
                 distribution = GitHub(repo)
                 remote = distribution.identity()
@@ -220,7 +240,9 @@ def hosted_plan(
                     "distribution": result.get("distribution"),
                 }
             raise PrerequisiteError(
-                "Actions variables", "missing", "Configure " + ", ".join(sorted(missing)),
+                "Actions variables",
+                "missing",
+                "Configure " + ", ".join(sorted(missing)),
                 proposal=proposal,
             )
     return result
