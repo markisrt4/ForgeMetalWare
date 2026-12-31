@@ -122,6 +122,13 @@ def select_profile(
             matches[key] = policy
     if onboarding:
         matches = onboarding_candidates(matches, repository, onboarding)
+    return choose_match(repository, matches, interactive=interactive, onboarding=bool(onboarding))
+
+
+def choose_match(
+    repository: str, matches: dict[str, Record], *, interactive: bool, onboarding: bool = False
+) -> tuple[str, Record]:
+    """Present only the profiles eligible for the requested operation."""
     if len(matches) > 1 and interactive:
         names = list(matches)
         for number, key in enumerate(names, 1):
@@ -288,6 +295,27 @@ class ReleaseContext:
             raise ValueError("Release policy or checkout changed; review a fresh plan")
 
 
+def policy_identity(key: str, policy: Record, repository: str, digest: str, source: str) -> str:
+    """Bind a profile to the release contract without depending on a live checkout."""
+    return fingerprint(
+        {
+            "profile": key,
+            "ecosystem": policy["name"],
+            "provider": policy.get("provider", "local"),
+            "owner": policy.get("owner"),
+            "channels": policy.get("channels", {}),
+            "distribution": policy.get("distribution"),
+            "repository": repository,
+            "enrolled": enrolled(policy, repository),
+            "contract": digest,
+            "source": source,
+            "policy": policy.get("policy", {}),
+            "product_policy": policy.get("repositories", {}).get(repository.partition("/")[2], {}),
+            "platform": policy.get("platform", {}),
+        }
+    )
+
+
 def resolve(root: Path, selected: str | None = None, expected: str = "") -> ReleaseContext:
     """Resolve local metadata without network calls, persistent state or approval."""
     repository = origin(root)
@@ -329,23 +357,7 @@ def resolve(root: Path, selected: str | None = None, expected: str = "") -> Rele
         spec["registry_sha256"] = hashlib.sha256(registry.read_bytes()).hexdigest()
         spec["consumers"] = release_impact(registry, repository, spec["policies"])
     digest = fingerprint(contract)
-    identity = fingerprint(
-        {
-            "profile": key,
-            "ecosystem": policy["name"],
-            "provider": policy.get("provider", "local"),
-            "owner": policy.get("owner"),
-            "channels": policy.get("channels", {}),
-            "distribution": policy.get("distribution"),
-            "repository": repository,
-            "enrolled": enrolled(policy, repository),
-            "contract": digest,
-            "source": source,
-            "policy": policy.get("policy", {}),
-            "product_policy": policy.get("repositories", {}).get(repository.partition("/")[2], {}),
-            "platform": policy.get("platform", {}),
-        }
-    )
+    identity = policy_identity(key, policy, repository, digest, source)
     return ReleaseContext(
         key,
         selected,

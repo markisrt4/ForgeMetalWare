@@ -1453,3 +1453,42 @@ def test_routine_confirmation_scope(certification_product: Path) -> None:
 
     with pytest.raises(ApprovalRequired):
         run_session(args, execute)
+
+
+def test_verified_recovery_choices(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Distinct signed identities require a choice. Duplicate observations do not."""
+    from forge_release.discovery import AmbiguousProfile
+    from forge_release.evidence import record
+    from forge_release.profile_recovery import recover_profile, release_bindings
+
+    directory = product.parent / "config/forgemetalware/profiles"
+    (directory / "other.toml").write_text(PROFILE)
+    (directory / "unrelated.toml").write_text(PROFILE)
+    first = resolve(product, "acme").describe()
+    second = resolve(product, "other").describe()
+    scope = f"{PRODUCT}@2.4.0"
+    record("release-session", scope, {"binding": first})
+    record("release-progress", scope, {"binding": first})
+    prompt = Mock(return_value="2")
+    monkeypatch.setattr("builtins.input", prompt)
+
+    def recover(override: str | None = None, *, interactive: bool = False) -> str:
+        return recover_profile(
+            PRODUCT,
+            release_bindings(PRODUCT, "2.4.0"),
+            override,
+            interactive=interactive,
+            root=product,
+        )
+
+    assert recover(interactive=True) == "acme"
+    record("product-approval", scope, {"plan": second})
+    with pytest.raises(AmbiguousProfile) as conflict:
+        recover()
+    assert conflict.value.names == ["acme", "other"]
+    assert recover("other") == "other"
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        recover("unrelated")
+    prompt.assert_not_called()
+    assert recover(interactive=True) == "other"
+    prompt.assert_called_once()
