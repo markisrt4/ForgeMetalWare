@@ -10,7 +10,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record, profile
 from forge_release.contracts import FILENAME, local_file, validate
 from forge_release.discovery import BUILTIN, resolve
-from forge_release.evidence import fingerprint, record
+from forge_release.evidence import fingerprint, latest, record
 from forge_release.operations import approval
 
 
@@ -277,3 +277,25 @@ def prepare_candidate(
         record("candidate-publication", scope, dict(receipt, state="published"))
         return dict(plan, state="published", candidate_revision=candidate)
     return dict(plan, state="prepared")
+
+
+def recover_candidate(root: Path, repository: str, version: str) -> None:
+    """Reconcile an authenticated candidate publication without replaying preparation."""
+    scope = f"{repository}@{version}"
+    receipt = latest("candidate-publication", scope, authenticated_only=True)
+    if receipt.get("state") != "committed":
+        return
+    candidate = receipt["candidate_revision"]
+    branch = receipt["branch"]
+    if (
+        git(root, "status", "--porcelain")
+        or git(root, "rev-parse", "HEAD") != candidate
+        or git(root, "branch", "--show-current") != branch
+        or git(root, "rev-parse", "HEAD^") != receipt["revision"]
+    ):
+        raise ValueError("Interrupted candidate publication requires checkout reconciliation")
+    ref = f"refs/heads/{branch}"
+    observed = git(root, "ls-remote", "--refs", "origin", ref)
+    if observed != f"{candidate}\t{ref}":
+        raise ValueError("Candidate publication remains unverified; review remote state")
+    record("candidate-publication", scope, dict(receipt, state="published"))
