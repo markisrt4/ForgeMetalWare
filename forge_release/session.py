@@ -8,7 +8,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
-from forge_release.candidate_prepare import prepare_candidate
+from forge_release.candidate_prepare import prepare_candidate, recover_candidate
 from forge_release.consumer_view import ConsumerView
 from forge_release.discovery import BUILTIN, ReleaseContext, command_policy, resolve
 from forge_release.evidence import fingerprint, latest, record
@@ -53,6 +53,8 @@ def run_session(
         request.branch = prepared["branch"]
         request.revision = prepared["candidate_revision"]
         request.approve = None
+    elif request.version:
+        recover_candidate(root, initial.repository, initial.version)
     context, _ = command_policy(request, root, False)
     if context is None:
         raise ValueError("Missing release context")
