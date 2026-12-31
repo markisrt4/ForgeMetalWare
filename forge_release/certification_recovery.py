@@ -3,6 +3,7 @@
 import argparse
 
 from forge_core.ecosystem import Record
+from forge_release.certification_service import reconcile_certification, successful_job
 from forge_release.cli import version_tuple
 from forge_release.evidence import record
 from forge_release.operations import monitor, submit_workflow
@@ -27,10 +28,7 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     )
     if original.get("status") != "completed":
         raise ValueError("Original package run does not match the published revision")
-    if not any(
-        job.get("name") == "publish" and job.get("conclusion") == "success"
-        for job in provider.jobs(number)
-    ):
+    if not successful_job(provider.jobs(number), "publish", number):
         raise ValueError("Original publication job did not succeed")
     revision = provider.revision("main")
     if args.branch not in ("", "main") or args.revision not in ("", revision):
@@ -94,13 +92,32 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
         include_recovery=True,
     )
     if observed["state"] == "verified":
-        run = provider.run(submission["run_id"])
-        require_run(
-            run, submission["run_id"], args.workflow, "main",
-            repository=args.repository, revision=revision,
-            title=f"{prefix}{args.retry_run or 'initial'} / {submission['request']}",
-        )
-        if run["status"] != "completed" or run["conclusion"] != "success":
+        recovery = submission["run_id"]
+
+        def observe() -> Record:
+            run = provider.run(recovery)
+            require_run(
+                run,
+                recovery,
+                args.workflow,
+                "main",
+                repository=args.repository,
+                revision=revision,
+                title=f"{prefix}{args.retry_run or 'initial'} / {submission['request']}",
+            )
+            return run
+
+        def verify() -> None:
+            definition = provider.definition(".github/workflows/" + args.workflow, revision)
+            if definition["definition_sha"] != submission["definition"]:
+                raise ValueError("Recovery workflow differs from approval")
+            if provider.revision("tags/v" + args.version) != published or not successful_job(
+                provider.jobs(number), "publish", number
+            ):
+                raise ValueError("Original publication changed during recovery")
+
+        checked = reconcile_certification(provider, recovery, ("rollout",), observe, verify)
+        if checked["state"] != "verified":
             raise ValueError("Mismatched certification recovery receipt")
         record(
             "publication",
@@ -109,7 +126,11 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
                 "version": args.version,
                 "revision": published,
                 "run_id": number,
-                "recovery_run": submission["run_id"],
+                "recovery_run": recovery,
+                "certification_run": recovery,
+                "request": submission["request"],
+                "engine_revision": revision,
+                "definition": submission["definition"],
                 "state": "verified",
                 "publish": "verified",
                 "certify": "verified",

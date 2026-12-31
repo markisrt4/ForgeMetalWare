@@ -31,7 +31,9 @@ def setup_recovery() -> tuple[Mock, Namespace]:
         "status": "completed",
     }
     provider.history.return_value = []
-    provider.jobs.return_value = [{"name": "publish", "conclusion": "success"}]
+    provider.jobs.return_value = [
+        {"name": "publish", "run_id": 42, "status": "completed", "conclusion": "success"}
+    ]
     args = options(
         [
             "resume-certification",
@@ -82,7 +84,7 @@ def test_recovery_outcome(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
 
 def test_recovery_rejects_unpublished_run(monkeypatch: pytest.MonkeyPatch) -> None:
     provider, args = setup_recovery()
-    provider.jobs.return_value = [{"name": "publish", "conclusion": "failure"}]
+    provider.jobs.return_value[0]["conclusion"] = "failure"
     submit = Mock()
     monkeypatch.setattr("forge_release.certification_recovery.submit_workflow", submit)
     with pytest.raises(ValueError, match="publication job"):

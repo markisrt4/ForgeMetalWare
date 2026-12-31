@@ -8,6 +8,7 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import submit
+from forge_release.certification_service import reconcile_certification
 from forge_release.discovery import ReleaseContext
 from forge_release.evidence import database, latest
 from forge_release.milestones import history, save_phase
@@ -51,10 +52,10 @@ def certify_product(
         "assets": publication["assets"],
     }
     previous = history("certification", plan)
+    if args.action == "resume-certification" and not previous:
+        raise ValueError("No certification reservation to resume. Use release for first approval")
     if previous and previous["binding"] != binding:
         raise ValueError("Certification evidence refers to a different publication")
-    if previous and previous["state"] == "verified":
-        return dict(publication, certification="verified", certification_run=previous["run_id"])
     if previous:
         token = previous["approval"]
     elif release is None:
@@ -131,7 +132,20 @@ def certify_product(
             recovery="Inspect the original certification request and resume release",
             certification_request=correlation,
         )
-    row = observe_run(provider, plan, number, correlation, "certification")
+
+    def observe() -> Record:
+        return observe_run(provider, plan, positive(number), correlation, "certification")
+
+    def verify() -> None:
+        verified = verify_assets(provider, plan, publication["run_id"], publication["request"])
+        if any(publication[k] != v for k, v in verified.items()):
+            raise ValueError("Published artifacts changed during certification")
+        path = ".github/workflows/" + workflow
+        definition = provider.definition(path, plan["revision"])
+        if definition["definition_sha"] != plan["workflows"][workflow]["definition_sha"]:
+            raise ValueError("Certification workflow differs from approval")
+
+    row = observe()
     if row["status"] != "completed":
         save("running", correlation, number)
         monitor(
@@ -143,30 +157,8 @@ def certify_product(
             args.json,
             display=display,
         )
-        row = observe_run(provider, plan, number, correlation, "certification")
-    state = "pending"
-    if row["status"] == "completed":
-        state = "failed"
-        jobs = [j for j in provider.jobs(number) if j["name"] == spec["job"]]
-        if (
-            row["conclusion"] == "success"
-            and len(jobs) == 1
-            and jobs[0]["run_id"] == number
-            and jobs[0]["status"] == "completed"
-            and jobs[0]["conclusion"] == "success"
-        ):
-            verified = verify_assets(provider, plan, publication["run_id"], publication["request"])
-            if any(publication[k] != v for k, v in verified.items()):
-                raise ValueError("Published artifacts changed during certification")
-            final = observe_run(provider, plan, number, correlation, "certification")
-            if (
-                final["status"] != "completed"
-                or final["conclusion"] != "success"
-                or provider.definition(final["path"], plan["revision"])["definition_sha"]
-                != plan["workflows"][workflow]["definition_sha"]
-            ):
-                raise ValueError("Certification identity changed during artifact verification")
-            state = "verified"
+    observed = reconcile_certification(provider, number, (spec["job"],), observe, verify)
+    state = observed["state"]
     save(state, correlation, number)
     result_data = dict(
         publication,
@@ -192,4 +184,6 @@ def resume_product(
     if any(saved["plan"][k] != v for k, v in context.describe().items()):
         raise ValueError("Existing publication belongs to another release candidate")
     published = observe_product(provider, context.version, args.timeout, args.json)
+    if args.action == "resume-certification" and published.get("run_id") != args.run[0]:
+        raise ValueError("Original publication run differs from requested recovery")
     return certify_product(provider, args, context, published)

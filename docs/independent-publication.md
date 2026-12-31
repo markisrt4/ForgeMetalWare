@@ -155,3 +155,20 @@ head stops reconciliation. Preserve the database and private key together.
 Existing unsigned history remains readable and still requires hosted checks
 before observation can verify a publication. Approval tokens bind the exact
 action, repository and canonical plan. They cannot substitute for a reservation.
+
+### Certification reconciliation
+
+Both adapters use the same integrated release transition and require one
+completed successful job per declared gate. Forge checks the run identity
+again after verifying publication evidence. DevCore uses the original
+package workflow's publish and certify jobs. Independent products retain
+their own certification workflow and functional job.
+
+From an independent product checkout, use
+`forge-release resume-certification --version X.Y.Z --run PUBLICATION_RUN_ID`
+to reconcile an existing approved certification. Supply the original
+publication run, even if the certification request lost its response.
+This path never starts a first certification or retries a failed job.
+Use `forge-release release` to approve first certification of an already
+verified publication. DevCore keeps its dedicated recovery workflow and
+requires the latest failed recovery for an explicit retry.

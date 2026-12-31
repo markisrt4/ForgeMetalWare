@@ -35,3 +35,29 @@ def test_authenticated_receipt_head(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         db.execute("DELETE FROM observations WHERE rowid=(SELECT max(rowid) FROM observations)")
     with pytest.raises(ValueError, match="authentication"):
         latest("product-approval", scope)
+
+
+@pytest.mark.parametrize("names", [("publish", "certify"), ("install",), ("rollout",)])
+def test_certification_evidence(names: tuple[str, ...]) -> None:
+    from unittest.mock import Mock
+
+    from forge_release.certification_service import reconcile_certification
+
+    provider = Mock()
+    run = {"id": 45, "status": "completed", "conclusion": "success", "run_attempt": 1}
+    jobs = [
+        {"run_id": 45, "name": name, "status": "completed", "conclusion": "success"}
+        for name in names
+    ]
+    verify = Mock()
+    for invalid in (jobs[:-1], jobs + jobs, [*jobs[:-1], dict(jobs[-1], run_id=46)]):
+        provider.jobs.return_value = invalid
+        result = reconcile_certification(provider, 45, names, lambda: run, verify)
+        assert result["state"] == "failed"
+    verify.assert_not_called()
+    provider.jobs.return_value = jobs
+    observe = Mock(side_effect=[run, dict(run, run_attempt=2)])
+    with pytest.raises(ValueError, match="changed"):
+        reconcile_certification(provider, 45, names, observe, verify)
+    verify.assert_called_once()
+    provider.dispatch.assert_not_called()

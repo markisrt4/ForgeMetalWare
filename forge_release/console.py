@@ -231,6 +231,29 @@ def execute(args: argparse.Namespace) -> Record:
         )
     local = Path.cwd() / FILENAME
     has_contract = local.exists() or local.is_symlink()
+    if has_contract and args.action == "resume-certification":
+        from forge_release.discovery import resolve
+        from forge_release.product_certification import resume_product
+
+        product = resolve(Path.cwd(), args.profile, args.repository)
+        if (
+            args.version != product.version
+            or len(args.run) != 1
+            or args.run[0] <= 0
+            or args.retry_run is not None
+            or args.workflow
+            or args.input
+            or args.branch
+            or args.revision
+        ):
+            raise ValueError("Product recovery requires only the exact --version and original --run")
+        args.repository = product.repository
+        if checkout(Path.cwd()) != product.revision:
+            raise ValueError("Checkout differs from requested release revision")
+        resumed = resume_product(GitHub(product.repository), args, product)
+        if resumed is None:
+            raise ValueError("No existing publication to resume")
+        return resumed
     if has_contract and args.action == "dispatch":
         from forge_release.discovery import resolve
 

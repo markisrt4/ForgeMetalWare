@@ -988,7 +988,15 @@ def test_independent_lifecycle(
         assert report["certification"] == "unresolved"
         provider.runs.return_value = [runs[13]]
     report = console.execute(console.options(["release", "--json"]))
-    assert report["certification"] == ("failed" if interruption == "failed" else "verified")
+    expected = "failed" if interruption == "failed" else "verified"
+    assert report["certification"] == expected
+    recovery = console.options(
+        ["resume-certification", "--version", context.version, "--run", "12", "--json"]
+    )
+    assert console.execute(recovery)["certification"] == expected
+    recovery.retry_run = 13
+    with pytest.raises(ValueError, match="Product recovery"):
+        console.execute(recovery)
     provider.guarded_ref.assert_called_once_with("main", TARGET, context.revision)
     assert provider.dispatch.call_count == 2
 

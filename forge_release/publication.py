@@ -7,6 +7,7 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
+from forge_release.certification_service import reconcile_certification
 from forge_release.evidence import database, record, require_local
 from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub, request
@@ -137,6 +138,8 @@ def publish_hosted(
         "revision": revision,
         "version": version,
     }
+    if approved_workflow is not None:
+        report["workflow"] = approved_workflow
     record("publication", repo, report)
     if result.state is not SubmissionState.CONFIRMED or result.run_id is None:
         return report
@@ -193,17 +196,45 @@ def finish_publication(
         include_recovery=True,
     )
     if observed["state"] != "pending":
-        jobs = provider.jobs(number)
-        for name in ("publish", "certify"):
-            passed = any(j["name"] == name and j["conclusion"] == "success" for j in jobs)
+        remote = provider.identity()
+
+        def observe() -> Record:
+            row = provider.run(number)
+            require_run(
+                row,
+                number,
+                "package-release.yml",
+                "main",
+                repository=provider.repository,
+                repository_id=remote["id"],
+                owner_id=remote["owner"]["id"],
+                revision=report["revision"],
+                workflow_id=report.get("workflow", {}).get("id"),
+                title="Forge release / " + report["request"],
+            )
+            return row
+
+        def verify() -> None:
+            if "workflow" in report:
+                workflow_schema(
+                    provider, "package-release.yml", report["revision"], approved=report["workflow"]
+                )
+            if provider.revision("tags/v" + report["version"]) != report["revision"]:
+                raise ValueError("Published release tag changed during certification")
+
+        checked = reconcile_certification(provider, number, ("publish", "certify"), observe, verify)
+        if observed["state"] == "verified" and checked["state"] != "verified":
+            raise ValueError("Release workflow did not complete publication and certification")
+        for name, passed in checked["jobs"].items():
             report[name] = "verified" if passed else "unverified"
-            if observed["state"] == "verified" and not passed:
-                raise ValueError(f"Release workflow did not complete {name}")
+        if not checked["jobs"]:
+            raise ValueError("Release workflow changed during certification")
         if report["publish"] == "verified" and report["certify"] != "verified":
             observed["recovery"] = (
                 f"Preserve published assets. Use resume-certification --version {report['version']} "
                 f"--run {number} with the original profile."
             )
     result = dict(report, **observed)
+    result.update(certification=report.get("certify", "pending"), certification_run=number)
     record("publication", provider.repository, result)
     return result
