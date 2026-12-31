@@ -140,7 +140,7 @@ def validate(
         FILENAME,
         "schema_version repository version tag source_branches target "
         "qualification publication artifacts certification recovery retirement",
-        "downstream cleanup",
+        "downstream cleanup consumer_qualification",
     )
     if not valid_repository(repository) or data["repository"] != repository:
         raise ValueError(f"Contract repository must match Git origin {repository}")
@@ -172,7 +172,8 @@ def validate(
         data["publication"],
         "publication",
         "revision request_id",
-        "version publish hosted_candidate",
+        "version publish hosted_candidate"
+        + (" candidate_run candidate_digest" if "consumer_qualification" in data else ""),
     )
     validate_artifacts(data["artifacts"], version)
     data["artifacts"].sort(key=lambda asset: asset["id"])
@@ -197,6 +198,19 @@ def validate(
         raise ValueError("Publication and recovery must be separate from qualification")
     if not builtin and (publish == certify or certify in gates):
         raise ValueError("Independent certification requires a separate workflow")
+    if "consumer_qualification" in data:
+        if builtin or "downstream" in data:
+            raise ValueError("Consumer qualification is independent of synchronization")
+        spec = table(
+            data["consumer_qualification"], "consumer qualification",
+            "registry workflow artifact policies",
+        )
+        local_file(root, spec["registry"])
+        name(spec["artifact"], "candidate archive")
+        if workflow(spec["workflow"]) not in gates or not isinstance(spec["policies"], dict):
+            raise ValueError("Expected candidate qualification gate and consumer policies")
+        if not {"candidate_run", "candidate_digest"} <= data["publication"]["inputs"].keys():
+            raise ValueError("Publication must accept the qualified candidate run and digest")
     if "downstream" in data:
         sync = table(data["downstream"], "downstream", "registry job")
         local_file(root, sync["registry"])

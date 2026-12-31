@@ -12,7 +12,7 @@ from forge_core.ecosystem import Record, profile, profiles
 from forge_core.platform import tool_version
 from forge_release.contracts import FILENAME, branch, devcore, items, local_file, validate
 from forge_release.evidence import fingerprint
-from forge_release.registry import valid_repository
+from forge_release.registry import release_impact, valid_repository
 
 BUILTIN = "builtin:devcore/v1"
 
@@ -194,6 +194,8 @@ class ReleaseContext:
             "certification": self.contract["certification"],
             "recovery": self.contract["recovery"],
             "downstream": self.contract.get("downstream"),
+            **({"consumer_qualification": self.contract["consumer_qualification"]}
+               if "consumer_qualification" in self.contract else {}),
             "retirement": self.contract["retirement"],
             **(
                 {"cleanup": self.contract.get("cleanup", {"local": True, "remote": True})}
@@ -260,6 +262,8 @@ class ReleaseContext:
             paths.append("forge-ci.toml")
         if self.contract_source != BUILTIN:
             paths.append(FILENAME)
+        if "consumer_qualification" in self.contract:
+            paths.append(self.contract["consumer_qualification"]["registry"])
         if "downstream" in self.contract:
             paths.append(self.contract["downstream"]["registry"])
         for path in paths:
@@ -314,6 +318,13 @@ def resolve(root: Path, selected: str | None = None, expected: str = "") -> Rele
     revision = git(root, "rev-parse", "--verify", "HEAD^{commit}")
     if not re.fullmatch("[a-f0-9]{40}", revision):
         raise ValueError("Expected a full source commit SHA")
+    if "consumer_qualification" in contract:
+        import hashlib
+
+        spec = contract["consumer_qualification"]
+        registry = local_file(root, spec["registry"])
+        spec["registry_sha256"] = hashlib.sha256(registry.read_bytes()).hexdigest()
+        spec["consumers"] = release_impact(registry, repository, spec["policies"])
     digest = fingerprint(contract)
     identity = fingerprint(
         {

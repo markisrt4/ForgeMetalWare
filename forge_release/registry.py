@@ -137,6 +137,41 @@ def release_targets(path: Path, owner: str) -> list[tuple[str, str, str]]:
     return sorted(targets, key=lambda item: names.index(item[0]))
 
 
+def release_impact(
+    path: Path, producer: str, policies: dict[str, str]
+) -> list[dict[str, object]]:
+    """Walk the validated registry in provider-first order, including ignored paths."""
+    owner, _, product = producer.partition("/")
+    targets = release_targets(path, owner)
+    names = [key for key, _, _ in targets]
+    if product not in names or len({key.casefold() for key in names}) != len(names):
+        raise ValueError("Unknown or ambiguous release producer")
+    edges = release_dependencies(path)
+    reached = {product}
+    result = []
+    for key, branch, _ in targets:
+        parents = edges.get(key, [])
+        if len(set(parents)) != len(parents):
+            raise ValueError("Duplicate release dependency")
+        via = sorted(reached.intersection(parents))
+        if not via:
+            continue
+        reached.add(key)
+        mode = policies.get(key, "required")
+        if mode not in ("required", "advisory", "deferred", "ignored"):
+            raise ValueError(f"Invalid qualification policy for {key}")
+        result.append({
+            "repository": f"{owner}/{key}",
+            "branch": branch,
+            "via": via,
+            "direct": product in via,
+            "policy": mode,
+        })
+    if set(policies) - (reached - {product}):
+        raise ValueError("Policy names an unaffected consumer")
+    return result
+
+
 def validate_roots(value: object, *, allow_dot: bool = False) -> list[str]:
     """Require distinct, canonical repository-relative paths."""
     if not isinstance(value, list) or not value:

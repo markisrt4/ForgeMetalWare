@@ -294,3 +294,13 @@ Before publication, an unclaimed active dispatch on the integrated commit
 blocks another submission. The session shows the observed run ID. Resume
 with the original state store to reconcile the reservation. Ambiguous or
 potentially truncated dispatch lists block recovery.
+
+## Product release impact
+
+Independent products can opt into `[consumer_qualification]` in the release
+contract. Its committed registry uses the existing schema v1 release targets
+and `[release_dependencies]` (consumer to providers). For example,
+`libEarthForge = ["libMathForge"]` makes Earth a direct consumer of Math.
+Consumers of Earth remain affected even if Earth is ignored. Forge rejects
+cycles, unknown endpoints and policies outside the affected graph.
+The existing DevCore synchronization job remains separate.
