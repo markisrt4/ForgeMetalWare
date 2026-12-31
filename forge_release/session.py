@@ -36,6 +36,11 @@ def run_session(
         return None
     request = argparse.Namespace(**dict(vars(args), action="release"))
     initial = resolve(root, request.profile, request.repository)
+    initial.require_enrollment()
+    if initial.contract_source != BUILTIN and "inputs" not in initial.contract["certification"]:
+        raise ValueError(
+            "Independent release requires mapped certification and the full release operation"
+        )
     if request.version and request.version != initial.version:
         preparation = argparse.Namespace(
             **dict(vars(request), action="prepare-candidate", bump=None)
@@ -58,7 +63,6 @@ def run_session(
             raise ValueError("Requested source branch differs from the checkout")
         if request.revision and request.revision != initial.revision:
             raise ValueError("Requested revision differs from the checkout")
-        initial.require_enrollment()
         recover_candidate(root, initial.repository, initial.version)
     context, _ = command_policy(request, root, False)
     if context is None:
