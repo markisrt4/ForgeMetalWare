@@ -201,7 +201,7 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
             {str(path.relative_to(root)): list(contents) for path, contents in artifacts.items()}
         ),
     }
-    plan.update(tag=tags[0], target=base)
+    plan.update(tag=tags[0], target=base, operation="prepare-local")
     if context:
         plan.update(
             profile=context.profile_name,
