@@ -36,6 +36,52 @@ def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
     return matches
 
 
+def failed_before_publication(jobs: list[Record]) -> bool:
+    """Recognize the closed-package check failure before any publication mutation."""
+    expected = {"package / candidate": "success", "publish": "failure", "certify": "skipped"}
+    if (
+        len(jobs) != len(expected)
+        or any(
+            job.get("status") != "completed"
+            or expected.get(str(job.get("name"))) != job.get("conclusion")
+            for job in jobs
+        )
+        or {job.get("name") for job in jobs} != set(expected)
+    ):
+        return False
+    publish = next(job for job in jobs if job["name"] == "publish")
+    steps = publish.get("steps", [])
+    required = {
+        "Require the closed package and revision before reading checksums": "failure",
+        "Publish verified release": "skipped",
+        "Publish public distribution": "skipped",
+        "Synchronize registered version pins": "skipped",
+    }
+    for name, conclusion in required.items():
+        matches = [step for step in steps if step.get("name") == name]
+        if len(matches) != 1 or (
+            matches[0].get("status") != "completed"
+            or matches[0].get("conclusion") != conclusion
+        ):
+            return False
+    return True
+
+
+def require_unpublished(provider: GitHub, version: str) -> None:
+    """Require readable, conflict-free private and configured public inventories."""
+    identity = provider.identity()
+    settings = provider.action_settings("variables", identity["owner"]["type"])
+    distribution = GitHub(settings["FORGE_CI_DIST_REPOSITORY"])
+    for target in (provider, distribution):
+        if target.identity()["full_name"] != target.repository:
+            raise ValueError("Publication recovery repository identity mismatch")
+        refs = request(f"{target.base}/git/matching-refs/tags/v{version}")
+        if not isinstance(refs, list) or refs or any(
+            row["tag_name"] == f"v{version}" for row in target.releases()
+        ):
+            raise ValueError("Earlier publication may have changed release assets; inspect recovery")
+
+
 def publication_key(
     store: SQLiteExecutionStore, provider: GitHub, key: ExecutionKey
 ) -> ExecutionKey:
@@ -84,9 +130,11 @@ def publication_key(
             )
             or {job.get("name") for job in jobs} != set(expected)
         ):
-            raise ValueError(
-                "Earlier publication may have changed release assets; inspect recovery"
-            )
+            if run.get("run_attempt") != 1 or not failed_before_publication(jobs):
+                raise ValueError(
+                    "Earlier publication may have changed release assets; inspect recovery"
+                )
+            require_unpublished(provider, key.sha)
     if len(reusable) > 1:
         raise ValueError("Multiple matching publication receipts; inspect recovery")
     return reusable[0] if reusable else key
