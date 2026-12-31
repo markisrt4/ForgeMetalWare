@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from forge_release.candidate_prepare import git, prepare_candidate, select_version
+from forge_release.candidate_prepare import git, prepare_candidate, recover_candidate, select_version
 from forge_release.evidence import fingerprint
 from forge_release.operations import ApprovalRequired
 
@@ -163,5 +163,13 @@ def test_publication_requires_enrolled_remote(checkout: Path) -> None:
     args.approve = challenge.value.token
     with pytest.raises(ValueError, match="requires an enrolled remote repository"):
         prepare_candidate(args, checkout, publish=True)
+    assert git(checkout, "branch", "--show-current") == "main"
+    assert not git(checkout, "status", "--porcelain")
+
+
+def test_recovery_without_receipt(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never publish an ordinary local commit without authenticated evidence."""
+    monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: {})
+    recover_candidate(checkout, "example/project", "0.12.3")
     assert git(checkout, "branch", "--show-current") == "main"
     assert not git(checkout, "status", "--porcelain")
