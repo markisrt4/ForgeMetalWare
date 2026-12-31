@@ -41,6 +41,7 @@ def reserve(token: str) -> None:
 
 
 _RECEIPTS = {
+    "maintenance-retained",
     "validation-tree",
     "validation-attempt",
     "release-session",

@@ -22,6 +22,7 @@ from forge_ci.maintenance_inventory import (
 from forge_ci.maintenance_paths import regular, rename
 from forge_ci.maintenance_policy import correction_mode as correction_mode  # noqa: PLC0414
 from forge_ci.maintenance_policy import policy as policy  # noqa: PLC0414
+from forge_ci.maintenance_recovery import retain
 from forge_ci.maintenance_stream import stream_command as stream_command  # noqa: PLC0414
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.publish import Publication, existing_snapshot, git, staging_paths, status
@@ -276,7 +277,15 @@ def maintain(
                     raise ValueError("Candidate differs from planned changes")
                 correction_state = "retained" if local else "pending qualification"
                 announce(f"Corrections: {correction_state}" if patch else "Corrections: unchanged")
+
+                def remember(snapshot: tuple[bytes, bytes], result: int | None) -> None:
+                    if patch and not retain(
+                        root, original_head, initial, snapshot, patch, result, report.diagnostic_log
+                    ):
+                        announce("Retained correction evidence unavailable")
+
                 if local_action == "fix":
+                    remember(expected, None)
                     outcome = "RETAINED" if patch else "UNCHANGED"
                     announce("Qualification: skipped (fix only)")
                     return 0
@@ -308,6 +317,8 @@ def maintain(
                     or identity() != original_head
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
+                if local or (not publication and not result):
+                    remember(expected, result)
                 if result:
                     announce(f"Qualification: failed ({result})")
                     raise QualificationFailure(result)

@@ -92,13 +92,20 @@ def correction_manifest(root: Path) -> Path:
     )
 
 
+def correction_fingerprints(changes: bytes, diff: bytes) -> dict[str, str]:
+    """Bind both the index/status representation and the binary changes."""
+    return {
+        "status": hashlib.sha256(changes).hexdigest(),
+        "diff": hashlib.sha256(diff).hexdigest(),
+    }
+
+
 def correction_receipt(root: Path) -> dict[str, object]:
     """Bind corrections to the exact branch, revision and tracked diff."""
     changes, diff = snapshot(root)
     return {
         "identity": [os.fsdecode(value) for value in identity(root)],
-        "status": hashlib.sha256(changes).hexdigest(),
-        "diff": hashlib.sha256(diff).hexdigest(),
+        **correction_fingerprints(changes, diff),
     }
 
 

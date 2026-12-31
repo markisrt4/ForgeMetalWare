@@ -29,6 +29,7 @@ def stream_command(root: Path, env: dict[str, str], report: LiveReport, command:
         from forge_core.clipboard_progress import qualification_report
         from forge_core.diagnostics import compact_commands, fit_report
 
+        report.diagnostic_log = log.name
         log.seek(0)
         header = report_header(root, f"Command exit: {result.returncode}", log.name)
         diagnostic = compact_commands(sanitize_report(header + qualification_report(log.read())))

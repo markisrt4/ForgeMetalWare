@@ -55,6 +55,7 @@ class LiveReport(LiveProgress):
         self.input_fd: int | None = None
         self.input_settings: Any = None
         self.title = title
+        self.diagnostic_log: str | None = None
         self.planned = bool(stages)
         self.planned_names = set(stages or [])
         self.finalized = False

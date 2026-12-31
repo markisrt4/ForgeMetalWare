@@ -640,6 +640,14 @@ def test_local_retention(
     assert "# work in progress" in (repo / "main.py").read_text()
     assert "User note" in (repo / "README.md").read_text()
 
+    from forge_ci.maintenance_recovery import _scope
+
+    receipt = evidence.latest("maintenance-retained", _scope(repo), authenticated_only=True)
+    assert receipt["mixed"] is True
+    assert receipt["result"] == (None if action == "fix" else 7)
+    assert receipt["revision"] == git(repo, "rev-parse", "HEAD").strip().decode()
+    assert receipt["correction"] != receipt["snapshot"]["diff"]
+
 
 def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Even a misbehaving correction tool cannot edit an independent subsystem."""
