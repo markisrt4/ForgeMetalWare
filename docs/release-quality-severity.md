@@ -44,3 +44,20 @@ codes, mandatory Ruff rules, module policy and tool pins. Existing local receipt
 without that binding require fresh qualification. A warning never substitutes
 for the isolated mandatory Ruff pass. An incompatible tree-equivalent receipt
 also requires a fresh run.
+
+## Release cache audit
+
+| Path | Reuse decision |
+| --- | --- |
+| Local Release validation and local candidate packaging | Resolve the GitHub origin and require a clean checkout for automatic evidence selection. Run fresh when unavailable. |
+| Release planning and execution | Read authenticated exact-revision receipts during planning. Only execution may derive a receipt from an authenticated matching tree. |
+| Native and mixed consumers | Require the matching native build inputs and tool versions. Missing provenance and external SDK or compiler overrides require fresh execution. |
+| Forced and diagnostic validation | `--force`, `--no-cache-results`, clean rebuilds and live test requests bypass receipt reuse. |
+| Hosted candidate packaging | Keep independent runner verification with `--no-cache-results`. Wheel builds and installed-package checks always run. |
+| Isolated consumer certification | Keep forced execution after installing the candidate artifact. Its wheel digest or SDK selection must be independently verified. |
+| Fresh Release execution | Keep Python stage reuse, incremental test selection, native smart selection and documentation caches disabled. Development cache results cannot establish a release receipt. |
+
+The qualification display distinguishes an exact hit, an equivalent-tree hit
+and fresh execution. A failed or interrupted refresh blocks reuse without
+overwriting the previous signed result. The parent rechecks the original
+revision after the quality interpreter returns.

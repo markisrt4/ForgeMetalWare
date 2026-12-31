@@ -8,9 +8,16 @@ mkdir "$out"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 revision=$(git rev-parse HEAD)
-test -z "$(git status --porcelain --untracked-files=no)"
+test -z "$(git status --porcelain --untracked-files=all)"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
-forge-ci validate --profile release --no-cache-results
+# Independent hosted packaging must qualify the actual runner from scratch.
+options=()
+case "${CI:-}:${GITHUB_ACTIONS:-}" in
+    true:*|1:*|*:true|*:1) options+=(--no-cache-results) ;;
+esac
+forge-ci validate --profile release "${options[@]}"
+test "$(git rev-parse HEAD)" = "$revision"
+test -z "$(git status --porcelain --untracked-files=all)"
 for script in scripts/*.sh forge_ci_engine/*.sh development/*.sh infrastructure/*.sh; do
     bash -n "$script"
 done

@@ -574,28 +574,46 @@ def require_historical_local(repository: str, sha: str, version: str) -> Record:
     return data
 
 
-def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool = False) -> int:
+def qualify(
+    root: Path,
+    repository: str,
+    run: Callable[[], int],
+    *,
+    force: bool = False,
+    plain: bool = False,
+) -> int:
     """Collect the actual adapter results only during an unrestricted release run."""
     from forge_core.executions import Stage, qualification_stages
-    from forge_core.live_report import LiveReport, StageEvent
+    from forge_core.live_report import LiveReport, StageEvent, active_report
+
+    owner = active_report.get()
+
+    def announce(message: str) -> None:
+        if owner is None:
+            print(message, flush=True)
+        else:
+            owner.maintenance(message)
 
     sha = checkout(root)
     if not force:
         try:
-            _reuse(root, repository, sha)
+            receipt = _reuse(root, repository, sha)
         except ValueError as exc:
-            print(f"Revalidating | {exc}", flush=True)
+            announce(f"Revalidating | {exc}")
         else:
-            report = LiveReport(title="Release qualification")
+            report = owner or LiveReport(title="Release qualification", plain=plain)
             try:
                 report.stage(StageEvent("Local qualification", "CACHED PASS"))
             finally:
-                report.close()
-            print(f"CACHED PASS | release qualification {sha}", flush=True)
+                if owner is None:
+                    report.close()
+            source = receipt.get("derived_from")
+            reason = f"equivalent tree from {source}" if source else "exact revision"
+            announce(f"CACHED PASS | release qualification {sha} | {reason}")
             return 0
     else:
-        print("Revalidating | forced", flush=True)
-    print(f"FRESH | release qualification {sha}", flush=True)
+        announce("Revalidating | forced")
+    announce(f"FRESH | release qualification {sha}")
     scope = f"{repository}@{sha}"
     attempt = {"started": time.time(), "forced": force}
     record("validation-attempt", scope, dict(attempt, state="running"))

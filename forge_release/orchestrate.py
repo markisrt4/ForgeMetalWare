@@ -104,6 +104,8 @@ def qualify_and_integrate(
         progress_stage("Local qualification")
         if evidence["local"] != "verified":
             if display:
+                reason = evidence.get("local_reason", "No compatible receipt")
+                display.qualification_detail = f"Revalidating | {reason}"
                 display.mark("Local qualification", "RUN")
                 display.announce()
             workers = getattr(args, "workers", None)
@@ -126,12 +128,19 @@ def qualify_and_integrate(
                     "recovery": "Inspect the local transcript, correct the failed stage and repeat release.",
                     "error": f"Local qualification exited {status}; inspect Forge diagnostic logs",
                 }
-        require_local(repo, sha)
+        receipt = require_local(repo, sha)
+        source = receipt.get("derived_from") if isinstance(receipt, dict) else None
+        reused = evidence["local"] == "verified" or bool(source)
+        local_state = "CACHED PASS" if reused else "PASS"
         if display:
-            display.mark(
-                "Local qualification", "CACHED PASS" if evidence["local"] == "verified" else "PASS"
-            )
-        progress_stage("Local qualification", "PASS")
+            if source:
+                display.qualification_detail = f"Reused equivalent tree from {source[:12]}"
+            elif reused:
+                display.qualification_detail = "Reused authenticated exact revision"
+            else:
+                display.qualification_detail = "Fresh qualification passed"
+            display.mark("Local qualification", local_state)
+        progress_stage("Local qualification", local_state)
         progress_stage("Hosted qualification")
         numbers: list[int] = []
         for stage in evidence["hosted"]:

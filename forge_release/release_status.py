@@ -59,6 +59,7 @@ class ReleaseStatus:
         self.revision = revision
         self.version = version
         self.phases: dict[str, str] = {}
+        self.qualification_detail = ""
         self.runs: dict[int, Record] = {}
         self.jobs: dict[int, list[Record]] = {}
         self.warnings: dict[int, str] = {}
@@ -184,6 +185,8 @@ class ReleaseStatus:
             done = [row["name"] for row in report["stages"] if row["state"] == "PASS"]
             if done:
                 body.append("Done  " + " · ".join(done) + "\n", style=theme.SUCCESS)
+        if self.qualification_detail:
+            body.append(safe(self.qualification_detail) + "\n", style=theme.SECONDARY)
         if self.phases:
             done_phases = theme.completed_count(self.phases.values())
             body.append(

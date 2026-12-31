@@ -84,7 +84,7 @@ def quality_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-cache-results",
         action="store_true",
-        help="Bypass local result reuse for Python and native validation",
+        help="Run fresh checks, bypassing stage caches and authenticated release evidence",
     )
     parser.add_argument("--check", action="store_true", help="Read-only quality validation")
     parser.add_argument(

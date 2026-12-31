@@ -800,3 +800,36 @@ def test_legacy_receipt_exact_only(monkeypatch: pytest.MonkeyPatch) -> None:
         evidence.verify(legacy, dict(expected, revision="c" * 40))
     with pytest.raises(ValueError, match="tree"):
         evidence.verify(dict(legacy, derived_from="d" * 40), expected)
+
+
+@pytest.mark.parametrize("flag", ["", "--no-cache-results", "--force", "--clean", "--live-tests"])
+def test_release_cache_dispatch(repo: Path, monkeypatch: pytest.MonkeyPatch, flag: str) -> None:
+    """Only normal, complete local release validation may request receipt reuse."""
+    from forge_ci import cli
+
+    git(repo, "remote", "add", "origin", "https://github.com/example/project.git")
+    monkeypatch.delenv("FORGE_STAGE_STREAM", raising=False)
+    monkeypatch.setattr(cli, "qualify_environment", Mock(return_value=None))
+    qualify = Mock(return_value=0)
+    monkeypatch.setattr(evidence, "qualify", qualify)
+    argv = ["forge-ci", "--repo", str(repo), "validate", "--plain", "--profile", "release"]
+    monkeypatch.setattr(sys, "argv", argv + ([flag] if flag else []))
+    assert cli.main() == 0
+    qualify.assert_called_once()
+    assert qualify.call_args.args[:2] == (repo, "example/project")
+    assert qualify.call_args.kwargs["force"] is bool(flag)
+
+
+def test_failed_refresh_blocks_reuse(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No stale receipt or ordinary stage result can hide a failed qualification."""
+    monkeypatch.setattr(evidence, "environment_receipt", lambda *args: {"fingerprint": "abc"})
+    name = "example/project"
+    sha = evidence.checkout(repo)
+    scope = f"{name}@{sha}"
+    evidence.save({"repository": name, "revision": sha})
+    original = evidence.latest("validation", scope)
+    assert evidence.qualify(repo, name, lambda: 1, force=True) == 1
+    assert evidence.latest("validation", scope) == original
+    with pytest.raises(ValueError, match="interrupted or failed"):
+        evidence.require_local(name, sha, root=repo)
+    assert evidence.qualify(repo, name, lambda: 7) == 7

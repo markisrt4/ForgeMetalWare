@@ -504,3 +504,15 @@ def test_qualification_revision_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(evidence.subprocess, "call", Mock(return_value=0))
     with pytest.raises(ValueError, match="Checkout changed"):
         evidence.validate(Path.cwd(), REPO)
+
+
+def test_local_evidence_detail() -> None:
+    """Show the cache decision within the existing release display."""
+    stream = StringIO()
+    display = ReleaseStatus(Console(file=stream, width=100, color_system=None), REPO, SHA)
+    display.mark("Local qualification", "RUN")
+    display.qualification_detail = "Revalidating | Qualification severity changed"
+    assert "Qualification severity changed" in rendered(display, stream)
+    display.mark("Local qualification", "CACHED PASS")
+    display.qualification_detail = "Reused equivalent tree from abcdef123456"
+    assert "Reused equivalent tree" in rendered(display, stream)

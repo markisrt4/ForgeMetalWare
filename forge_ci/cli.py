@@ -427,6 +427,32 @@ def _main(
         except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
             print(f"Maintenance failed | {exc}", file=sys.stderr)
             return 2
+    if (
+        args.evidence_repository is None
+        and args.profile == "release"
+        and args.action == "validate"
+        and requested_action in {"validate", "quality"}
+        and _config is None
+        and _publication is None
+        and not (_environment_checked or _candidate or _correction_scope or hosted_display())
+        and not (args.push or args.sync or args.extra or args.cache or args.explain_plan)
+        and not (args.advanced or args.fail_fast or args.verbose or args.no_fix)
+    ):
+        from forge_release.discovery import origin
+        from forge_release.evidence import checkout
+
+        try:
+            repository = origin(root)
+            checkout(root)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            message = "FRESH | clean release repository identity unavailable"
+            owner = active_report.get()
+            if owner is None:
+                print(message, flush=True)
+            else:
+                owner.maintenance(message)
+        else:
+            args.evidence_repository = repository
     if args.evidence_repository:
         from forge_release.evidence import qualify
 
@@ -443,6 +469,7 @@ def _main(
                 args.evidence_repository,
                 lambda: main(_environment_checked=True),
                 force=refresh,
+                plain=args.plain,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
