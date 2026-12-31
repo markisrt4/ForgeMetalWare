@@ -13,6 +13,7 @@ from forge_release.discovery import ReleaseContext
 from forge_release.evidence import database, latest
 from forge_release.milestones import history, save_phase
 from forge_release.operations import approval, monitor, workflow_schema
+from forge_release.preflight import verify_dispatch_access
 from forge_release.product_publication import (
     observe_product,
     observe_run,
@@ -56,6 +57,8 @@ def certify_product(
         raise ValueError("No certification reservation to resume. Use release for first approval")
     if previous and previous["binding"] != binding:
         raise ValueError("Certification evidence refers to a different publication")
+    if not previous:
+        verify_dispatch_access(provider, context, plan)
     if previous:
         token = previous["approval"]
     elif release is None:
@@ -86,14 +89,9 @@ def certify_product(
             provider, workflow, plan["revision"], approved=plan["workflows"][workflow]
         )
         context.recheck(Path.cwd(), include_quality=True)
-        identity = provider.identity()
-        if (
-            identity["id"] != plan["repository_id"]
-            or identity["owner"]["id"] != plan["owner_id"]
-            or not identity["permissions"]["push"]
-            or provider.branch_revision(plan["target"]) != plan["revision"]
-        ):
-            raise ValueError("Certification target or identity changed")
+        verify_dispatch_access(provider, context, plan)
+        if provider.branch_revision(plan["target"]) != plan["revision"]:
+            raise ValueError("Certification target changed")
         logical = dict(
             binding, revision=plan["revision"], version=plan["version"], request_id=correlation
         )

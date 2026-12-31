@@ -127,6 +127,7 @@ def test_guided_actor_configuration(hosted, approve, monkeypatch) -> None:
             "repository_id": identity["id"],
             "owner_id": identity["owner"]["id"],
             "target_revision": previous,
+            "workflows": workflows,
             "hosted": hosted_plan(provider, context, identity, workflows, previous),
         }
 
@@ -179,3 +180,39 @@ def test_noninteractive_setup_never_prompts() -> None:
     with pytest.raises(PrerequisiteError):
         guided_release(args, Mock(side_effect=failure), prompt)
     prompt.assert_not_called()
+
+
+def test_required_check_must_match_the_approved_app(monkeypatch) -> None:
+    provider = Mock(base="repos/example/product")
+    plan = {
+        "revision": "a" * 40,
+        "hosted": {"branch": {"checks": [{"name": "quality", "app": 7}]}},
+    }
+    run = {"name": "quality", "app": {"id": 8}, "status": "completed", "conclusion": "success"}
+    monkeypatch.setattr(readiness, "pages", lambda *args: [run])
+    monkeypatch.setattr(readiness, "request", lambda _: {"total_count": 0, "statuses": []})
+    with pytest.raises(PrerequisiteError, match="Required target checks"):
+        readiness.require_checks(provider, plan)
+    run["app"]["id"] = 7
+    readiness.require_checks(provider, plan)
+
+
+def test_dispatch_access_rejects_operator_drift(hosted, monkeypatch) -> None:
+    from forge_release.preflight import verify_dispatch_access
+
+    inputs, _, _ = hosted
+    provider, context, identity, workflows, _ = inputs
+    identity.update(default_branch="main")
+    identity["permissions"]["push"] = True
+    provider.identity.return_value = identity
+    monkeypatch.setattr("forge_release.preflight.workflow_plan", lambda *args: workflows)
+    plan = {
+        "workflows": workflows,
+        "repository_id": 2,
+        "owner_id": 1,
+        "default_branch": "main",
+        "hosted": dict(hosted_plan(*inputs), operator="other"),
+    }
+    with pytest.raises(ValueError, match="prerequisites changed"):
+        verify_dispatch_access(provider, context, plan)
+    provider.dispatch.assert_not_called()

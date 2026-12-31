@@ -82,10 +82,15 @@ def workflow_plan(
                 if not definition["dispatchable"]:
                     raise ValueError(f"{name} does not accept dispatch")
                 mapped_inputs(spec, definition["inputs"])
-                with inspecting(f"Register {name} on {default_branch} before integration"):
-                    registered = provider.definition(path, default_revision)
-                if not registered["dispatchable"]:
-                    raise ValueError(f"Enable workflow_dispatch for {name} on {default_branch}")
+        if definition["dispatchable"] and (
+            name in contract["qualification"] or any(name == spec["workflow"] for spec in dispatched)
+        ):
+            with inspecting(f"Register {name} on {default_branch} before integration"):
+                registered = provider.definition(path, default_revision)
+                if registered["dispatchable"] is not True:
+                    raise PrerequisiteError(
+                        name, "inactive", f"Review workflow_dispatch on {default_branch}"
+                    )
         if name == certification["workflow"]:
             if certification["job"] not in definition["jobs"]:
                 raise ValueError(f"Missing certification job in {name}")

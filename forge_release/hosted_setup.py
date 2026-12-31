@@ -7,6 +7,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.redaction import sanitize
 from forge_release.discovery import resolve
+from forge_release.evidence import fingerprint
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.operations import authorization
 from forge_release.preflight import preflight
@@ -60,6 +61,8 @@ def configure_actor(args: argparse.Namespace, approved: str) -> None:
         or verified["owner_id"] != proposal["owner_id"]
         or verified["target_revision"] != proposal["target_revision"]
         or verified["hosted"]["operator"] != proposal["operator"]
+        or fingerprint(verified["hosted"]) != proposal["prerequisites"]
+        or fingerprint(verified["workflows"]) != proposal["workflows"]
     ):
         raise ValueError("Review the changed hosted configuration before release")
 
@@ -80,9 +83,13 @@ def guided_release(
             proposal = blocker.proposal
             if proposal:
                 token = authorization("configure-actor", args.repository, proposal)
+                distribution = proposal.get("distribution")
+                destination = (
+                    f"Distribution {distribution['repository']}\n" if distribution else ""
+                )
                 review = (
                     f"{message}\nRepository {args.repository} (ID {proposal['repository_id']})\n"
-                    f"Candidate {proposal['revision']}\n"
+                    f"Candidate {proposal['revision']}\n{destination}"
                     f"Create FORGE_CI_ACTOR and authorize {proposal['operator']} as the "
                     "release operator for this repository? [y/N] "
                 )

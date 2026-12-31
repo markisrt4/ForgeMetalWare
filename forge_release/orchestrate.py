@@ -149,6 +149,11 @@ def qualify_and_integrate(
             display.announce()
         if previous != sha:
             require_checks(provider, plan)
+            if (
+                provider.branch_revision(branch) != sha
+                or provider.branch_revision(target) != previous
+            ):
+                raise ValueError("Source or target moved before integration")
             if independent:
                 provider.guarded_ref(target, previous, sha)
             else:

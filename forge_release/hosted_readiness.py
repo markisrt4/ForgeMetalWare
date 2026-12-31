@@ -146,7 +146,9 @@ def hosted_plan(
         secrets.update(("FORGE_RELEASE_TOKEN", "FORGE_RELEASE_SSH_KEY", "FORGE_RELEASE_SSH_KNOWN_HOSTS"))
     publication = workflows[contract["publication"]["workflow"]]
     writers = publication.get("requirements", {}).get("writers")
-    if writers is not None and (not writers or ("publish" in publication.get("jobs", []) and "publish" not in writers)):
+    if writers is not None and (
+        not writers or ("publish" in publication.get("jobs", []) and "publish" not in writers)
+    ):
         raise PrerequisiteError(
             "Publication permissions", "blocked", "Review the publication job's credential policy"
         )
@@ -171,6 +173,36 @@ def hosted_plan(
             return result
         settings = provider.action_settings("variables", identity["owner"]["type"])
         missing = variables - settings.keys()
+        if any(not settings[name].strip() for name in variables - missing):
+            raise PrerequisiteError("Actions variables", "invalid", "Review empty required variables")
+        if "FORGE_CI_ACTOR" in variables - missing and settings["FORGE_CI_ACTOR"] != actor:
+            raise PrerequisiteError(
+                "FORGE_CI_ACTOR", "mismatch", "Authenticate as the configured FORGE_CI_ACTOR"
+            )
+        if "FORGE_CI_DIST_REPOSITORY" in variables - missing:
+            repo = settings["FORGE_CI_DIST_REPOSITORY"]
+            if not valid_repository(repo) or repo.casefold() == context.repository.casefold():
+                raise PrerequisiteError("Distribution", "invalid", "Review the distribution repository")
+            with inspecting("Distribution repository"):
+                distribution = GitHub(repo)
+                remote = distribution.identity()
+                if (
+                    remote.get("archived")
+                    or remote.get("disabled")
+                    or remote["permissions"]["push"] is not True
+                ):
+                    raise PrerequisiteError("Distribution", "blocked", "Review distribution access")
+                if builtin:
+                    expected = contract["tag"].replace("{version}", context.version)
+                    tag = quote(expected, safe="/")
+                    refs = request(f"{distribution.base}/git/matching-refs/tags/{tag}")
+                    if not isinstance(refs, list):
+                        raise ValueError("Invalid distribution tag inventory")
+                    if refs or any(r["tag_name"] == expected for r in distribution.releases()):
+                        raise PrerequisiteError(
+                            "Distribution tag", "conflict", "Inspect the original publication"
+                        )
+                result["distribution"] = {"repository": repo, "id": remote["id"]}
         if missing:
             proposal = None
             if missing == {"FORGE_CI_ACTOR"} and identity["permissions"].get("admin") is True:
@@ -185,34 +217,10 @@ def hosted_plan(
                     "prerequisites": fingerprint(result),
                     "variable": "FORGE_CI_ACTOR",
                     "operator": actor,
+                    "distribution": result.get("distribution"),
                 }
             raise PrerequisiteError(
                 "Actions variables", "missing", "Configure " + ", ".join(sorted(missing)),
                 proposal=proposal,
             )
-        if any(not settings[name].strip() for name in variables):
-            raise PrerequisiteError("Actions variables", "invalid", "Review empty required variables")
-        if "FORGE_CI_ACTOR" in variables and settings["FORGE_CI_ACTOR"] != actor:
-            raise PrerequisiteError(
-                "FORGE_CI_ACTOR", "mismatch", "Authenticate as the configured FORGE_CI_ACTOR"
-            )
-        if "FORGE_CI_DIST_REPOSITORY" in variables:
-            repo = settings["FORGE_CI_DIST_REPOSITORY"]
-            if not valid_repository(repo) or repo.casefold() == context.repository.casefold():
-                raise PrerequisiteError("Distribution", "invalid", "Review the distribution repository")
-            with inspecting("Distribution repository"):
-                distribution = GitHub(repo)
-                remote = distribution.identity()
-                if remote.get("archived") or remote.get("disabled") or not remote["permissions"]["push"]:
-                    raise PrerequisiteError("Distribution", "blocked", "Review distribution access")
-                if builtin:
-                    tag = quote(contract["tag"].replace("{version}", context.version), safe="/")
-                    refs = request(f"{distribution.base}/git/matching-refs/tags/{tag}")
-                    if not isinstance(refs, list):
-                        raise ValueError("Invalid distribution tag inventory")
-                    if refs or any(r["tag_name"] == "v" + context.version for r in distribution.releases()):
-                        raise PrerequisiteError(
-                            "Distribution tag", "conflict", "Inspect the original publication"
-                        )
-                result["distribution"] = {"repository": repo, "id": remote["id"]}
     return result

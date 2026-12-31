@@ -74,9 +74,9 @@ def configure(args: argparse.Namespace, root: Path) -> Record:
         f'name = "{key}"\nprovider = "github"\nowner = "{owner}"\ndistribution = "{distribution}"\n'
         f'[repositories."{product}"]\nbranch = "{target}"\nqualification = {json.dumps(gates)}\n'
     )
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if directory.resolve() != directory:
         raise ValueError("Unsafe profile directory")
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
         stream.write(content)
     configured = resolve(root, key, context.repository)

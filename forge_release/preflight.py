@@ -197,3 +197,26 @@ def revalidate(
         or provider.branch_revision(expected["target"]) != expected["target_revision"]
     ):
         raise ValueError("Source or target moved after release approval")
+
+
+def verify_dispatch_access(provider: GitHub, context: ReleaseContext, plan: Record) -> None:
+    """Recheck hosted authority for a new certification after publication has completed."""
+    identity = provider.identity()
+    if (
+        identity["id"] != plan["repository_id"]
+        or identity["owner"]["id"] != plan["owner_id"]
+        or identity["permissions"].get("push") is not True
+        or identity.get("archived")
+        or identity.get("disabled")
+        or identity["default_branch"] != plan["default_branch"]
+    ):
+        raise ValueError("Certification repository access changed")
+    default = identity["default_branch"]
+    workflows = workflow_plan(provider, context, default, provider.branch_revision(default))
+    for name, receipt in workflows.items():
+        approved = plan["workflows"][name]
+        if any(receipt.get(key) != value for key, value in approved.items()):
+            raise ValueError("Certification workflow changed after publication")
+    current = hosted_plan(provider, context, identity, workflows, context.revision)
+    if "hosted" in plan and current != plan["hosted"]:
+        raise ValueError("Hosted prerequisites changed after publication")

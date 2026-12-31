@@ -215,6 +215,8 @@ def workflow_requirements(document: Record) -> Record:
                 continue
             seen.add(id(value))
             if isinstance(value, dict):
+                if isinstance(value.get("if"), str):
+                    pending.append("${{ " + value["if"] + " }}")
                 uses = value.get("uses", "")
                 if isinstance(uses, str) and uses and not uses.startswith("./"):
                     external.add(
@@ -227,7 +229,7 @@ def workflow_requirements(document: Record) -> Record:
                 pending.extend(value.values())
             else:
                 pending.extend(value)
-        elif isinstance(value, str) and ("${{" in value or value.lstrip().lower().startswith(("vars", "secrets"))):
+        elif isinstance(value, str) and "${{" in value:
             for match in re.finditer(r"(?i)\b(vars|secrets)\s*(?:\.\s*|\[\s*)", value):
                 tail = value[match.end():]
                 pattern = (
