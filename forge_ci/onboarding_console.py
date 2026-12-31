@@ -48,6 +48,7 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
             continue
         lines = [
             f"{plan['repository']}  {plan['language']}  {result.state}",
+            f"  Ecosystem     {plan['ecosystem_profile']}",
             f"  Adoption      {plan.get('adoption_branch') or 'unattached'}  "
             f"{plan.get('adoption_revision') or ''}  {plan.get('checkout', '')}",
             f"  Qualification {plan['branch']}  {plan['revision']}",

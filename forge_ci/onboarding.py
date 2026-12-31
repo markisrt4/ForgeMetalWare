@@ -239,7 +239,17 @@ def main(arguments: list[str], *, root: Path) -> int:
     repositories.add_argument("operation", choices=("discover", "list", "audit"))
     repositories.add_argument("--owner")
     repositories.add_argument("--registry", type=Path, default=root / "repositories.toml")
-    onboard = sub.add_parser("onboard")
+    onboard = sub.add_parser(
+        "onboard", description="Preview consumer onboarding in a trusted ecosystem.",
+        epilog="Use forge-ci --profile NAME onboard OWNER/REPO or "
+        "python -m forge_ci onboard OWNER/REPO --profile NAME. "
+        "CLI selection overrides FORGE_PROFILE. Ambiguous interactive previews prompt "
+        "for a choice. Use an explicit name with --json or in automation.",
+    )
+    onboard.add_argument(
+        "--profile", metavar="NAME", action="append", dest="ecosystem_profiles",
+        help="Select one ecosystem profile for the entire batch",
+    )
     onboard.add_argument("repository", nargs="+")
     onboard.add_argument("--json", action="store_true")
     onboard.add_argument("--adopt", action="store_true", help="Include discovered checkouts")
@@ -285,6 +295,10 @@ def main(arguments: list[str], *, root: Path) -> int:
             from forge_ci.onboarding_batch import run
             from forge_ci.onboarding_console import display
 
+            selected = args.ecosystem_profiles or []
+            if len(selected) > 1 or (selected and not selected[0].strip()):
+                parser.error("Specify exactly one nonempty --profile NAME")
+            args.ecosystem_profile = selected[0] if selected else None
             output, status = run(root, args, plan_consumer)
             return display(output, args, status)
         elif args.operation == "discover":

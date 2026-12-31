@@ -172,6 +172,34 @@ forge-ci onboard markisrt4/libMathForge markisrt4/libEarthForge
 forge-ci onboard owner/math owner/earth --branch owner/earth=feature/geographic-asset-pipelines
 ```
 
+### Choose an ecosystem profile
+
+Onboarding resolves one profile for the whole batch. The explicit
+`--profile NAME` option takes precedence over `FORGE_PROFILE`. Otherwise,
+discovery matches the central GitHub origin and the owners of all targets.
+It prefers the profile that manages the engine's `repositories.toml`.
+Without a registry match, discovery considers profiles that explicitly
+enroll the entire batch. A product profile can reference DevCore as its
+distribution without managing the consumer registry.
+
+When several profiles still match, an interactive preview asks for a name
+or number. Redirected commands, CI, `--json`, `--preflight` and `--apply`
+never prompt. They stop before contacting consumers and list preview
+commands for the matching profiles. Choose one and repeat the same selection
+when applying. Profile selection grants no repository or release permissions.
+
+```sh
+forge-ci --profile techforge onboard markisrt4/libMathForge markisrt4/libEarthForge
+python -m forge_ci onboard markisrt4/libMathForge markisrt4/libEarthForge --profile techforge --json
+```
+
+The human preview shows the selected ecosystem. JSON records it as
+`ecosystem_profile`. The separate `profile` field describes the consumer's
+library or application layout. Validation commands retain their own
+`--profile quick|smart|full|release` option.
+
+### Review branches and adoption
+
 Without a matching checkout, qualification uses the remote default branch.
 Use `--branch NAME` for all targets or repeat `--branch owner/repo=NAME` for
 individual targets. The preview lists the inspected commit, source roots,

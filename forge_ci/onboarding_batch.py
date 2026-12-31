@@ -2,7 +2,9 @@
 
 import argparse
 import os
+import shlex
 import subprocess
+import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 from copy import copy
@@ -18,7 +20,7 @@ from forge_ci.onboarding_preflight import preflight
 from forge_ci.registry import valid_repository
 from forge_core.ecosystem import compatible, profile, requirements
 from forge_core.platform import resolve, snapshot
-from forge_release.discovery import git, origin, select_profile
+from forge_release.discovery import AmbiguousProfile, git, origin, select_profile
 from forge_release.evidence import latest
 from forge_release.onboarding_release import published_pin
 
@@ -36,16 +38,48 @@ def release_pin(args: argparse.Namespace) -> dict[str, str]:
     return pin
 
 
+def ecosystem(args: argparse.Namespace, root: Path | None) -> Plan:
+    """Resolve one operator-controlled profile before considering any consumer inputs."""
+    from forge_release.profile_setup import interactive
+
+    explicit = getattr(args, "ecosystem_profile", None)
+    if not root or not (root / ".git").exists():
+        args.ecosystem_profile = explicit or os.getenv("FORGE_PROFILE") or "standalone"
+        return profile(explicit) if explicit else profile()
+    prompt = not os.getenv("CI") and interactive(
+        argparse.Namespace(json=args.json, approve=args.apply or args.preflight)
+    )
+    try:
+        key, policy = select_profile(
+            origin(root), explicit, interactive=prompt, onboarding=tuple(args.repository)
+        )
+    except AmbiguousProfile as exc:
+        executable = Path(sys.argv[0])
+        launcher = [str(executable.absolute()) if executable.name == "forge-ci" else "forge-ci"]
+        if executable.name == "__main__.py":
+            launcher = [sys.executable, "-m", "forge_ci"]
+        preview = [*launcher, "--repo", str(root), "onboard", *args.repository, "--dry-run"]
+        if args.json:
+            preview.append("--json")
+        if args.offline:
+            preview.extend(["--offline", str(args.offline)])
+        for branch in args.branch or []:
+            preview.append("--branch=" + branch)
+        commands = [shlex.join([*preview, "--profile=" + name]) for name in exc.names]
+        raise ValueError(
+            "Ambiguous onboarding profiles. Choose one preview command:\n" + "\n".join(commands)
+        ) from exc
+    args.ecosystem_profile = key
+    return policy
+
+
 def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
     """Select a trusted profile and installed receipt, never consumer-supplied hashes."""
+    policy = ecosystem(args, root)
     args.pin_source = "explicit"
     if args.distribution and args.version and args.manifest_sha256:
         release_pin(args)
         return
-    if root and (root / ".git").exists():
-        _, policy = select_profile(origin(root))
-    else:
-        policy = profile()
     args.distribution = (
         args.distribution or os.getenv("FORGE_CI_DIST_REPOSITORY")
         or policy.get("onboarding_distribution") or policy.get("distribution")
@@ -188,7 +222,9 @@ def run(
         if any(target.split("/")[0].casefold() != owner for target in targets):
             raise ValueError("Consumer must belong to the registry owner")
     explicit_templates = bool(args.version or args.distribution)
-    if not args.preflight:
+    if args.preflight:
+        ecosystem(args, root)
+    else:
         defaults(args, root)
     registry = root / "repositories.toml"
     entries: dict[str, Plan] = {}
@@ -211,6 +247,7 @@ def run(
             plan = planner(root, options)
             local["checkout_warning"] = "Local branch unavailable remotely. Choose --branch"
         plan.update(local)
+        plan["ecosystem_profile"] = args.ecosystem_profile
         plan["qualification_revision"] = plan["revision"]
         if path and (
             local["adoption_revision"] != plan["revision"]
