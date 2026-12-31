@@ -259,14 +259,23 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
         scope = f"{args.repository}@{version}"
         receipt = dict(plan, candidate_revision=candidate)
         record("candidate-publication", scope, dict(receipt, state="committed"))
-        ref = f"refs/heads/{expected}"
-        lease = revision if any(line.endswith(f"\t{ref}") for line in remote.splitlines()) else ""
-        git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
-        if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
-            raise ValueError("Candidate publication could not be verified")
+        publish_candidate(root, receipt)
         record("candidate-publication", scope, dict(receipt, state="published"))
         return dict(plan, state="published", candidate_revision=candidate)
     return dict(plan, state="prepared")
+
+
+def publish_candidate(root: Path, receipt: Record) -> None:
+    """Publish only the authorized revision against the recorded remote lease."""
+    ref = f"refs/heads/{receipt['branch']}"
+    candidate = receipt["candidate_revision"]
+    remote = receipt["remote"]
+    lease = (
+        receipt["revision"] if any(line.endswith(f"\t{ref}") for line in remote.splitlines()) else ""
+    )
+    git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
+    if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
+        raise ValueError("Candidate publication could not be verified")
 
 
 def verify_candidate_commit(root: Path, plan: Record, candidate: str) -> None:
@@ -371,8 +380,5 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
         )
         if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
             raise ValueError("Candidate recovery remote state changed")
-        lease = receipt["revision"] if observed else ""
-        git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
-        if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
-            raise ValueError("Candidate publication remains unverified")
+        publish_candidate(root, receipt)
     record("candidate-publication", scope, dict(receipt, state="published"))
