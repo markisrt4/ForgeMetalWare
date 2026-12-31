@@ -8,6 +8,7 @@ from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import checkout, require_local, validate
+from forge_release.hosted_readiness import require_checks
 from forge_release.milestones import save_phase
 from forge_release.operations import ApprovalRequired, approval, gate, monitor, submit_workflow
 from forge_release.preflight import ExistingTag, preflight, revalidate
@@ -147,6 +148,7 @@ def qualify_and_integrate(
             display.mark(f"{target} integration", "RUN")
             display.announce()
         if previous != sha:
+            require_checks(provider, plan)
             if independent:
                 provider.guarded_ref(target, previous, sha)
             else:

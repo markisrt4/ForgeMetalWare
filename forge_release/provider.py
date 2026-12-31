@@ -68,6 +68,10 @@ class Provider(Protocol):
     def publish(self, workflow: str, payload: Record) -> Record: ...
 
 
+class AccessDenied(OSError):
+    """Authentication or authorization failed, distinct from an absent resource."""
+
+
 def request(endpoint: str, data: Record | None = None, *, method: str = "POST") -> Any:
     """Retry transient reads only. Never print raw response bodies."""
     command = ["gh", "api", "--hostname", "github.com", endpoint]
@@ -186,6 +190,67 @@ def _validate_push_destination(command: list[str], url: str) -> None:
             raise ValueError("Refusing rewritten push destination")
 
 
+def workflow_requirements(document: Record) -> Record:
+    """Discover static Actions dependencies without returning workflow text or values."""
+    variables: set[str] = set()
+    secrets: set[str] = set()
+    external = set()
+    writers = []
+    opaque = False
+    jobs = document.get("jobs", {})
+    for job_name, job in jobs.items():
+        permissions = job.get("permissions", document.get("permissions"))
+        if permissions == "write-all" or (
+            isinstance(permissions, dict) and permissions.get("contents") == "write"
+        ):
+            writers.append(job_name)
+        if "environment" in job:
+            opaque = True
+    pending = [document]
+    seen = set()
+    while pending:
+        value = pending.pop()
+        if isinstance(value, (dict, list)):
+            if id(value) in seen:
+                continue
+            seen.add(id(value))
+            if isinstance(value, dict):
+                uses = value.get("uses", "")
+                if isinstance(uses, str) and uses and not uses.startswith("./"):
+                    external.add(
+                        uses.split("/")[0] if uses.startswith(("actions/", "github/")) else "other"
+                    )
+                    if "/.github/workflows/" in uses and uses.split("@")[0].endswith(
+                        ("/publish-artifacts.yml", "/certify-artifacts.yml")
+                    ):
+                        variables.add("FORGE_CI_ACTOR")
+                pending.extend(value.values())
+            else:
+                pending.extend(value)
+        elif isinstance(value, str) and ("${{" in value or value.lstrip().lower().startswith(("vars", "secrets"))):
+            for match in re.finditer(r"(?i)\b(vars|secrets)\s*(?:\.\s*|\[\s*)", value):
+                tail = value[match.end():]
+                pattern = (
+                    r"['\"]([a-zA-Z_][a-zA-Z_0-9]*)['\"]\s*\]"
+                    if "[" in match[0]
+                    else r"([a-zA-Z_][a-zA-Z_0-9]*)"
+                )
+                key = re.match(pattern, tail)
+                if not key:
+                    opaque = True
+                    continue
+                target = variables if match[1].lower() == "vars" else secrets
+                target.add(key[1].upper())
+    secrets.discard("GITHUB_TOKEN")
+    return {
+        "variables": sorted(variables),
+        "secrets": sorted(secrets),
+        "external": sorted(external),
+        "writers": sorted(writers),
+        "opaque": opaque,
+    }
+
+
 class GitHub:
     """Bind all operations to a validated repository."""
 
@@ -224,6 +289,38 @@ class GitHub:
             raise ValueError("Unexpected branch reference")
         return str(ref["object"]["sha"])
 
+    def action_settings(self, kind: str, owner_type: str) -> dict[str, str]:
+        """Reject partial listings. Read secret names only and prefer repository variables."""
+        if kind not in {"variables", "secrets"} or owner_type not in {"User", "Organization"}:
+            raise ValueError("Unknown Actions settings scope")
+        settings: dict[str, str] = {}
+        scopes = ["organization-", ""] if owner_type == "Organization" else [""]
+        for prefix in scopes:
+            names: set[str] = set()
+            total = None
+            for page in range(1, 101):
+                query = f"{self.base}/actions/{prefix}{kind}?per_page=100&page={page}"
+                data = request(query)
+                count = data["total_count"]
+                if type(count) is not int or count < 0 or total not in (None, count):
+                    raise ValueError("Inconsistent Actions inventory")
+                total = count
+                if not isinstance(data[kind], list):
+                    raise ValueError("Invalid Actions inventory")
+                for entry in data[kind]:
+                    key = entry["name"].upper()
+                    if key in names or not re.fullmatch("[A-Z_][A-Z_0-9]*", key):
+                        raise ValueError("Ambiguous Actions settings")
+                    names.add(key)
+                    settings[key] = entry["value"] if kind == "variables" else ""
+                if len(names) == count:
+                    break
+                if len(data[kind]) < 100:
+                    raise ValueError("Partial Actions inventory")
+            else:
+                raise ValueError("Excessive Actions inventory")
+        return settings
+
     def workflows(self) -> list[Record]:
         return pages(self.base + "/actions/workflows", "workflows")
 
@@ -254,6 +351,7 @@ class GitHub:
             raise ValueError("Invalid workflow_dispatch inputs")
         return {
             "jobs": list(jobs),
+            "requirements": workflow_requirements(document),
             "run_name": document.get("run-name", ""),
             "dispatchable": "workflow_dispatch" in triggers,
             "inputs": inputs,

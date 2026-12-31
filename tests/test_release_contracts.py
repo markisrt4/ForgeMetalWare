@@ -126,6 +126,10 @@ def test_local_contract_is_read_only(
 def hosted_product(product: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, dict]:
     context = resolve(product)
     provider = Mock(repository=context.repository, base="repos/" + context.repository)
+    monkeypatch.setattr(
+        "forge_release.preflight.hosted_plan",
+        Mock(return_value={"operator": "operator", "branch": {"protected": False}}),
+    )
     provider.identity.return_value = {
         "full_name": context.repository,
         "permissions": {"push": True},

@@ -10,6 +10,7 @@ from forge_core.quality_environment import repository_language
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import adapters, checkout, existing_database
+from forge_release.hosted_readiness import PrerequisiteError, hosted_plan, inspecting
 from forge_release.provider import GitHub, request
 from forge_release.publication import publication_key
 from forge_release.readiness import release_steps, workflow_plan
@@ -21,13 +22,10 @@ class ExistingTag(ValueError):
     """Only a previously recorded DevCore publication can resume from this state."""
 
 
-def devcore_readiness(provider: GitHub, context: ReleaseContext, identity: Record) -> str:
+def devcore_readiness(provider: GitHub, context: ReleaseContext, identity: Record) -> None:
     """Check the existing adapter's dispatch guard and outstanding reservations."""
     if context.contract["target"] != "main" or identity["default_branch"] != "main":
         raise ValueError("Hosted DevCore publication requires main")
-    actor = str(request("user")["login"])
-    if not actor or actor != request(f"{provider.base}/actions/variables/FORGE_CI_ACTOR")["value"]:
-        raise ValueError("Authenticate as the configured FORGE_CI_ACTOR before integration")
     connection = existing_database()
     if connection is not None:
         with closing(connection) as db:
@@ -43,7 +41,6 @@ def devcore_readiness(provider: GitHub, context: ReleaseContext, identity: Recor
                     context.revision,
                 )
                 publication_key(SQLiteExecutionStore(db), provider, key)
-    return actor
 
 
 def preflight(
@@ -63,17 +60,22 @@ def preflight(
     if checkout(root) != revision:
         raise ValueError("Checkout differs from requested release revision")
     target = context.contract["target"]
-    identity = provider.identity()
+    with inspecting("Repository access"):
+        identity = provider.identity()
     if identity["full_name"] != context.repository or any(
         type(n) is not int or n <= 0 for n in (identity["id"], identity["owner"]["id"])
     ):
         raise ValueError("Hosted repository identity mismatch")
+    if type(identity.get("permissions", {}).get("push")) is not bool:
+        raise PrerequisiteError("Repository push permission", "unverifiable", "Check account access")
     if (
         identity.get("permissions", {}).get("push") is not True
         or identity.get("archived")
         or identity.get("disabled")
     ):
-        raise ValueError("Release requires repository push permission")
+        raise PrerequisiteError(
+            "Repository push permission", "blocked", "Review repository status and operator access"
+        )
     if not branch or not revision or provider.branch_revision(branch) != revision:
         raise ValueError("Source branch is missing or has moved")
     previous = provider.branch_revision(target)
@@ -92,7 +94,7 @@ def preflight(
     if any(ref["ref"] == f"refs/tags/{tag}" for ref in refs):
         raise ExistingTag(f"Existing release tag {tag}")
     builtin = context.contract_source == BUILTIN
-    if (builtin and refs) or any(row["tag_name"] == tag for row in provider.releases()):
+    if refs or any(row["tag_name"] == tag for row in provider.releases()):
         raise ValueError(f"Publication conflict for {tag}")
     default_branch = identity["default_branch"]
     default_revision = (
@@ -113,7 +115,7 @@ def preflight(
     )
     language = repository_language(root)
     if builtin:
-        plan["actor"] = devcore_readiness(provider, context, identity)
+        devcore_readiness(provider, context, identity)
     else:
         connection = existing_database()
         if connection is not None:
@@ -154,6 +156,9 @@ def preflight(
             plan["consumer_revisions"] = verify_pins(
                 context.repository.split("/")[0], targets, context.version, request
             )
+    plan["hosted"] = hosted_plan(provider, context, identity, workflows, previous)
+    if builtin:
+        plan["actor"] = plan["hosted"]["operator"]
     return dict(
         plan,
         state="verified"

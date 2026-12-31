@@ -213,3 +213,21 @@ never overwritten. Mandatory gates and target conflicts require review.
 Press Enter to cancel enrollment. Release approval remains separate.
 Redirected and JSON commands never prompt. Automation can continue to use
 `configure-profile` with its exact approval challenge.
+
+### Hosted prerequisites
+
+`forge-release preflight --json` checks the selected operator, repository
+access, Actions policy, target protection, workflow registration and static
+workflow dependencies. DevCore also checks its distribution destination and
+required rollout secrets. A failed check includes a prerequisite state and
+recommended action. A denied request, incomplete listing or ambiguous 404
+does not prove a setting is missing. Only complete inventories can establish
+absence. Secret checks establish name availability only. The hosted runner
+still validates the credential and its effective permissions.
+
+Review protected branches through the repository's normal integration process.
+Forge checks required statuses against the exact candidate after qualification
+and never relaxes protections. Unsupported policies, dynamic dependencies or
+unverifiable environment settings block release. An unprotected target is
+reported as such. Release approval binds the observed operator, workflow
+identities and policy. Changes require a fresh review.

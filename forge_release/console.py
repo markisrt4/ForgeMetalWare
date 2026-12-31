@@ -26,6 +26,7 @@ from forge_release.evidence import (
     validate,
 )
 from forge_release.hosted_console import hosted as hosted  # noqa: PLC0414
+from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.operations import approval
 from forge_release.provider import GitHub
 
@@ -424,7 +425,10 @@ def console(arguments: list[str]) -> int:
         if args.repository and args.action not in {"contract", "preflight"}:
             record("failure", args.repository, {"action": args.action, "error": message})
         if args.json:
-            print(json.dumps({"state": "failed", "error": message}))
+            failure: Record = {"state": "failed", "error": message}
+            if isinstance(exc, PrerequisiteError):
+                failure["prerequisite"] = exc.finding
+            print(json.dumps(failure))
         else:
             print(f"Release stopped: {message}", file=sys.stderr)
         return 2

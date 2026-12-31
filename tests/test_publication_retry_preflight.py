@@ -43,6 +43,7 @@ def test_retry_preflight(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     }
     provider.branch_revision.side_effect = lambda branch: previous if branch == "main" else revision
     provider.releases.return_value = []
+    monkeypatch.setattr(preflight_module, "hosted_plan", lambda *args: {})
     monkeypatch.setattr(preflight_module, "checkout", lambda root: revision)
     monkeypatch.setattr(
         preflight_module,

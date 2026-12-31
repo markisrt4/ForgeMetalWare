@@ -70,6 +70,11 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                     f"{request['engine_version']}\n"
                     f"Contract {request['contract_source']} | Policy {request['policy_fingerprint']}\n"
                 )
+            if "hosted" in request:
+                hosted = request["hosted"]
+                identity += f"Operator {hosted['operator']} | Target protected {hosted['branch']['protected']}\n"
+                if "distribution" in hosted:
+                    identity += f"Public distribution {hosted['distribution']['repository']}\n"
             if "workflows" in request:
                 publication = request["publication"]["workflow"]
                 identity += (
