@@ -13,6 +13,7 @@ from forge_release.discovery import (
     AmbiguousProfile,
     choose_match,
     enrolled,
+    enrolled_profiles,
     origin,
     resolve,
     select_profile,
@@ -176,9 +177,15 @@ def certification_profile(args: argparse.Namespace, root: Path, *, local: bool) 
         args.profile = recover_profile(repo, bindings, override, interactive=interactive(args))
         args._recovered_profile = True
     else:
-        args.profile, policy = select_profile(repo, override, interactive=interactive(args))
-        if policy.get("distribution") != repo:
+        candidates = {override: profile(override)} if override else enrolled_profiles(repo)
+        distributions = {
+            key: policy
+            for key, policy in candidates.items()
+            if enrolled(policy, repo) and policy.get("distribution") == repo
+        }
+        if not distributions:
             raise ValueError("Recovery requires the configured distribution repository")
+        args.profile, _ = choose_match(repo, distributions, interactive=interactive(args))
     args.repository = repo
 
 

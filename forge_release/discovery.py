@@ -94,6 +94,21 @@ def onboarding_candidates(
     return scoped or eligible
 
 
+def enrolled_profiles(repository: str) -> dict[str, Record]:
+    """Discover configured enrollments before applying operation-specific restrictions."""
+    matches: dict[str, Record] = {}
+    for key in sorted(profiles()):
+        try:
+            policy = profile(key)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            raise ValueError(
+                f"Cannot discover profile {key}; repair it or select --profile"
+            ) from exc
+        if enrolled(policy, repository):
+            matches[key] = policy
+    return matches
+
+
 def select_profile(
     repository: str,
     explicit: str | None = None,
@@ -110,16 +125,7 @@ def select_profile(
                 raise ValueError(f"Profile {override} does not match engine {repository}")
             onboarding_candidates({override: selected}, repository, onboarding)
         return override, selected
-    matches: dict[str, Record] = {}
-    for key in sorted(profiles()):
-        try:
-            policy = profile(key)
-        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
-            raise ValueError(
-                f"Cannot discover profile {key}; repair it or select --profile"
-            ) from exc
-        if enrolled(policy, repository):
-            matches[key] = policy
+    matches = enrolled_profiles(repository)
     if onboarding:
         matches = onboarding_candidates(matches, repository, onboarding)
     return choose_match(repository, matches, interactive=interactive, onboarding=bool(onboarding))

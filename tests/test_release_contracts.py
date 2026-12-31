@@ -1553,3 +1553,37 @@ def test_recovery_rejects_tampered_session(product: Path) -> None:
         db.execute("UPDATE receipt_heads SET seal='invalid' WHERE kind='release-session'")
     with pytest.raises(ValueError, match="authentication failed"):
         session_profile(product, PRODUCT, "acme")
+
+
+def test_legacy_distribution_selection(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A product enrollment is not an alternative distribution for an old release."""
+    from forge_release.discovery import AmbiguousProfile
+    from forge_release.profile_setup import certification_profile
+
+    directory = product.parent / "config/forgemetalware/profiles"
+    distribution = PROFILE.replace("acme/engine", PRODUCT)
+    (directory / "engine.toml").write_text(distribution)
+    command = [
+        "resume-certification",
+        "--repository",
+        PRODUCT,
+        "--version",
+        "2.4.0",
+        "--run",
+        "42",
+        "--json",
+    ]
+    prompt = Mock(side_effect=AssertionError("noninteractive recovery prompted"))
+    monkeypatch.setattr("builtins.input", prompt)
+    args = console.options(command)
+    certification_profile(args, product.parent, local=False)
+    assert args.profile == "engine"
+    (directory / "second.toml").write_text(distribution)
+    with pytest.raises(AmbiguousProfile) as conflict:
+        certification_profile(console.options(command), product.parent, local=False)
+    assert conflict.value.names == ["engine", "second"]
+    with pytest.raises(ValueError, match="configured distribution"):
+        certification_profile(
+            console.options([*command, "--profile", "acme"]), product.parent, local=False
+        )
+    prompt.assert_not_called()

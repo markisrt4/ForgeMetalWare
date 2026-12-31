@@ -297,9 +297,16 @@ reads stop publication. Existing releases are verified without replacement.
 
 Use the original authorized actor and a fresh approved dispatch for eligible
 operations. For a completed publication followed by a certification failure,
-use `forge-release resume-certification --version X.Y.Z --run PACKAGE_RUN_ID`
-with the original profile. Recovery checks the successful publication job
-and both inventories before certification. Only a confirmed latest failed
+use `forge-release resume-certification --version X.Y.Z --run PACKAGE_RUN_ID`.
+Forge selects the original profile when authenticated release evidence
+matches one installed profile. If several match, choose one in the terminal
+or pass `--profile NAME`. Noninteractive recovery stops on ambiguity.
+An override must match the recorded release identity. For older releases
+without a signed profile binding, Forge uses configured distribution
+profiles for the requested repository. Profile selection grants no approval.
+
+Recovery checks the successful publication job and both inventories
+before certification. Only a confirmed latest failed
 recovery permits `--retry-run`. Preserve all published assets.
 
 If a recovery dispatch loses its response, repeat the original
