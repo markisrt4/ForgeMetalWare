@@ -8,8 +8,9 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
+from forge_release.candidate_prepare import prepare_candidate
 from forge_release.consumer_view import ConsumerView
-from forge_release.discovery import BUILTIN, ReleaseContext, command_policy
+from forge_release.discovery import BUILTIN, ReleaseContext, command_policy, resolve
 from forge_release.evidence import fingerprint, latest, record
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.hosted_setup import remediate
@@ -34,6 +35,24 @@ def run_session(
     if guided and not dashboard_profile(args, root):
         return None
     request = argparse.Namespace(**dict(vars(args), action="release"))
+    initial = resolve(root, request.profile, request.repository)
+    if request.version and request.version != initial.version:
+        preparation = argparse.Namespace(
+            **dict(vars(request), action="prepare-candidate", bump=None)
+        )
+        try:
+            prepared = prepare_candidate(preparation, root, publish=True)
+        except ApprovalRequired as challenge:
+            if not guided or not challenge.token or not challenge.plan:
+                raise
+            review = sanitize(challenge.plan)
+            if prompt(f"{review}\nApprove this exact operation? [y/N] ").strip().lower() != "y":
+                return None
+            preparation.approve = challenge.token
+            prepared = prepare_candidate(preparation, root, publish=True)
+        request.branch = prepared["branch"]
+        request.revision = prepared["candidate_revision"]
+        request.approve = None
     context, _ = command_policy(request, root, False)
     if context is None:
         raise ValueError("Missing release context")
