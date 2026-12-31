@@ -87,6 +87,21 @@ def run_session(
                 return None
         else:
             state = result.get("state", "unknown")
+            if guided and context.contract_source != BUILTIN:
+                if (
+                    request.action == "release"
+                    and result.get("publication") == "publication-failed"
+                    and result.get("conclusion") == "failure"
+                    and not result.get("retry_run")
+                ):
+                    request.action = "publish-only"
+                    request.retry_run = positive(result["run_id"])
+                    request.approve = None
+                    continue
+                if request.action == "publish-only" and state == "verified":
+                    request.action = "release"
+                    request.retry_run = request.approve = None
+                    continue
             if guided and context.contract_source == BUILTIN and state == "failed":
                 if (
                     request.action == "release"

@@ -110,6 +110,10 @@ def snapshot(context: ReleaseContext, provider: GitHub, releases: list[Record]) 
                     completed=True, action="Release complete", certification="VERIFIED", recovery=""
                 )
                 return result
+        if not builtin and not released and len(matches) == 1:
+            if head == context.revision == tag_commit(provider, plan["tag"]):
+                result.update(action="Resume release", recovery="Reconcile hosted evidence")
+                return result
         if publication or matches:
             result["action"] = (
                 "Resume release"

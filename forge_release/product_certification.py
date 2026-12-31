@@ -20,6 +20,7 @@ from forge_release.product_publication import (
     publication_scope,
 )
 from forge_release.provider import GitHub
+from forge_release.published_recovery import candidate_runs, reconcile_published
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
 from forge_release.workflow_identity import correlated_runs
@@ -58,6 +59,8 @@ def certify_product(
     if previous and previous["binding"] != binding:
         raise ValueError("Certification evidence refers to a different publication")
     if not previous:
+        if candidate_runs(provider, plan, "certification"):
+            return reconcile_published(provider, context, publication)
         verify_dispatch_access(provider, context, plan)
     if previous:
         token = previous["approval"]
@@ -101,6 +104,8 @@ def certify_product(
             else str(logical[role])
             for role, field in spec["inputs"].items()
         }
+        if candidate_runs(provider, plan, "certification"):
+            raise ValueError("Certification already started. Reconcile the existing request")
         return positive(provider.dispatch(workflow, plan["target"], inputs))
 
     def find(correlation: str) -> list[int]:
@@ -177,9 +182,16 @@ def resume_product(
 ) -> Record | None:
     """Prior publication takes precedence over new integration or dispatch."""
     saved = latest("product-approval", publication_scope(context.repository, context.version))
-    if not saved:
-        return None
-    if any(saved["plan"][k] != v for k, v in context.describe().items()):
+    context.require_enrollment()
+    plan = context.describe()
+    if not saved or any(saved["plan"][k] != v for k, v in plan.items()):
+        if args.action == "release" and any(
+            r["tag_name"] == plan["tag"] and r.get("published_at") and not r.get("draft")
+            for r in provider.releases()
+        ):
+            return reconcile_published(provider, context, saved)
+        if not saved:
+            return None
         raise ValueError("Existing publication belongs to another release candidate")
     published = observe_product(provider, context.version, args.timeout, args.json)
     if args.action == "resume-certification" and published.get("run_id") != args.run[0]:

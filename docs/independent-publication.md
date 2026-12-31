@@ -265,3 +265,20 @@ approval only when all other plan fields still match. DevCore releases look
 up the exact package reservation even before tag creation. After publication
 succeeds, interactive recovery offers certification separately and allows
 one separately approved retry per session. Uncertain submissions stay pending.
+
+## Recovering an integrated product
+
+For a release such as forge-platform v0.4.0, check out the exact published
+revision and run `forge-release release --version 0.4.0` or choose **Resume
+release**. If the local approval is absent or stale, reconciliation is
+read-only. Forge checks the target, tag, immutable asset inventory, anchored
+provenance, unique dispatches and certification job. A successful job alone
+cannot prove its dispatch inputs. Without the authenticated certification
+binding, the result stays pending (exit 2). Restore the original protected
+Forge state and qualification key and repeat the command. Never recreate
+a missing approval from a run title.
+
+For a failed authorization before any build, the interactive session can
+offer a separately approved publication retry. Existing publication retry
+checks still apply. A tag, artifact, uncertain submission or changed plan
+prevents that retry.

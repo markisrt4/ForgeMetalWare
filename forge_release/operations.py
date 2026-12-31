@@ -103,6 +103,8 @@ def approval(args: argparse.Namespace, request: Record) -> str:
                 f"Verify {', '.join(a['file'] for a in request['artifacts'])}\n"
                 f"Policy {request['policy_fingerprint']} | Certification pending"
             )
+            if request.get("retry_run"):
+                challenge.plan += f"\nRetry failed authorization from run {request['retry_run']}"
         raise challenge
     return token
 
