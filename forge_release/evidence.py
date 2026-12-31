@@ -583,6 +583,7 @@ def validate(
     plain: bool = False,
 ) -> int:
     """Share qualification with the project quality interpreter."""
+    revision = checkout(root)
     python = interpreter(root)
     command = [
         str(python),
@@ -598,14 +599,16 @@ def validate(
     if plain:
         command.append("--plain")
     if force:
-        command.append("--force")
+        command.extend(["--force", "--no-cache-results"])
     if workers is not None:
         command.extend(["--workers", workers])
     status = subprocess.call(
         command, cwd=root, stdout=sys.stderr, env=dict(os.environ, FORGE_CI_PYTHON=str(python))
     )
     if not status:
-        require_local(repository, checkout(root), root=root)
+        if checkout(root) != revision:
+            raise ValueError("Checkout changed during release qualification")
+        require_local(repository, revision, root=root)
     return status
 
 

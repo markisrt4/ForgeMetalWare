@@ -59,9 +59,13 @@ from forge_core.quality_environment import setup_action
 from forge_core.resources import THREAD_LIMITS, limit_nested
 
 
-def qualification_argv(root: Path, workers: str | None, plain: bool) -> list[str]:
-    """Run fresh gates without recursively requesting evidence."""
-    argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "release", "--force"]
+def qualification_argv(
+    root: Path, workers: str | None, plain: bool, *, force: bool = False
+) -> list[str]:
+    """Release already disables development caches. Forward explicit refresh requests."""
+    argv = ["forge-ci", "--repo", str(root), "validate", "--profile", "release"]
+    if force:
+        argv.extend(["--force", "--no-cache-results"])
     if plain:
         argv.append("--plain")
     if workers is not None:
@@ -428,12 +432,17 @@ def _main(
 
         saved = sys.argv
         try:
-            sys.argv = qualification_argv(root, args.workers, args.plain)
+            refresh = args.force or args.no_cache_results or args.clean or args.live_tests
+            sys.argv = qualification_argv(root, args.workers, args.plain, force=refresh)
+            if args.clean:
+                sys.argv.append("--clean")
+            if args.live_tests:
+                sys.argv.append("--live-tests")
             return qualify(
                 root,
                 args.evidence_repository,
                 lambda: main(_environment_checked=True),
-                force=args.force,
+                force=refresh,
             )
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))

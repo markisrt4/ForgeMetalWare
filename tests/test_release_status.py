@@ -263,6 +263,7 @@ def test_release_qualification_worker_forwarding(
 
     root = Path.cwd()
     monkeypatch.setattr("forge_release.evidence.interpreter", Mock(return_value=Path("/python")))
+    monkeypatch.setattr("forge_release.evidence.checkout", Mock(return_value="a" * 40))
     child = Mock(return_value=7)
     monkeypatch.setattr("forge_release.evidence.subprocess.call", child)
     receipt = Mock()
@@ -270,7 +271,7 @@ def test_release_qualification_worker_forwarding(
     assert validate(root, REPO, force=True, workers=workers) == 7
     command = child.call_args.args[0]
     assert command[:5] == ["/python", "-I", "-m", "forge_ci", "validate"]
-    assert "--force" in command
+    assert "--force" in command and "--no-cache-results" in command
     if workers is None:
         assert "--workers" not in command
     else:
@@ -475,3 +476,31 @@ def test_retry_does_not_regress_to_stale_attempt() -> None:
     result = scope.coverage()["repositories"]["library"]
     assert result["state"] == "running"
     assert result["retries"] == 1
+
+
+@pytest.mark.parametrize("forced", [True, False])
+def test_qualification_arguments(forced: bool) -> None:
+    """Release gates never recurse into evidence dispatch or select development caches."""
+    from pathlib import Path
+
+    from forge_ci.cli import qualification_argv
+
+    command = qualification_argv(Path.cwd(), "2", True, force=forced)
+    assert command[command.index("--profile") + 1] == "release"
+    assert "--evidence-repository" not in command
+    assert ("--force" in command) is forced
+    assert ("--no-cache-results" in command) is forced
+    assert command[-2:] == ["--workers", "2"]
+
+
+def test_qualification_revision_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A successful child cannot certify a concurrent replacement checkout."""
+    from pathlib import Path
+
+    from forge_release import evidence
+
+    monkeypatch.setattr(evidence, "checkout", Mock(side_effect=["a" * 40, "b" * 40]))
+    monkeypatch.setattr(evidence, "interpreter", Mock(return_value=Path("/python")))
+    monkeypatch.setattr(evidence.subprocess, "call", Mock(return_value=0))
+    with pytest.raises(ValueError, match="Checkout changed"):
+        evidence.validate(Path.cwd(), REPO)
