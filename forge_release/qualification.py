@@ -17,6 +17,7 @@ def qualification_plan(
     *,
     context: ReleaseContext | None = None,
     historical_engine: str | None = None,
+    approved: Record | None = None,
 ) -> Record:
     """Identify verified, running and missing gates in policy order."""
     if context is not None:
@@ -49,6 +50,9 @@ def qualification_plan(
                 if saved["plan"]["qualification"] == required:
                     for name, run in zip(required, saved["runs"], strict=False):
                         prior[name] = (run, saved["plan"])
+    if approved and "candidate_archive" in approved:
+        workflow = approved["consumer_qualification"]["workflow"]
+        prior[workflow] = (approved["candidate_archive"]["run_id"], approved)
     stages: list[Record] = []
     for workflow in required:
         stage: Record = {"workflow": workflow, "state": "required"}

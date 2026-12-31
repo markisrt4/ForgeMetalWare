@@ -161,7 +161,7 @@ def preflight(
     plan["hosted"] = hosted_plan(provider, context, identity, workflows, previous)
     if builtin:
         plan["actor"] = plan["hosted"]["operator"]
-    return dict(
+    result = dict(
         plan,
         state="verified"
         if builtin or (certification_ready and publication_available)
@@ -178,6 +178,11 @@ def preflight(
         workflows=workflows,
         ahead=comparison.get("ahead_by"),
     )
+    if "consumer_qualification" in plan:
+        from forge_release.downstream import impact
+
+        result.update(impact(provider, result))
+    return result
 
 
 def revalidate(

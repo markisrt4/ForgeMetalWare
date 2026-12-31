@@ -2,6 +2,12 @@ name: Publish independent release artifacts
 on:
   workflow_call:
     inputs:
+      candidate_run:
+        required: false
+        type: string
+      candidate_digest:
+        required: false
+        type: string
       expected_sha:
         required: true
         type: string
@@ -27,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
       RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
       VERSION: ${{ inputs.version }}

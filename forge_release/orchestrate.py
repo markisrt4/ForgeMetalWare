@@ -62,7 +62,7 @@ def qualify_and_integrate(
         existing = unclaimed_publication(provider, plan, independent)
         if existing:
             return existing
-    evidence = qualification_plan(provider, policy, repo, branch, sha, context=context)
+    evidence = qualification_plan(provider, policy, repo, branch, sha, context=context, approved=plan)
     # Keep the authorized pre-transition plan only for the exact observed fast-forward.
     completed = False
     if previous == sha and publishing:
@@ -124,7 +124,7 @@ def qualify_and_integrate(
                 display.mark(workflow, "RUN")
                 display.announce()
             if stage["state"] == "required":
-                refreshed = qualification_plan(provider, policy, repo, branch, sha, context=context)
+                refreshed = qualification_plan(provider, policy, repo, branch, sha, context=context, approved=plan)
                 stage = next(item for item in refreshed["hosted"] if item["workflow"] == workflow)
             if stage["state"] == "required":
                 revalidate(provider, context, plan, integrated=completed)
@@ -165,6 +165,14 @@ def qualify_and_integrate(
         for workflow, number in zip(plan["qualification"], numbers, strict=True):
             gate(provider, number, repo, sha, branch, workflow)
         save_phase("qualification", plan, approval=token, runs=numbers)
+        if "consumer_qualification" in plan:
+            from forge_release.downstream import check_consumers
+
+            revalidate(provider, context, plan, integrated=completed)
+            downstream = check_consumers(provider, plan)
+            if downstream.get("state") == "failed":
+                return downstream
+            require_local(repo, sha)
         revalidate(provider, context, plan, integrated=completed)
         if display:
             display.mark(f"{target} integration", "RUN")

@@ -158,6 +158,8 @@ def release_steps(
             "hosted qualification",
         )
     }
+    if "consumer_qualification" in context.contract:
+        steps["downstream qualification"] = True
     steps.update(
         {
             name: builtin

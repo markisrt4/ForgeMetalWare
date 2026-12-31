@@ -326,3 +326,54 @@ Each invocation fetches an exact consumer commit into temporary storage.
 Only the bare source, worker and verified inputs are mounted read-only.
 Provisioning and release validation run offline inside a disposable container.
 No consumer checkout, dependency pin or remote ref is updated.
+
+### Release policy and recovery
+
+Example additions to the producer's `forge-release.toml` follow. The named
+workflow must already be a qualification gate. Its successful first attempt
+on the exact source branch and revision must supply the candidate before
+approval. The CLI discovers the run and displays the archive digest.
+
+```toml
+[consumer_qualification]
+registry = "repositories.toml"
+workflow = "candidate.yml"
+artifact = "release-products"
+policies = { libEarthForge = "required", Atlas = "advisory" }
+```
+
+In this example the registry must enroll all three products using existing
+release entries. Add these provider edges to its release dependency table.
+
+```toml
+[release_dependencies]
+libEarthForge = ["libMathForge"]
+Atlas = ["libEarthForge"]
+```
+
+| Policy | Action before integration and publication |
+| --- | --- |
+| required (default) | Run the gate and stop on failure or unverifiable evidence. |
+| advisory | Run the gate and report failures or unavailable consumers without blocking. |
+| deferred | Record that qualification is outstanding. Do not run it now. |
+| ignored | Record the explicit exclusion. Do not run it. |
+
+Invalid registry configuration always blocks planning. Only required and
+advisory consumers need execution settings. Each receives the same verified
+producer bundle. Transitive consumers need their other prerequisites in
+the pinned image. Forge never builds or releases an intermediate product
+on behalf of the producer.
+
+Map `candidate_run` and `candidate_digest` to string dispatch inputs alongside
+the existing publication inputs. The product workflow must supply identical
+payloads and forward both inputs into `publish-artifacts.yml`. The digest is
+Forge's canonical SHA-256 fingerprint of the ordered payload records,
+distinct from the provider ZIP digest. The reusable workflow independently
+checks the source run and payloads before preparing metadata and publishing.
+Existing contracts without this section retain their previous inputs.
+
+Repeat the same release command after an interruption. Forge rechecks
+consumer heads and the producer archive. Signed checkpoints preserve passes
+only for identical revisions, payloads, workflow definitions, execution
+environment and policy. Failed required gates can be retried without
+repeating earlier passes. The publication-only path enforces the same gates.

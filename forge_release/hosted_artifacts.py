@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from urllib.parse import quote
 from forge_core.ecosystem import Record
 from forge_release.artifact_metadata import MANIFEST, declarations, generate, local_record, positive
 from forge_release.contracts import FILENAME, local_file, validate
+from forge_release.evidence import fingerprint
 from forge_release.materialization import install, staging
 from forge_release.provider import GitHub, request
 from forge_release.release_assets import anchored, asset_inventory, verify_assets
@@ -63,6 +65,29 @@ def authorize(provider: GitHub, root: Path, role: str, env: Record) -> Record:
     for entry in plan["artifacts"]:
         entry["file"] = entry["file"].replace("{version}", version)
     declarations(plan)
+    if role == "publication" and "consumer_qualification" in data:
+        candidate = positive(int(env["CANDIDATE_RUN"]))
+        spec = data["consumer_qualification"]
+        from forge_release.candidate_assets import candidate_archive, materialize
+        from forge_release.operations import active_workflow
+
+        row = provider.run(candidate)
+        source = row["head_branch"]
+        if source not in {b.replace("{version}", version) for b in data["source_branches"]}:
+            raise ValueError("Ineligible candidate source")
+        workflow = spec["workflow"]
+        plan.update(
+            source=source,
+            repository_id=positive(int(env["GITHUB_REPOSITORY_ID"])),
+            owner_id=positive(int(env["GITHUB_REPOSITORY_OWNER_ID"])),
+            workflows={workflow: active_workflow(provider.workflows(), workflow)},
+        )
+        plan["candidate_archive"] = candidate_archive(provider, plan, candidate)
+        with tempfile.TemporaryDirectory() as directory:
+            verified = materialize(provider, plan, Path(directory) / "verified")
+        if verified["digest"] != env["CANDIDATE_DIGEST"]:
+            raise ValueError("Candidate run differs from qualification")
+        plan["candidate_digest"] = verified["digest"]
     return plan
 
 
@@ -75,10 +100,20 @@ def require_unpublished(provider: GitHub, plan: Record) -> None:
         raise ValueError("Existing release or overlapping tag. Inspect the original run")
 
 
+def check_candidate(plan: Record, metadata: dict[str, bytes]) -> None:
+    """Never publish rebuilt or substituted bytes under a qualified candidate identity."""
+    if "consumer_qualification" in plan:
+        assets = json.loads(metadata[MANIFEST])["artifacts"]
+        if fingerprint(assets) != plan["candidate_digest"]:
+            raise ValueError("Payload differs from downstream-qualified candidate")
+
+
 def prepare(provider: GitHub, plan: Record, root: Path, run: int, token: str) -> None:
     """Create both metadata files exclusively before uploading run evidence."""
     require_unpublished(provider, plan)
-    for filename, body in generate(root, plan, run, token).items():
+    metadata = generate(root, plan, run, token)
+    check_candidate(plan, metadata)
+    for filename, body in metadata.items():
         with (root / filename).open("xb") as output:
             output.write(body)
 
@@ -86,6 +121,7 @@ def prepare(provider: GitHub, plan: Record, root: Path, run: int, token: str) ->
 def publish(provider: GitHub, plan: Record, root: Path, run: int, token: str) -> None:
     """Compare the closed draft and anchored evidence before making it visible."""
     metadata = generate(root, plan, run, token, prepared=True)
+    check_candidate(plan, metadata)
     for file, body in metadata.items():
         if local_file(root, file).stat().st_size != len(body) or (root / file).read_bytes() != body:
             raise ValueError("Prepared release metadata changed")

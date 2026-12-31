@@ -105,6 +105,15 @@ def approval(args: argparse.Namespace, request: Record) -> str:
             )
             if request.get("retry_run"):
                 challenge.plan += f"\nRetry failed authorization from run {request['retry_run']}"
+        if "consumer_plan" in request:
+            archive = request["candidate_archive"]
+            challenge.plan += f"\nCandidate run {archive['run_id']} | {archive['digest']}"
+            for item in request["consumer_plan"]:
+                image = item.get("environment", {}).get("image", "")
+                challenge.plan += (
+                    f"\n{item['policy']} | {item['repository']} "
+                    f"@ {item.get('revision', item['branch'])} {image}"
+                )
         raise challenge
     return token
 

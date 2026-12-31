@@ -56,6 +56,8 @@ def outcome(receipt: Record, phase: str, **details: object) -> Record:
         "verification-failed": "failed",
     }.get(phase, "pending")
     result = dict(receipt, publication=phase, state=state, certification="pending", **details)
+    if "downstream_evidence" in receipt:
+        result["consumers"] = receipt["downstream_evidence"]["consumers"]
     if state != "verified":
         result["recovery"] = (
             "Inspect the original run and use observe-publication. Do not republish."
@@ -215,6 +217,11 @@ def observe_product(
             raise ValueError("Publication workflow differs from approval")
         with staging(destination) as stage:
             verified = verify_assets(provider, plan, number, correlation, stage=stage)
+            if "consumer_qualification" in plan:
+                qualified = receipt["downstream_evidence"]["assets"]
+                actual = [{k: v for k, v in row.items() if k != "asset_id"} for row in verified["assets"]]
+                if actual != qualified:
+                    raise ValueError("Published artifacts differ from downstream qualification")
             previous = latest("product-verified", scope)
             previous.pop("observed", None)
             if previous and previous != verified:
@@ -288,6 +295,7 @@ def publication_plan(
         context.revision,
         context=context,
         historical_engine=historical_engine,
+        approved=plan,
     )
     if evidence["local"] != "verified" or any(
         stage["state"] != "verified" for stage in evidence["hosted"]
@@ -407,6 +415,17 @@ def publish_product(
         != plan
     ):
         raise ValueError("Publication inputs changed after approval")
+    downstream = {}
+    if "consumer_qualification" in plan:
+        from forge_release.downstream import check_consumers
+
+        downstream = check_consumers(provider, plan)
+        if downstream.get("state") == "failed":
+            return downstream
+        if publication_plan(
+            provider, context, publication_retry=predecessor, historical_engine=historical_engine
+        ) != plan:
+            raise ValueError("Downstream inputs changed during qualification")
     key = publication_key(plan)
     spec = plan["publication"]
     workflow = spec["workflow"]
@@ -424,6 +443,8 @@ def publish_product(
                 receipt["release_approval"] = existing["release_approval"]
         if release is not None:
             receipt["release_approval"] = args.approve
+        if downstream:
+            receipt["downstream_evidence"] = downstream
         record("product-approval", scope, receipt)
         outcome(receipt, "publication-reserved")
         if historical_engine is None:
@@ -456,6 +477,10 @@ def publish_product(
             "publish": True,
             "hosted_candidate": True,
         }
+        if downstream:
+            from forge_release.downstream import dispatch_inputs
+
+            logical.update(dispatch_inputs(provider, plan))
         inputs = {name: logical[role] for role, name in spec["inputs"].items()}
         submitted = positive(provider.dispatch(workflow, plan["target"], inputs))
         outcome(receipt, "publication-submitted", run_id=submitted)

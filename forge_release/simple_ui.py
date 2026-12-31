@@ -101,6 +101,13 @@ def show_result(console: Console, result: dict[str, object]) -> None:
     ):
         if value := result.get(field):
             body.append(f"\n{field.capitalize()}: {safe(value)}")
+    consumers = result.get("consumers")
+    if isinstance(consumers, list):
+        for row in consumers:
+            item = row["consumer"]
+            body.append(
+                f"\n{safe(item['repository'])} ({safe(item['policy'])}) {safe(row['state'])}"
+            )
     runs = result.get("runs")
     if isinstance(runs, list):
         for run in runs:
