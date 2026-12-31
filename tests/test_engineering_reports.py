@@ -145,7 +145,7 @@ def test_workflow_contracts() -> None:
     validators = fast.split("Check out scoped validators", 1)[1].split("path: validators", 1)[0]
     assert re.search(r"ref: [0-9a-f]{40}$", validators, re.MULTILINE)
     install = next(line for line in fast.splitlines() if "pip install" in line and "ruff==" in line)
-    assert 'ruff==$(.venv-quality/bin/python -I -B -c' in install
+    assert "ruff==$(.venv-quality/bin/python -I -B -c" in install
     assert "sys.path.insert(0, sys.argv[1]); from forge_ci.policy import TOOL_VERSIONS" in install
     assert 'print(TOOL_VERSIONS["ruff"])' in install
     assert '"$GITHUB_WORKSPACE/validators"' in install
