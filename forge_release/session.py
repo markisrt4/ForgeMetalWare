@@ -19,7 +19,7 @@ from forge_release.evidence import fingerprint, latest, record
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.hosted_setup import remediate
 from forge_release.operations import ApprovalRequired
-from forge_release.profile_setup import dashboard_profile, interactive
+from forge_release.profile_setup import dashboard_profile, interactive, session_profile
 from forge_release.release_assets import positive
 from forge_release.release_status import ReleaseStatus
 from forge_release.session_progress import Progress
@@ -70,6 +70,12 @@ def _run_session(
     if guided and not dashboard_profile(args, root):
         return None
     request = argparse.Namespace(**dict(vars(args), action="release"))
+    if not guided:
+        from forge_release.discovery import origin
+
+        request.profile = session_profile(
+            root, origin(root), request.profile, version=request.version
+        )
     initial = resolve(root, request.profile, request.repository)
     initial.require_enrollment()
     if initial.contract_source != BUILTIN and "inputs" not in initial.contract["certification"]:

@@ -9,10 +9,17 @@ from pathlib import Path
 
 from forge_core.ecosystem import Record, location, profile, profiles
 from forge_core.redaction import sanitize
-from forge_release.contracts import FILENAME
-from forge_release.discovery import AmbiguousProfile, enrolled, origin, resolve, select_profile
+from forge_release.discovery import (
+    AmbiguousProfile,
+    choose_match,
+    enrolled,
+    origin,
+    resolve,
+    select_profile,
+)
 from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired, approval
+from forge_release.profile_recovery import recover_profile, release_bindings
 from forge_release.registry import valid_repository
 
 
@@ -108,46 +115,71 @@ def distribution_hint(repository: str) -> str:
     return candidates.pop() if len(candidates) == 1 else ""
 
 
-def session_profile(root: Path, repository: str) -> str:
-    """Prefer the exact active session over an ambiguous list of enrolled profiles."""
+def session_profile(
+    root: Path,
+    repository: str,
+    override: str | None = None,
+    *,
+    prompt: bool = False,
+    version: str | None = None,
+) -> str:
+    """Discover a release before using ordinary enrollment as a fallback."""
+    override = override or os.getenv("FORGE_PROFILE")
     try:
-        return select_profile(repository)[0]
+        names = [select_profile(repository, override)[0]]
     except AmbiguousProfile as conflict:
         names = conflict.names
-    compatible = []
-    active = []
+    compatible: dict[str, Record] = {}
     for key in names:
         try:
             context = resolve(root, key, repository)
+            version = version or context.version
             context.require_enrollment()
         except ValueError:
             continue
-        saved = latest(
-            "release-session", f"{repository}@{context.version}", authenticated_only=True
+        compatible[key] = context.policy
+    if version:
+        bindings = release_bindings(repository, version)
+        if bindings:
+            return recover_profile(repository, bindings, override, interactive=prompt, root=root)
+    if len(names) == 1:
+        return names[0]
+    return choose_match(repository, compatible, interactive=prompt)[0]
+
+
+def certification_profile(args: argparse.Namespace, root: Path, *, local: bool) -> None:
+    """Select the original product or distribution before recovery can contact GitHub."""
+    override = args.profile or os.getenv("FORGE_PROFILE")
+    if local:
+        repo = origin(root)
+        if args.repository and args.repository != repo:
+            raise ValueError("Requested repository differs from Git origin")
+        args.profile = session_profile(
+            root, repo, override, prompt=interactive(args), version=args.version
         )
-        if saved.get("binding") == context.describe():
-            return key
-        receipt = latest(
-            "product-approval", f"{repository}@{context.version}", authenticated_only=True
-        )
-        if receipt and all(receipt["plan"].get(k) == v for k, v in context.describe().items()):
-            active.append(key)
-        compatible.append(key)
-    if len(active) == 1:
-        return active[0]
-    if len(compatible) == 1:
-        return compatible[0]
-    if not (root / FILENAME).exists():
-        engines = [
-            key
-            for key in compatible
-            if profile(key).get("distribution") == repository
-            and profile(key).get("registry") == "repositories.toml"
-        ]
-        if len(engines) == 1:
-            return engines[0]
-    # No matching receipt. Let dashboard_profile review trusted alternatives.
-    return "standalone"
+        return
+    repo = args.repository
+    if not repo:
+        try:
+            repo = origin(root)
+        except ValueError:
+            if not override:
+                raise
+            repo = profile(override).get("distribution", "")
+    bindings = release_bindings(repo, args.version) if args.version else []
+    if bindings:
+        publication = latest("publication", repo, authenticated_only=True)
+        if publication and publication.get("version") == args.version:
+            if publication.get("run_id") and args.run != [publication["run_id"]]:
+                raise ValueError("Original publication run differs from requested recovery")
+            bindings = [b for b in bindings if b["revision"] == publication.get("revision")]
+        args.profile = recover_profile(repo, bindings, override, interactive=interactive(args))
+        args._recovered_profile = True
+    else:
+        args.profile, policy = select_profile(repo, override, interactive=interactive(args))
+        if policy.get("distribution") != repo:
+            raise ValueError("Recovery requires the configured distribution repository")
+    args.repository = repo
 
 
 def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
@@ -166,9 +198,7 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
             choose(args, root)
             return True
         raise ValueError("Requested repository differs from Git origin")
-    selected = args.profile or os.getenv("FORGE_PROFILE")
-    if not selected:
-        selected = session_profile(root, repo)
+    selected = session_profile(root, repo, args.profile, prompt=True, version=args.version)
     context = None
     try:
         context = resolve(root, selected, repo)

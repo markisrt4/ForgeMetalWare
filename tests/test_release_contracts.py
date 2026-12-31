@@ -1307,7 +1307,8 @@ def test_session_profile_uses_bound_policy(
     record("release-session", f"{PRODUCT}@2.4.0", {"binding": context.describe()})
     assert session_profile(root, PRODUCT) == "acme"
     (directory / "acme.toml").write_text(PROFILE.replace("acme/engine", "acme/changed"))
-    assert session_profile(root, PRODUCT) == "standalone"
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        session_profile(root, PRODUCT)
 
 
 def test_resume_gate_outside_recent_history(
@@ -1492,3 +1493,63 @@ def test_verified_recovery_choices(product: Path, monkeypatch: pytest.MonkeyPatc
     prompt.assert_not_called()
     assert recover(interactive=True) == "other"
     prompt.assert_called_once()
+
+
+def test_product_recovery_checks_override_before_hosted_access(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from forge_release.evidence import record
+
+    context = resolve(certification_product)
+    record("product-approval", f"{PRODUCT}@2.4.0", {"plan": context.describe()})
+    directory = certification_product.parent / "config/forgemetalware/profiles"
+    (directory / "other.toml").write_text(PROFILE)
+    provider = Mock()
+    monkeypatch.setattr(console, "GitHub", provider)
+    command = ["resume-certification", "--version", "2.4.0", "--run", "12", "--json"]
+    monkeypatch.setenv("FORGE_PROFILE", "other")
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        console.execute(console.options(command))
+    provider.assert_not_called()
+    resume = Mock(return_value={"state": "pending"})
+    monkeypatch.setattr("forge_release.product_certification.resume_product", resume)
+    assert console.execute(console.options([*command, "--profile", "acme"]))["state"] == "pending"
+    assert resume.call_args.args[2].describe() == context.describe()
+
+
+def test_distribution_recovery_identity(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Recover by original version even from a newer checkout, then check the hosted tag."""
+    from forge_core.ecosystem import profiles
+    from forge_release.evidence import record
+
+    provider, _ = devcore_checkout(product, monkeypatch)
+    context = resolve(product)
+    repo = context.repository
+    record("release-progress", f"{repo}@2.4.0", {"binding": context.describe()})
+    directory = product.parent / "config/forgemetalware/profiles"
+    (directory / "other.toml").write_bytes(profiles()["techforge"].read_bytes())
+    (product / "pyproject.toml").write_text('[project]\nversion = "2.5.0"\n')
+    command = ["resume-certification", "--version", "2.4.0", "--run", "12", "--json"]
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        console.execute(console.options([*command, "--profile", "other"]))
+    provider.revision = Mock(return_value=TARGET)
+    provider.run = Mock()
+    args = console.options(command)
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        console.execute(args)
+    assert args.profile == "techforge"
+    provider.run.assert_not_called()
+    provider.dispatch.assert_not_called()
+
+
+def test_recovery_rejects_tampered_session(product: Path) -> None:
+    from contextlib import closing
+
+    from forge_release.evidence import database, record
+    from forge_release.profile_setup import session_profile
+
+    record("release-session", f"{PRODUCT}@2.4.0", {"binding": resolve(product).describe()})
+    with closing(database()) as db, db:
+        db.execute("UPDATE receipt_heads SET seal='invalid' WHERE kind='release-session'")
+    with pytest.raises(ValueError, match="authentication failed"):
+        session_profile(product, PRODUCT, "acme")

@@ -82,6 +82,19 @@ def resume_certification(provider: Provider, args: argparse.Namespace, policy: R
     version_tuple(args.version)
     number = args.run[0]
     published = provider.revision("tags/v" + args.version)
+    if getattr(args, "_recovered_profile", False):
+        from forge_core.ecosystem import profile
+        from forge_release.profile_recovery import recover_profile, release_bindings
+
+        bindings = release_bindings(args.repository, args.version)
+        recover_profile(
+            args.repository,
+            [b for b in bindings if b["revision"] == published],
+            args.profile,
+            interactive=False,
+        )
+        if profile(args.profile) != policy:
+            raise ValueError("Recovery policy changed")
     original = provider.run(number)
     require_run(
         original,

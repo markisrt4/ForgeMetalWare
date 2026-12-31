@@ -257,6 +257,10 @@ def _execute(args: argparse.Namespace) -> Record:
         )
     local = Path.cwd() / FILENAME
     has_contract = local.exists() or local.is_symlink()
+    if args.action == "resume-certification":
+        from forge_release.profile_setup import certification_profile
+
+        certification_profile(args, Path.cwd(), local=has_contract)
     if has_contract and args.action == "resume-certification":
         from forge_release.discovery import resolve
         from forge_release.product_certification import resume_product

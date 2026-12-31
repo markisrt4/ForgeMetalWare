@@ -1,5 +1,6 @@
 """Recover release identity without recovering authority to perform an operation."""
 
+import re
 from pathlib import Path
 
 from forge_core.ecosystem import Record, profile
@@ -38,6 +39,8 @@ def release_bindings(repository: str, version: str) -> list[Record]:
             or binding.get("version") != version
             or not isinstance(binding.get("profile"), str)
             or not binding["profile"]
+            or not re.fullmatch("[0-9a-f]{40}", str(binding.get("revision", "")))
+            or not re.fullmatch("[0-9a-f]{64}", str(binding.get("contract_digest", "")))
         ):
             raise ValueError("Invalid authenticated release identity")
     return bindings
@@ -58,7 +61,6 @@ def recover_profile(
         if override and key != override:
             continue
         try:
-            policy = profile(key)
             if root is not None:
                 context = resolve(root, key, repository)
                 context.require_enrollment()
@@ -66,6 +68,7 @@ def recover_profile(
                     continue
                 policy = context.policy
             else:
+                policy = profile(key)
                 digest = binding.get("contract_digest")
                 if (
                     not enrolled(policy, repository)
@@ -82,7 +85,7 @@ def recover_profile(
         matches[key] = policy
     if not matches:
         raise ValueError("No profile matches the authenticated release identity")
-    key, selected = choose_match(repository, matches, interactive=interactive)
+    key, selected = choose_match(repository, dict(sorted(matches.items())), interactive=interactive)
     if profile(key) != selected:
         raise ValueError("Selected profile changed during recovery")
     return key
