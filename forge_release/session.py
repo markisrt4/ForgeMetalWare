@@ -104,7 +104,11 @@ def _run_session(
     scope = f"{context.repository}@{context.version}"
     binding = context.describe()
     saved = latest("release-session", scope, authenticated_only=True)
-    previous = saved.get("approval") if guided and saved.get("binding") == binding else None
+    request._routine = getattr(request, "yes", False) and request.approve is None
+    matching = saved.get("binding") == binding
+    if saved and (not matching or not saved.get("approval")):
+        request._routine = False
+    previous = saved.get("approval") if (guided or request._routine) and matching else None
     prior = latest("release-progress", scope, authenticated_only=True)
     resumed = prior.get("binding") == binding
     display = ReleaseStatus.create(args.json, context.repository, context.revision, context.version)
@@ -177,11 +181,20 @@ def _continue(
                 result = execute(argparse.Namespace(**vars(request)))
         except ApprovalRequired as challenge:
             progress.mark("Authorization")
-            if not guided or not challenge.token or not challenge.plan:
+            routine = (
+                getattr(request, "_routine", False)
+                and challenge.routine_release
+                and not accepted
+                and not corrections
+                and previous in (None, challenge.token)
+                and request.approve is None
+            )
+            request._routine = False
+            if not (guided or routine) or not challenge.token or not challenge.plan:
                 raise
             if challenge.token in accepted:
                 raise ValueError("Repeated authorization challenge. Inspect the release receipt")
-            if previous != challenge.token:
+            if not routine and previous != challenge.token:
                 review = sanitize(challenge.plan)
                 if prompt(f"{review}\nApprove this exact operation? [y/N] ").strip().lower() != "y":
                     request.approve = None
@@ -193,6 +206,7 @@ def _continue(
             checkpoint("authorized")
             progress.mark("Authorization", "PASS")
         except PrerequisiteError as blocker:
+            request._routine = False
             progress.mark("Prerequisites", "WAIT")
             progress.action = blocker.finding["recommended_action"]
             if not guided:

@@ -508,7 +508,8 @@ def test_contract_preparation(product: Path, monkeypatch: pytest.MonkeyPatch, pl
     manifest = product / "forge_ci/consumer-manifest.json"
     manifest.write_text("unrelated")
     commit_product(product)
-    remote = Mock(return_value="bound")
+    monkeypatch.setattr("forge_release.ancestry.reconcile", Mock(return_value=TARGET))
+    remote = Mock(return_value=f"{TARGET}\trefs/heads/main")
     monkeypatch.setattr("forge_release.candidate_prepare.remote_candidate", remote)
     args = console.options(
         ["prepare-candidate", "--bump", "patch", "--candidate-branch", "candidate"]
@@ -1409,3 +1410,46 @@ def test_json_session_authorization(
     assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)["session"]["state"] == "verified"
     writes.assert_called_once()
+
+
+@pytest.mark.parametrize("flag", ["--yes", "-y"])
+def test_routine_confirmation(certification_product: Path, flag: str) -> None:
+    """A changed plan must stop even in noninteractive automatic confirmation mode."""
+    args = console.options(["release", "--json", flag])
+    calls: list[str | None] = []
+    prompt = Mock(side_effect=AssertionError("unexpected prompt"))
+
+    def execute(request: argparse.Namespace) -> dict[str, str]:
+        calls.append(request.approve)
+        plan = {
+            "operation": "release",
+            "source": request.branch,
+            "revision": request.revision,
+            "target": "main",
+            "target_revision": TARGET if len(calls) == 1 else "d" * 40,
+            "publish": True,
+        }
+        approval(request, plan)
+        return {"state": "verified"}
+
+    with pytest.raises(ApprovalRequired) as changed:
+        run_session(args, execute, prompt)
+    assert len(calls) == 2 and calls[0] is None
+    assert calls[1] and calls[1] != changed.value.token
+    prompt.assert_not_called()
+
+
+def test_routine_confirmation_scope(certification_product: Path) -> None:
+    """Candidate, remediation and reconciliation challenges retain explicit authority."""
+    with pytest.raises(SystemExit):
+        console.options(["prepare-candidate", "-y"])
+    with pytest.raises(SystemExit):
+        console.options(["release", "--yes", "--approve", "prior"])
+    args = console.options(["release", "--yes", "--json"])
+
+    def execute(request: argparse.Namespace) -> dict[str, str]:
+        approval(request, {"operation": "reconcile", "revision": request.revision})
+        return {"state": "verified"}
+
+    with pytest.raises(ApprovalRequired):
+        run_session(args, execute)

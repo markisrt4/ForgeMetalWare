@@ -124,6 +124,13 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--consumer", action="append", default=[])
     parser.add_argument("--approve")
+    if action == "release":
+        parser.add_argument(
+            "--yes",
+            "-y",
+            action="store_true",
+            help="Confirm the initial routine release plan only. Changes require exact approval.",
+        )
     parser.add_argument("--dist", type=Path, default=Path("dist"))
     parser.add_argument("--profile")
     parser.add_argument("--distribution", default="", help="Distribution for configure-profile")
@@ -151,6 +158,8 @@ def options(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--clipboard", action="store_true")
     args = parser.parse_args(arguments)
+    if getattr(args, "yes", False) and (args.action != "release" or args.approve is not None):
+        parser.error("--yes requires release and cannot be combined with --approve")
     if args.materialize is not None and args.action != "observe-publication":
         parser.error("--materialize requires observe-publication")
     if (args.apply or args.dry_run) and args.action != "retire":

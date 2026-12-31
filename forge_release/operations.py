@@ -25,6 +25,7 @@ class ApprovalRequired(ValueError):
         super().__init__(message)
         self.token = token
         self.plan = ""
+        self.routine_release = False
 
 
 def authorization(action: str, repository: str, request: Record) -> str:
@@ -39,6 +40,14 @@ def approval(args: argparse.Namespace, request: Record) -> str:
         challenge = ApprovalRequired(
             f"Review {json.dumps(request, sort_keys=True)} and supply --approve {token}",
             token,
+        )
+        challenge.routine_release = (
+            args.action == "release"
+            and request.get("operation") == "release"
+            and request.get("publish") is True
+            and request.get("revision") == getattr(args, "revision", None)
+            and request.get("source") == getattr(args, "branch", None)
+            and bool(request.get("target_revision"))
         )
         if args.action in {"release", "prepare-release"}:
             steps = [
