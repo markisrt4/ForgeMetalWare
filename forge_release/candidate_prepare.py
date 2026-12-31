@@ -193,6 +193,10 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
         "current_version": current,
         "version": version,
         "metadata": [str(path.relative_to(root)) for path in artifacts],
+        "metadata_changes": {
+            str(path.relative_to(root)): {"before": before, "after": after}
+            for path, (before, after) in artifacts.items()
+        },
         "metadata_digest": fingerprint(
             {str(path.relative_to(root)): list(contents) for path, contents in artifacts.items()}
         ),
