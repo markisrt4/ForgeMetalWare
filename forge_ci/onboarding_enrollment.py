@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tomllib
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -163,7 +164,11 @@ def propose(
         if (output.read_bytes() if output.exists() else None) != previous:
             raise ValueError("Onboarding proposal changed during onboarding")
         if previous is None:
-            os.link(staged, output)
+            with ExitStack() as rollback:
+                with output.open("xb") as stream:
+                    rollback.callback(output.unlink, missing_ok=True)
+                    stream.write(candidate)
+                rollback.pop_all()
         else:
             os.replace(staged, output)
     return additions, True
