@@ -89,6 +89,24 @@ documentation = { doxygen_docstrings = true, interface_contracts = true, markdow
 quality_extras = ["dev"]
 native_validation = true
 
+[repositories."libEarthForge"]
+adapter = "native"
+enabled = false
+agent_dispatch = false
+static = { docs = "none", size_exceptions = false, native_roots = ["include", "src", "tests", "apps"], language = "cpp" }
+branches = ["feature/forge-devcore-onboarding"]
+release = { branch = "main", pins = "installer" }
+quality_extras = []
+
+[repositories."libMathForge"]
+adapter = "native"
+enabled = false
+agent_dispatch = false
+static = { docs = "none", size_exceptions = false, native_roots = ["include", "src", "tests"], language = "cpp" }
+branches = ["feature/forge-devcore-onboarding"]
+release = { branch = "main", pins = "installer" }
+quality_extras = []
+
 # Certify the application after its enrolled library providers.
 [release_dependencies]
 OpenRoadCode = ["libMusicForge", "libNavigationForge", "libNetworkForge", "libSDRForge", "libWeatherForge"]
