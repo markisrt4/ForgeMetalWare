@@ -253,23 +253,7 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
         git(root, "add", "--", *paths)
         git(root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths)
         candidate = git(root, "rev-parse", "HEAD")
-        if (
-            git(root, "rev-list", "--parents", "-n", "1", candidate)
-            != f"{candidate} {revision}"
-            or git(root, "status", "--porcelain", "--untracked-files=all")
-        ):
-            raise ValueError("Candidate commit requires manual review")
-        changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
-        if set(changed.splitlines()) != set(paths):
-            raise ValueError("Candidate commit contains unexpected changes")
-        for path, (_, content) in artifacts.items():
-            committed = subprocess.check_output(
-                ["git", "show", f"{candidate}:{path.relative_to(root)}"],
-                cwd=root,
-                timeout=30,
-            )
-            if committed != content.encode("utf-8"):
-                raise ValueError("Committed candidate metadata differs from approval")
+        verify_candidate_commit(root, plan, candidate)
         if remote_state() != remote:
             raise ValueError("Remote candidate changed before publication")
         scope = f"{args.repository}@{version}"
@@ -283,6 +267,27 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
         record("candidate-publication", scope, dict(receipt, state="published"))
         return dict(plan, state="published", candidate_revision=candidate)
     return dict(plan, state="prepared")
+
+
+def verify_candidate_commit(root: Path, plan: Record, candidate: str) -> None:
+    """Verify the exact authorized parent, branch and metadata blobs."""
+    if (
+        git(root, "status", "--porcelain", "--untracked-files=all")
+        or git(root, "branch", "--show-current") != plan["branch"]
+        or git(root, "rev-list", "--parents", "-n", "1", candidate)
+        != f"{candidate} {plan['revision']}"
+    ):
+        raise ValueError("Interrupted candidate preparation requires checkout reconciliation")
+    changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
+    if set(changed.splitlines()) != set(plan["metadata"]):
+        raise ValueError("Interrupted candidate contains unexpected changes")
+    for path, contents in plan["metadata_changes"].items():
+        for revision, key in ((plan["revision"], "before"), (candidate, "after")):
+            committed = subprocess.check_output(
+                ["git", "show", f"{revision}:{path}"], cwd=root, timeout=30
+            )
+            if committed != contents[key].encode("utf-8"):
+                raise ValueError("Interrupted candidate metadata differs from approval")
 
 
 def recover_candidate(root: Path, repository: str, version: str) -> None:
@@ -331,23 +336,7 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
                 root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths
             )
             candidate = git(root, "rev-parse", "HEAD")
-        if (
-            git(root, "status", "--porcelain", "--untracked-files=all")
-            or git(root, "branch", "--show-current") != receipt["branch"]
-            or git(root, "rev-list", "--parents", "-n", "1", candidate)
-            != f"{candidate} {receipt['revision']}"
-        ):
-            raise ValueError("Interrupted candidate preparation requires checkout reconciliation")
-        changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
-        if set(changed.splitlines()) != set(receipt["metadata"]):
-            raise ValueError("Interrupted candidate contains unexpected changes")
-        for path, contents in receipt["metadata_changes"].items():
-            for revision, key in ((receipt["revision"], "before"), (candidate, "after")):
-                committed = subprocess.check_output(
-                    ["git", "show", f"{revision}:{path}"], cwd=root, timeout=30
-                )
-                if committed != contents[key].encode("utf-8"):
-                    raise ValueError("Interrupted candidate metadata differs from approval")
+        verify_candidate_commit(root, receipt, candidate)
         receipt = dict(receipt, state="committed", candidate_revision=candidate)
         record("candidate-publication", scope, receipt)
     if receipt.get("state") != "committed":
@@ -358,7 +347,8 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
         git(root, "status", "--porcelain", "--untracked-files=all")
         or git(root, "rev-parse", "HEAD") != candidate
         or git(root, "branch", "--show-current") != branch
-        or git(root, "rev-parse", "HEAD^") != receipt["revision"]
+        or git(root, "rev-list", "--parents", "-n", "1", candidate)
+        != f"{candidate} {receipt['revision']}"
     ):
         raise ValueError("Interrupted candidate publication requires checkout reconciliation")
     ref = f"refs/heads/{branch}"
