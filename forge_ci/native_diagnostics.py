@@ -341,7 +341,9 @@ def validate_native(
                     log.write((str(exc) + "\n").encode())
                     code = 1
                 outcome = "CANCELLED" if code == 130 else "FAIL" if code else "PASS"
-                if name == "Native documentation" and code == DOCUMENTATION_WARNING:
+                if (name == "Native documentation" and code == DOCUMENTATION_WARNING) or (
+                    name in {"Native formatting", "C++ naming"} and code == 3
+                ):
                     outcome = "WARN"
                 results.append((name, outcome, time.monotonic() - started, code))
                 renderer.stage(StageEvent(name, results[-1][1], results[-1][2]))

@@ -34,7 +34,10 @@ def stage_outcome(
     if result == 0:
         return "PASS"
     if warnings is not None and "--fix" not in command:
-        if command[:2] in (["ruff", "check"], ["ruff", "format"]) or "forge_ci.whitespace" in command:
+        if (
+            command[:2] in (["ruff", "check"], ["ruff", "format"])
+            or "forge_ci.whitespace" in command
+        ):
             if warnings.get(stage_name(command)) == result:
                 return "WARN"
         return "FAIL"

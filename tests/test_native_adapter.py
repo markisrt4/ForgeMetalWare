@@ -58,3 +58,16 @@ def test_format_command(repository: Path, fix: bool) -> None:
         assert ("-i" in command) is fix
         assert ("--dry-run" in command) is not fix
         assert ("--Werror" in command) is not fix
+
+
+@pytest.mark.parametrize("code, expected", [(0, 3), (1, 1), (3, 1), (-9, 1)])
+def test_advisory_formatting(repository: Path, code: int, expected: int) -> None:
+    """A tool failure can never masquerade as completed replacement suggestions."""
+    report = b'<replacements incomplete_format="false"><replacement/></replacements>'
+    with (
+        patch("forge_ci.native_adapter.sources", return_value=[repository / "src/main.cpp"]),
+        patch("forge_ci.native_adapter.platform_tool", return_value="clang-format"),
+        patch("forge_ci.native_adapter.run_owned") as run,
+    ):
+        run.return_value = subprocess.CompletedProcess([], code, report, b"")
+        assert format_sources(repository, ["src"], advisory=True) == expected

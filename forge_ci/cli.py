@@ -727,12 +727,20 @@ def _main(
                             )
                         )
                     if config["language"] == "cpp":
-                        native_stages.append(
-                            ("C++ naming", lambda: validate_cpp_naming(root, roots))
-                        )
+
+                        def naming() -> int:
+                            result = validate_cpp_naming(root, roots)
+                            return warnings.get("C++ naming", 1) if result == 1 else result
+
+                        native_stages.append(("C++ naming", naming))
                     native_stages.extend(
                         [
-                            ("Native formatting", lambda: format_sources(root, roots)),
+                            (
+                                "Native formatting",
+                                lambda: format_sources(
+                                    root, roots, advisory="Native formatting" in warnings
+                                ),
+                            ),
                             (
                                 "Native matrix",
                                 lambda: run(
@@ -963,7 +971,10 @@ def _main(
                 plan.extend(commands(stage, android=android))
         plan.extend(architecture)
         if (root / ".git").exists():
-            plan.append(validator("forge_ci.whitespace"))
+            whitespace = validator("forge_ci.whitespace")
+            if "Git whitespace" in warnings:
+                whitespace.append("--advisory")
+            plan.append(whitespace)
         if args.action == "fix":
             corrections = commands("fix", android=android)
             if args.advanced:

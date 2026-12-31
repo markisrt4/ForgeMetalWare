@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 from forge_ci.environment import platform_tool
-from forge_ci.native_diagnostics import run_logged
+from forge_ci.native_diagnostics import progress, run_logged
 from forge_ci.native_policy import source_directories
 from forge_ci_engine.source_scope import configured_scope
+from forge_core.process_control import run_owned
 
 SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"})
 
@@ -40,7 +42,9 @@ def sources(root: Path, source_roots: list[str]) -> list[Path]:
     return sorted(set(files))
 
 
-def format_sources(root: Path, source_roots: list[str], *, fix: bool = False) -> int:
+def format_sources(
+    root: Path, source_roots: list[str], *, fix: bool = False, advisory: bool = False
+) -> int:
     """Check or format tracked native files using repository style."""
     files = sources(root, source_roots)
     executable = platform_tool("clang-format")
@@ -52,6 +56,27 @@ def format_sources(root: Path, source_roots: list[str], *, fix: bool = False) ->
     options = ["-i"] if fix else ["--dry-run", "--Werror"]
     status = 0
     for path in files:
+        if advisory and not fix:
+            result = run_owned(
+                [executable, f"--style=file:{style}", "--output-replacements-xml", str(path)],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            if result.stderr:
+                progress(result.stderr.decode(errors="replace"))
+            if result.returncode or result.stderr:
+                return 1
+            try:
+                report = ElementTree.fromstring(result.stdout)
+            except ElementTree.ParseError as exc:
+                raise ValueError("Invalid clang-format report") from exc
+            if report.tag != "replacements" or report.get("incomplete_format") != "false":
+                raise ValueError(f"Incomplete clang-format result for {path}")
+            if len(report):
+                progress(f"{path}: {len(report)} formatting changes suggested")
+                status = 3
+            continue
         result = run_logged(
             subprocess.run,
             [executable, f"--style=file:{style}", *options, str(path)],
