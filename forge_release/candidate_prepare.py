@@ -33,7 +33,7 @@ def select_version(current: str, bump: str | None, explicit: str | None) -> str:
 
 
 def git(root: Path, *args: str) -> str:
-    """Read local Git state without invoking a remote operation."""
+    """Execute a bounded Git command and normalize command failures."""
     try:
         return subprocess.check_output(["git", *args], cwd=root, text=True, timeout=30).strip()
     except subprocess.SubprocessError as exc:
@@ -227,7 +227,9 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
     if remote_state() != remote or git(root, "tag", "--list", *tags):
         raise ValueError("Remote candidate changed after approval")
     if publish:
-        record("candidate-publication", f"{args.repository}@{version}", dict(plan, state="authorized"))
+        record(
+            "candidate-publication", f"{args.repository}@{version}", dict(plan, state="authorized")
+        )
     if branch != expected:
         git(root, "switch", "-c", expected)
     try:
@@ -297,7 +299,9 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
                 or context.contract_digest != receipt["contract_digest"]
                 or git(root, "branch", "--show-current") != receipt["branch"]
             ):
-                raise ValueError("Interrupted candidate preparation requires checkout reconciliation")
+                raise ValueError(
+                    "Interrupted candidate preparation requires checkout reconciliation"
+                )
             paths = receipt["metadata"]
             changed = set(git(root, "diff", "--name-only", "HEAD").splitlines())
             untracked = git(root, "ls-files", "--others", "--exclude-standard")
@@ -316,15 +320,16 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
                 else (receipt["tag"],)
             )
             remote = remote_candidate(
-                root, receipt["branch"], tags, candidate,
-                receipt["source_branch"], receipt["target"],
+                root, receipt["branch"], tags, candidate, receipt["source_branch"], receipt["target"]
             )
             if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
                 raise ValueError("Candidate recovery remote state changed")
             for path, contents in receipt["metadata_changes"].items():
                 local_file(root, path).write_text(contents["after"], encoding="utf-8")
             git(root, "add", "--", *paths)
-            git(root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths)
+            git(
+                root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths
+            )
             candidate = git(root, "rev-parse", "HEAD")
         if (
             git(root, "status", "--porcelain", "--untracked-files=all")
