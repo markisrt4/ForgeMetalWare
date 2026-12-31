@@ -6,6 +6,7 @@ from forge_core.ecosystem import Record
 from forge_core.redaction import sanitize
 from forge_release.discovery import BUILTIN, ReleaseContext
 from forge_release.evidence import latest, require_local
+from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.milestones import historical
 from forge_release.preflight import preflight
 from forge_release.provider import GitHub, request
@@ -128,6 +129,10 @@ def snapshot(context: ReleaseContext, provider: GitHub, releases: list[Record]) 
             )
             result["hosted qualification"] = {s["workflow"]: s["state"] for s in evidence["hosted"]}
             result["action"] = f"Release {context.version}"
+    except PrerequisiteError as exc:
+        result["action"] = "Review hosted prerequisites"
+        result["workflow readiness"] = exc.finding["state"].upper()
+        result["recovery"] = sanitize(str(exc))
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         result["recovery"] = sanitize(str(exc))
     return result

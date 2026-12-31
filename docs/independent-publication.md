@@ -231,3 +231,16 @@ and never relaxes protections. Unsupported policies, dynamic dependencies or
 unverifiable environment settings block release. An unprotected target is
 reported as such. Release approval binds the observed operator, workflow
 identities and policy. Changes require a fresh review.
+
+Choose **Review hosted prerequisites** to see the blocking check. When a
+complete inventory proves that only the actor variable is missing and the
+authenticated operator is a repository administrator, the dashboard offers
+to create `FORGE_CI_ACTOR`. Review the repository ID, revision and operator.
+Confirmation authorizes that one creation only. Forge checks the proposal
+again, never overwrites an existing setting, and reads back the result even
+after a lost response. The separate release approval still applies.
+
+For other blockers, correct the prerequisite through the authorized GitHub
+process and select recheck to continue in the same session. Forge never asks
+for secret contents or changes permissions, protections or workflow activation.
+JSON and preauthorized commands report the blocker without attempting repairs.

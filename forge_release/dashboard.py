@@ -24,6 +24,7 @@ from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
+from forge_release.hosted_setup import guided_release
 from forge_release.operations import ApprovalRequired
 from forge_release.overview import release_overview
 from forge_release.selection import dispatch_menu, select_target
@@ -322,7 +323,9 @@ def release_menu(args: argparse.Namespace) -> None:
     """Confirm the exact release once, then execute the guarded lifecycle."""
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
-        execute(request)
+        result = guided_release(request, execute, input)
+        if result is not None:
+            print("\n".join(report_lines(result)))
     except ApprovalRequired as exc:
         if not exc.token:
             raise

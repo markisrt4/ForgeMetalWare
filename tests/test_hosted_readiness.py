@@ -94,3 +94,88 @@ def test_partial_settings_are_not_absent(monkeypatch) -> None:
         provider.action_settings("secrets", "User")
     response["total_count"] = 1
     assert provider.action_settings("secrets", "User") == {"TOKEN": ""}
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_guided_actor_configuration(hosted, approve, monkeypatch) -> None:
+    from argparse import Namespace
+
+    from forge_release import hosted_setup
+    from forge_release.operations import ApprovalRequired
+
+    inputs, settings, _ = hosted
+    provider, context, identity, workflows, previous = inputs
+    settings["variables"].clear()
+    args = Namespace(repository=context.repository, action="release", profile="local", approve=None)
+    provider.identity.return_value = identity
+    monkeypatch.setattr(hosted_setup, "interactive", lambda _: True)
+    monkeypatch.setattr(hosted_setup, "resolve", Mock(return_value=context))
+    monkeypatch.setattr(hosted_setup, "GitHub", Mock(return_value=provider))
+    writes = []
+
+    def api(endpoint, data=None):
+        if endpoint == "user":
+            return {"login": "maintainer"}
+        assert endpoint == provider.base + "/actions/variables"
+        assert data == {"name": "FORGE_CI_ACTOR", "value": "maintainer"}
+        writes.append(data)
+        settings["variables"][data["name"]] = data["value"]
+        raise OSError("response lost")
+
+    def inspect(*a, **kw):
+        return {
+            "repository_id": identity["id"],
+            "owner_id": identity["owner"]["id"],
+            "target_revision": previous,
+            "hosted": hosted_plan(provider, context, identity, workflows, previous),
+        }
+
+    def execute(request):
+        assert request.approve is None
+        inspect()
+        raise ApprovalRequired("Separate release approval")
+
+    monkeypatch.setattr(hosted_setup, "request", api)
+    check = Mock(side_effect=inspect)
+    monkeypatch.setattr(hosted_setup, "preflight", check)
+    if approve:
+        with pytest.raises(ApprovalRequired, match="Separate release"):
+            hosted_setup.guided_release(args, execute, lambda _: "y")
+        assert check.call_count == 2 and len(writes) == 1
+    else:
+        assert hosted_setup.guided_release(args, execute, lambda _: "") is None
+        check.assert_not_called()
+        assert not writes
+    provider.dispatch.assert_not_called()
+    provider.integrate.assert_not_called()
+
+
+def test_changed_proposal_never_writes(hosted, monkeypatch) -> None:
+    from argparse import Namespace
+
+    from forge_release import hosted_setup
+
+    args, settings, _ = hosted
+    settings["variables"].clear()
+    with pytest.raises(PrerequisiteError) as blocker:
+        hosted_plan(*args)
+    monkeypatch.setattr(hosted_setup, "resolve", Mock(return_value=args[1]))
+    monkeypatch.setattr(hosted_setup, "preflight", Mock(side_effect=blocker.value))
+    write = Mock(side_effect=AssertionError("unapproved write"))
+    monkeypatch.setattr(hosted_setup, "request", write)
+    with pytest.raises(ValueError, match="changed during review"):
+        hosted_setup.configure_actor(Namespace(profile="local", repository=args[1].repository), "old")
+    write.assert_not_called()
+
+
+def test_noninteractive_setup_never_prompts() -> None:
+    from argparse import Namespace
+
+    from forge_release.hosted_setup import guided_release
+
+    args = Namespace(json=True, approve=None, action="release")
+    failure = PrerequisiteError("Variable", "missing", "Review settings")
+    prompt = Mock(side_effect=AssertionError("unexpected prompt"))
+    with pytest.raises(PrerequisiteError):
+        guided_release(args, Mock(side_effect=failure), prompt)
+    prompt.assert_not_called()

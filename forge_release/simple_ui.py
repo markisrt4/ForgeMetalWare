@@ -17,6 +17,7 @@ from forge_release.contracts import FILENAME
 from forge_release.dashboard import git_context, report_lines
 from forge_release.discovery import resolve
 from forge_release.evidence import latest
+from forge_release.hosted_setup import guided_release
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
 from forge_release.release_status import label, safe
@@ -28,7 +29,11 @@ def start_release(args: argparse.Namespace, console: Console) -> None:
     context = resolve(Path.cwd(), args.profile, args.repository)
     request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
     try:
-        show_result(console, execute(request))
+        result = guided_release(
+            request, execute, lambda message: console.input(Text(message, style=theme.PROMPT))
+        )
+        if result is not None:
+            show_result(console, result)
     except ApprovalRequired as exc:
         if not exc.token:
             raise
