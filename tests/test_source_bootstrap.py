@@ -1,5 +1,6 @@
 """Exercise source setup with real recovery and isolated provisioning commands."""
 
+import os
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -160,12 +161,24 @@ def test_local_launcher_ignores_host(source: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("PYTHONPATH", "/global")
     verify = Mock()
     monkeypatch.setattr(bootstrap, "verify_local", verify)
-    call = Mock(return_value=7)
-    monkeypatch.setattr(subprocess, "call", call)
-    assert bootstrap.local_command(source, ["forge-release", "contract"]) == 7
+    if os.name == "posix":
+        call = Mock(side_effect=SystemExit(7))
+        monkeypatch.setattr(os, "execve", call)
+        monkeypatch.chdir(source)
+        with pytest.raises(SystemExit) as stopped:
+            bootstrap.local_command(source, ["forge-release", "contract"])
+        assert stopped.value.code == 7
+        assert call.call_args.args[:2] == (
+            str(python), [str(python), "-I", "-m", "forge_ci.release", "contract"]
+        )
+        env = call.call_args.args[2]
+    else:
+        call = Mock(return_value=7)
+        monkeypatch.setattr(subprocess, "call", call)
+        assert bootstrap.local_command(source, ["forge-release", "contract"]) == 7
+        assert call.call_args.args[0] == [str(python), "-I", "-m", "forge_ci.release", "contract"]
+        env = call.call_args.kwargs["env"]
     verify.assert_called_once()
-    assert call.call_args.args[0] == [str(python), "-I", "-m", "forge_ci.release", "contract"]
-    env = call.call_args.kwargs["env"]
     assert "FORGE_RUNTIME" not in env and "PYTHONPATH" not in env
     assert env["PATH"].split(":")[0] == str(python.parent)
 

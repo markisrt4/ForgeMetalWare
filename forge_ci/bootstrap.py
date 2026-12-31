@@ -1,6 +1,7 @@
 """Bootstrap this source checkout with the host Python standard library."""
 
 import argparse
+import os
 import subprocess
 import sys
 import tomllib
@@ -42,9 +43,12 @@ def local_command(root: Path, arguments: list[str]) -> int:
     python = quality_python(root)
     env = local_environment(python)
     verify_local(root, python, env)
-    return subprocess.call(
-        [str(python), "-I", "-m", modules[arguments[0]], *arguments[1:]], env=env, cwd=root
-    )
+    command = [str(python), "-I", "-m", modules[arguments[0]], *arguments[1:]]
+    if os.name == "posix":
+        # Keep a single foreground terminal owner through cancellation and rollback.
+        os.chdir(root)
+        os.execve(str(python), command, env)
+    return subprocess.call(command, env=env, cwd=root)
 
 
 def bootstrap(root: Path, arguments: list[str] | None = None, *, update: bool = False) -> None:
