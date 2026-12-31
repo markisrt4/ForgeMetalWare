@@ -25,12 +25,19 @@ def prerequisite(command: list[str], action: str) -> bool:
 MANDATORY_RUFF_RULES = "E9,F821,F822,F823"
 
 
-def stage_outcome(command: list[str], result: int) -> str:
+def stage_outcome(
+    command: list[str], result: int, *, warnings: dict[str, int] | None = None
+) -> str:
     """Treat lint findings as advisory only when a mandatory pass follows."""
     if result == DOCUMENTATION_WARNING and any(item in command for item in DOCUMENTATION_CHECKS):
         return "WARN"
     if result == 0:
         return "PASS"
+    if warnings is not None and "--fix" not in command:
+        if command[:2] in (["ruff", "check"], ["ruff", "format"]) or "forge_ci.whitespace" in command:
+            if warnings.get(stage_name(command)) == result:
+                return "WARN"
+        return "FAIL"
     if (
         result == 1
         and command[:2] == ["ruff", "check"]

@@ -39,7 +39,7 @@ from forge_ci.environment import (
 )
 from forge_ci.gui_display import display_environment
 from forge_ci.live_output import display_test_output
-from forge_ci.policy import DOCUMENTATION_WARNING, validate_severity
+from forge_ci.policy import DOCUMENTATION_WARNING, effective_severity, warning_codes
 from forge_ci.publish import Publication, identity, record_corrections, resumable
 from forge_ci.publish import status as git_status
 from forge_ci.python_adapter import commands
@@ -567,7 +567,11 @@ def _main(
         ):
             print(scope_report(configured_scope(root)), flush=True)
         severity = config.pop("severity", {})
-        validate_severity(severity, parser)
+        try:
+            levels = effective_severity(dict(config, severity=severity), args.profile)
+        except ValueError as exc:
+            parser.error(str(exc))
+        warnings = warning_codes(levels)
         if args.cache == "preview" and config.get("language") != "python":
             parser.error("Cache preview requires a Python repository")
         python_targeted = targeted and config.get("language") == "python" and _config is None
@@ -1570,7 +1574,7 @@ def _main(
                         print(message, end="", file=sys.stderr)
                         log.write(message.encode())
                     outcome = (
-                        stage_outcome(command, result)
+                        stage_outcome(command, result, warnings=warnings)
                         if args.action in {"validate", "fix", "docs", "docs-build"}
                         else ("FAIL" if result else "PASS")
                     )
@@ -1578,13 +1582,6 @@ def _main(
                         result == 3
                         and "forge_ci.module_size" in command
                         and "--advisory" in command
-                    ):
-                        outcome = "WARN"
-                    if (
-                        result == 1
-                        and formatting == "advisory"
-                        and command[:2] == ["ruff", "format"]
-                        and "--check" in command
                     ):
                         outcome = "WARN"
                     if expired.is_set():

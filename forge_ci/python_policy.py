@@ -15,6 +15,7 @@ from forge_ci.policy import (
     DOCUMENTATION_CHECKS,
     POLICY_VERSION,
     TOOL_VERSIONS,
+    effective_severity,
     module_policy,
     severity_options,
     validation_stages,
@@ -103,9 +104,13 @@ def parse_python_policy(
         "architecture_checks",
     }:
         parser.error("Invalid quality configuration")
-    formatting = quality.get("formatting", "required")
-    if formatting not in ("required", "advisory", "disabled"):
-        parser.error("Invalid quality.formatting")
+    try:
+        levels = effective_severity({"quality": quality, "severity": severity}, profile_name)
+    except ValueError as exc:
+        parser.error(str(exc))
+    formatting = {"warning": "advisory", "error": "required", "disabled": "disabled"}[
+        levels["formatting"]
+    ]
     if profile_name == "release" and not strict:
         parser.error("Release validation requires mandatory policy")
     try:

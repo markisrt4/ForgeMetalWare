@@ -16,6 +16,8 @@ __all__ = [
     "POLICY_VERSION",
     "TOOL_VERSIONS",
     "documentation_status",
+    "effective_severity",
+    "warning_codes",
     "missing_stages",
     "module_policy",
     "severity_options",
@@ -60,14 +62,56 @@ DOCUMENTATION_CHECKS = (
 )
 
 
+_CATEGORIES = {"documentation", "annotations", "formatting", "lint", "naming"}
+
+
+def effective_severity(config: dict[str, Any], profile: str) -> dict[str, str]:
+    """Keep development overrides separate from the read-only release profile."""
+    settings = config.get("severity", {})
+    quality = config.get("quality", {})
+    if (
+        not isinstance(settings, dict)
+        or settings.keys() - _CATEGORIES
+        or any(level not in ("warning", "error") for level in settings.values())
+        or not isinstance(quality, dict)
+    ):
+        raise ValueError("Invalid quality severity configuration")
+    formatting = quality.get("formatting", "required")
+    if formatting not in ("required", "advisory", "disabled"):
+        raise ValueError("Invalid quality.formatting")
+    levels = {
+        "documentation": "warning",
+        "annotations": "warning",
+        "formatting": {"required": "error", "advisory": "warning", "disabled": "disabled"}[
+            formatting
+        ],
+        "lint": "warning",
+        "naming": "error",
+        **settings,
+    }
+    if profile == "release":
+        levels.update(formatting="warning", lint="warning", naming="warning")
+    return levels
+
+
+def warning_codes(levels: dict[str, str]) -> dict[str, int]:
+    """Only completed checks with recognized finding codes may warn."""
+    codes = {}
+    if levels["formatting"] == "warning":
+        codes.update({"Ruff formatting": 1, "Native formatting": 3, "Git whitespace": 3})
+    if levels["lint"] == "warning":
+        codes["Ruff advisory lint"] = 1
+    if levels["naming"] == "warning":
+        codes["C++ naming"] = 3
+    return codes
+
+
 def validate_severity(value: object, parser: argparse.ArgumentParser) -> None:
     """Reject unknown categories and levels before executing checks."""
-    if (
-        not isinstance(value, dict)
-        or value.keys() - {"documentation", "annotations"}
-        or any(level not in ("warning", "error") for level in value.values())
-    ):
-        parser.error("severity requires documentation or annotations set to warning or error")
+    try:
+        effective_severity({"severity": value}, "full")
+    except ValueError:
+        parser.error("severity requires known categories set to warning or error")
 
 
 def severity_options(settings: dict[str, str]) -> list[str]:
