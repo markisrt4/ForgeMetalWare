@@ -183,7 +183,10 @@ def test_lost_recovery_response_reattaches_without_dispatch(tmp_path, monkeypatc
     policy = {"distribution": REPO}
     with pytest.raises(ApprovalRequired) as challenge:
         resume_certification(provider, args, policy)
-    _, args = setup_recovery()
+    assert not args.input
+    assert not args.workflow
+    assert not args.branch
+    assert not args.revision
     args.approve = challenge.value.token
     assert resume_certification(provider, args, policy)["state"] == "pending"
     token = latest("certification-request", REPO + "@0.12.5/42")["request"]
