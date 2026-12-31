@@ -188,7 +188,13 @@ def test_release_preflight_precedes_publication():
     """Reject policy drift before publishing either distribution."""
     workflow = WORKFLOW.with_name("package-release.yml").read_text()
     preflight = workflow.index("bash development/preflight_release_consumers.sh")
-    assert preflight < workflow.index("gh release create")
+    publish = WORKFLOW.parents[2] / "development/publish_distribution.sh"
+    assert preflight < workflow.index("bash development/publish_distribution.sh private")
+    assert workflow.index("hosted_artifacts.py candidate") < preflight
+    assert "bash development/publish_distribution.sh public" in workflow
+    script = publish.read_text()
+    assert script.index("git/matching-refs") < script.index("gh release create")
+    assert "verify_release_copy" in script and "gh release upload" not in script
     assert "Consumer certification: failed" in workflow
 
 

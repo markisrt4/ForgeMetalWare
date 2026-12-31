@@ -40,6 +40,10 @@ jobs:
       contents: write
       actions: write
     steps:
+      - name: Require the original authorized dispatch
+        env:
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+        run: test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR" && test "$GITHUB_RUN_ATTEMPT" = 1
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -47,6 +51,8 @@ jobs:
         with:
           name: forge-ci-wheel-${{ github.sha }}
           path: dist
+      - name: Require the closed package and revision before reading checksums
+        run: python3 -I development/hosted_artifacts.py candidate
       - name: Bind CLI approval to the exact revision and assets
         if: inputs.hosted_candidate || inputs.request_id != '' || inputs.expected_sha != '' || inputs.manifest_sha256 != ''
         env:
@@ -97,64 +103,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           REVISION: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum -c SHA256SUMS
-          wheels=(forge_ci-*.whl)
-          test "${#wheels[@]}" -eq 1
-          version="${wheels[0]#forge_ci-}"
-          version="${version%%-*}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" "${wheels[0]}" bootstrap_quality.sh SHA256SUMS \
-              --target "$REVISION" --title "ForgeMetalWare $version" \
-              --notes "Validated wheel built from $REVISION."
-          fi
-          actual=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
-          if [[ "$actual" != "$REVISION" ]]; then
-            printf 'Release %s already points to %s; expected %s. Preserve published assets and resume certification instead.\n' "$tag" "$actual" "$REVISION" >&2
-            exit 1
-          fi
-          work=$(mktemp -d)
-          trap 'rm -rf -- "$work"' EXIT
-          gh release download "$tag" --dir "$work"
-          for asset in "${wheels[0]}" bootstrap_quality.sh SHA256SUMS; do
-            cmp "$asset" "$work/$asset"
-          done
-          (cd "$work" && sha256sum -c SHA256SUMS)
-
+        run: bash development/publish_distribution.sh private
       - name: Publish public distribution
         env:
           GH_TOKEN: ${{ secrets.FORGE_RELEASE_TOKEN }}
           GH_REPO: ${{ vars.FORGE_CI_DIST_REPOSITORY }}
           REVISION: ${{ github.sha }}
         shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$GH_REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
-          cd dist
-          sha256sum -c SHA256SUMS
-          wheels=(forge_ci-*.whl)
-          test "${#wheels[@]}" -eq 1
-          version="${wheels[0]#forge_ci-}"
-          version="${version%%-*}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" "${wheels[0]}" bootstrap_quality.sh SHA256SUMS \
-              --title "ForgeMetalWare $version" --notes "Validated private source revision $REVISION."
-          fi
-          work=$(mktemp -d)
-          trap 'rm -rf -- "$work"' EXIT
-          gh release download "$tag" --dir "$work"
-          for asset in "${wheels[0]}" bootstrap_quality.sh SHA256SUMS; do
-            cmp "$asset" "$work/$asset"
-          done
-          (cd "$work" && sha256sum -c SHA256SUMS)
-          printf 'Verified public distribution: %s\n' "$tag" >> "$GITHUB_STEP_SUMMARY"
-
+        run: bash development/publish_distribution.sh public
       - name: Record verified publication
         run: echo "Release artifacts published and verified; consumer certification pending." >> "$GITHUB_STEP_SUMMARY"
 
@@ -174,6 +130,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 210
     steps:
+      - name: Require the original authorized dispatch
+        env:
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+        run: test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR" && test "$GITHUB_RUN_ATTEMPT" = 1
       - uses: actions/checkout@v6
         with:
           persist-credentials: false

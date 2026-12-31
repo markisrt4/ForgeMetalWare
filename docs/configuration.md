@@ -285,3 +285,19 @@ for explicit warnings. Interruption uses 130 where handled.
 CLI and live quality summaries include a reason and recommended action.
 Execution history retains the numeric status alongside these fields.
 Capture diagnostics go to stderr. A failed copy never replaces a child status.
+
+### Hosted DevCore distribution
+
+The existing package workflow checks the closed candidate inventory and
+REVISION before processing checksums. Private and public publication share
+`development/publish_distribution.sh`, with separate credentials and target
+rules. Both copies require exactly one wheel, bootstrap script and SHA256SUMS,
+matching provider digests and byte-for-byte downloads. Failed inventory
+reads stop publication. Existing releases are verified without replacement.
+
+Use the original authorized actor and a fresh approved dispatch for eligible
+operations. For a completed publication followed by a certification failure,
+use `forge-release resume-certification --version X.Y.Z --run PACKAGE_RUN_ID`
+with the original profile. Recovery checks the successful publication job
+and both inventories before certification. Only a confirmed latest failed
+recovery permits `--retry-run`. Preserve all published assets.

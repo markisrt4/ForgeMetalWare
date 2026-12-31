@@ -39,6 +39,7 @@ jobs:
           persist-credentials: false
       - name: Verify existing release and distribution
         env:
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
           GH_TOKEN: ${{ secrets.FORGE_RELEASE_TOKEN }}
           VERSION: ${{ inputs.version }}
           DIST_REPOSITORY: ${{ vars.FORGE_CI_DIST_REPOSITORY }}
@@ -47,6 +48,8 @@ jobs:
           RETRY_RUN: ${{ inputs.retry_run }}
         run: |
           set -euo pipefail
+          test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_RUN_ATTEMPT" = 1
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$VERSION" = "$(python3 -I -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           source development/release_api.sh
@@ -61,10 +64,21 @@ jobs:
           if [[ -n "$CERTIFICATION_RUN_ID" ]]; then
             [[ "$CERTIFICATION_RUN_ID" =~ ^[0-9]+$ ]]
             original=$(retry_gh_read api "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID")
-            jq -e --arg revision "$revision" '
+            jq -e --arg revision "$revision" --arg repo "$GITHUB_REPOSITORY" \
+              --arg run "$CERTIFICATION_RUN_ID" '
+              (.id | tostring) == $run and .repository.full_name == $repo and
+              .head_repository.full_name == $repo and .status == "completed" and
               .path == ".github/workflows/package-release.yml" and
               .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == $revision
             ' <<< "$original" >/dev/null
+          fi
+          if [[ "$CERTIFICATION_ONLY" == true ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID/jobs?per_page=100" |
+              jq -e --arg run "$CERTIFICATION_RUN_ID" '
+                [.[].jobs[] | select(.name == "publish")] |
+                length == 1 and (.[0].run_id | tostring) == $run and
+                .[0].status == "completed" and .[0].conclusion == "success"
+              ' >/dev/null
           fi
           if [[ -n "$RETRY_RUN" ]]; then
             test "$CERTIFICATION_ONLY" = true
@@ -119,13 +133,9 @@ jobs:
             retry_gh_read release download "$tag" -R "$DIST_REPOSITORY" \
               --pattern "$asset" --dir "$work/public" --clobber
             cmp "$work/private/$asset" "$work/public/$asset"
-            digest=$(sha256sum "$work/private/$asset" | cut -d ' ' -f1)
-            for release in "$private" "$public"; do
-              jq -e --arg asset "$asset" --arg digest "sha256:$digest" '
-                ([.assets[] | select(.name == $asset) | .digest] == [$digest])
-              ' <<< "$release" >/dev/null
-            done
           done
+          verify_release_copy "$work/private" "$private" "$wheel"
+          verify_release_copy "$work/public" "$public" "$wheel"
           for copy in private public; do
             (
               cd "$work/$copy"
