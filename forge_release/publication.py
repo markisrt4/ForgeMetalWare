@@ -345,10 +345,26 @@ def finish_publication(
             progress_stage("Publication", "PASS")
             progress_stage("Certification")
         if report["publish"] == "verified" and report["certify"] != "verified":
-            observed["recovery"] = (
-                f"Preserve published assets. Use resume-certification --version {report['version']} "
-                f"--run {number} with the original profile."
+            jobs = provider.jobs(number)
+            synchronized = any(
+                step.get("name") == "Synchronize registered version pins"
+                and step.get("status") == "completed"
+                and step.get("conclusion") == "success"
+                for job in jobs
+                if job.get("name") in {"publish", "certify"}
+                for step in job.get("steps", [])
             )
+            if synchronized:
+                observed["recovery"] = (
+                    f"Preserve published assets. Use resume-certification --version "
+                    f"{report['version']} --run {number} with the original profile."
+                )
+            else:
+                observed["recovery"] = (
+                    "Preserve published assets. Consumer synchronization is incomplete. "
+                    "Use full rollout recovery (resume-release.yml, certification_only=false) "
+                    f"for version {report['version']} and original run {number}."
+                )
     result = dict(report, **observed)
     result.update(certification=report.get("certify", "pending"), certification_run=number)
     record("publication", provider.repository, result)
