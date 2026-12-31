@@ -335,3 +335,41 @@ def test_recovery_reconstructs_committed_receipt(
         with pytest.raises(ValueError, match="metadata differs from approval"):
             recover_candidate(checkout, "example/project", "0.12.4")
         assert not observations
+
+
+def test_approved_merge(checkout: Path, tmp_path: Path) -> None:
+    """Only an exact approval can publish both parents and advance the checkout."""
+    from unittest.mock import Mock
+
+    from forge_release.ancestry import reconcile
+
+    remote = tmp_path / "origin.git"
+    git(tmp_path, "init", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "switch", "-c", "candidate")
+    git(checkout, "commit", "--allow-empty", "-m", "candidate")
+    local = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "switch", "main")
+    (checkout / "change").write_text("target")
+    git(checkout, "add", "change")
+    git(checkout, "commit", "-m", "target")
+    base = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "push", "origin", "main", "candidate")
+    git(checkout, "switch", "candidate")
+    context = Mock(
+        source="candidate",
+        revision=local,
+        contract={"target": "main"},
+        contract_digest="contract",
+        repository="example/project",
+        policy_fingerprint="policy",
+    )
+    args = request()
+    with pytest.raises(ApprovalRequired) as challenge:
+        reconcile(checkout, args, context)
+    assert git(checkout, "rev-parse", "HEAD") == local
+    args.approve = challenge.value.token
+    with pytest.raises(ValueError, match="fresh release plan"):
+        reconcile(checkout, args, context)
+    assert git(checkout, "show", "-s", "--format=%P") == f"{local} {base}"
+    assert git(remote, "rev-parse", "candidate") == git(checkout, "rev-parse", "HEAD")
