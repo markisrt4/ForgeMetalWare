@@ -22,7 +22,7 @@ from forge_ci.maintenance_inventory import (
 from forge_ci.maintenance_paths import regular, rename
 from forge_ci.maintenance_policy import correction_mode as correction_mode  # noqa: PLC0414
 from forge_ci.maintenance_policy import policy as policy  # noqa: PLC0414
-from forge_ci.maintenance_recovery import retain
+from forge_ci.maintenance_recovery import checkout_head, retain
 from forge_ci.maintenance_stream import stream_command as stream_command  # noqa: PLC0414
 from forge_ci.policy import TOOL_VERSIONS
 from forge_ci.publish import Publication, existing_snapshot, git, staging_paths, status
@@ -127,13 +127,7 @@ def maintain(
         if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
             raise ValueError("Maintenance authority denied")
 
-        def identity() -> tuple[bytes, bytes]:
-            return (
-                git(root, "rev-parse", "HEAD").strip(),
-                git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(),
-            )
-
-        original_head = identity()
+        original_head = checkout_head(root)
         sha = original_head[0]
         original = entries(root)
         gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
@@ -249,7 +243,7 @@ def maintain(
                 if local
                 else bool(status(root))
             )
-            if changed_during_plan or identity() != original_head:
+            if changed_during_plan or checkout_head(root) != original_head:
                 raise ValueError("Checkout changed during correction")
             env = activated_environment(Path(sys.executable))
             env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
@@ -272,7 +266,7 @@ def maintain(
             expected = None
             try:
                 expected = existing_snapshot(root, gitlinks=gitlinks)
-                if expected[1] != planned or identity() != original_head:
+                if expected[1] != planned or checkout_head(root) != original_head:
                     expected = None
                     raise ValueError("Candidate differs from planned changes")
                 correction_state = "retained" if local else "pending qualification"
@@ -314,7 +308,7 @@ def maintain(
                 report.phase("Repository maintenance")
                 if (
                     existing_snapshot(root, gitlinks=gitlinks) != expected
-                    or identity() != original_head
+                    or checkout_head(root) != original_head
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
                 if local or (not publication and not result):
@@ -335,7 +329,7 @@ def maintain(
                         unchanged = (
                             expected is not None
                             and existing_snapshot(root, gitlinks=gitlinks) == expected
-                            and identity() == original_head
+                            and checkout_head(root) == original_head
                         )
                     except (OSError, ValueError):
                         pass

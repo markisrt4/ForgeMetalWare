@@ -15,6 +15,8 @@ from pathlib import Path
 
 from forge_core.diagnostics import fit_report
 
+REPORT_RETENTION = 30 * 86400
+
 
 def scope(root: Path) -> tuple[Path, str]:
     """Locate private per-worktree storage and identify the current branch."""
@@ -90,7 +92,7 @@ class DiagnosticStore:
         digest = hashlib.sha256(identity).hexdigest()
         payload = fit_report(payload, 262144)
         with self.connect() as connection:
-            connection.execute("DELETE FROM reports WHERE created < ?", (now - 30 * 86400,))
+            connection.execute("DELETE FROM reports WHERE created < ?", (now - REPORT_RETENTION,))
             connection.execute(
                 "INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT(branch, digest) DO UPDATE SET created=excluded.created, payload=excluded.payload",
                 (self.branch, digest, now, payload),
@@ -103,7 +105,9 @@ class DiagnosticStore:
     def reports(self, *, last: bool = False) -> list[bytes]:
         """Read reports in chronological order for the current branch."""
         with self.connect() as connection:
-            connection.execute("DELETE FROM reports WHERE created < ?", (time.time() - 30 * 86400,))
+            connection.execute(
+                "DELETE FROM reports WHERE created < ?", (time.time() - REPORT_RETENTION,)
+            )
             rows = connection.execute(
                 "SELECT payload FROM reports WHERE branch = ? "
                 "ORDER BY created DESC" + (" LIMIT 1" if last else ""),

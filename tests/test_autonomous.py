@@ -141,7 +141,8 @@ def test_maintenance_dirty_diagnostics(repo: Path) -> None:
     assert "M  Old.py" in message
     assert " M main.py" in message
     assert "?? untracked.txt" in message
-    assert "may have retained corrections" in message
+    assert "Changes unverified" in message
+    assert "Previous qualification" not in message
     assert (repo / "Old.py").read_text() == "user changes"
 
 
@@ -647,6 +648,93 @@ def test_local_retention(
     assert receipt["result"] == (None if action == "fix" else 7)
     assert receipt["revision"] == git(repo, "rev-parse", "HEAD").strip().decode()
     assert receipt["correction"] != receipt["snapshot"]["diff"]
+    with pytest.raises(ValueError, match="clean checkout") as blocked:
+        maintenance.policy(repo)
+    assert "plus pre-existing changes" in str(blocked.value)
+    expected = "skipped (fix only)" if action == "fix" else "failed (7)"
+    assert f"Previous qualification: {expected}" in str(blocked.value)
+
+
+@pytest.mark.parametrize("result", [0, 7])
+def test_retained_recovery(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], result: int
+) -> None:
+    """Recover the exact stage log through maintenance while keeping the clean gate."""
+    from forge_core.live_report import LiveReport
+
+    log = repo.parent / "stage.log"
+    log.write_text("stage diagnostics")
+
+    def qualify(root: Path, env: dict[str, str], report: LiveReport) -> int:
+        report.diagnostic_log = str(log)
+        return result
+
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    monkeypatch.setattr(maintenance, "revalidate", qualify)
+    if result:
+        with pytest.raises(maintenance.QualificationFailure):
+            maintenance.maintain(repo, dry=False, push=False, plain=True, local_action="quality")
+    else:
+        maintenance.maintain(repo, dry=False, push=False, plain=True, local_action="quality")
+    capsys.readouterr()
+    before = status(repo)
+    with pytest.raises(ValueError, match="clean checkout"):
+        maintenance.maintain(repo, dry=False, push=False, plain=True)
+    output = capsys.readouterr().out
+    assert "Changes match retained Forge CI corrections" in output
+    outcome = "failed (7)" if result else "passed"
+    assert f"Previous qualification: {outcome}" in output
+    assert f"Diagnostic log: {log}" in output
+    assert status(repo) == before
+    log.unlink()
+    with pytest.raises(ValueError, match="Diagnostic log: unavailable"):
+        maintenance.policy(repo)
+
+
+@pytest.mark.parametrize(
+    "change", ["content", "stage", "new", "branch", "revision", "move", "remote", "seal", "age"]
+)
+def test_unverified_retention(repo: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    """Never infer provenance from status alone or from untrusted history."""
+    from contextlib import closing
+
+    monkeypatch.setattr(maintenance, "correct", lambda root: 0)
+    maintenance.maintain(repo, dry=False, push=False, plain=True, local_action="fix")
+    if change == "content":
+        (repo / "main.py").write_text("different unstaged content")
+    elif change == "stage":
+        git(repo, "add", "main.py")
+    elif change == "new":
+        (repo / "extra").write_text("unrelated")
+    elif change == "branch":
+        git(repo, "switch", "-c", "another")
+    elif change == "revision":
+        git(
+            repo,
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "user.name=test",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "advance",
+        )
+    elif change == "move":
+        repo = repo.rename(repo.parent / "moved")
+    elif change == "remote":
+        git(repo, "remote", "add", "origin", "example.invalid/other")
+    elif change == "seal":
+        with closing(evidence.database()) as db, db:
+            db.execute("UPDATE receipt_heads SET seal='invalid' WHERE kind='maintenance-retained'")
+    else:
+        import time
+
+        now = time.time()
+        monkeypatch.setattr(time, "time", lambda: now + 31 * 86400)
+    with pytest.raises(ValueError, match="Changes unverified") as blocked:
+        maintenance.policy(repo)
+    assert "Previous qualification" not in str(blocked.value)
 
 
 def test_reject_unowned_candidate(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

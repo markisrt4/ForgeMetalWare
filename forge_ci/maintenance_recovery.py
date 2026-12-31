@@ -2,15 +2,26 @@
 
 import hashlib
 import os
+import re
 import sqlite3
 import stat
+import time
 from pathlib import Path
 
-from forge_ci.publish import correction_fingerprints, git
-from forge_release.evidence import fingerprint, record
+from forge_ci.publish import correction_fingerprints, existing_snapshot, git, status
+from forge_core.diagnostic_store import REPORT_RETENTION
+from forge_release.evidence import fingerprint, latest, record
 
 _KIND = "maintenance-retained"
 _ERRORS = (OSError, ValueError, TypeError, sqlite3.Error, OverflowError, RecursionError)
+
+
+def checkout_head(root: Path) -> tuple[bytes, bytes]:
+    """Use the same revision and branch for planning and recovery."""
+    return (
+        git(root, "rev-parse", "HEAD").strip(),
+        git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(),
+    )
 
 
 def _scope(root: Path) -> str:
@@ -60,6 +71,7 @@ def retain(
             {
                 "revision": head[0].decode(),
                 "branch": os.fsdecode(head[1]),
+                "porcelain": hashlib.sha256(expected[0].rpartition(b"\0")[0]).hexdigest(),
                 "snapshot": correction_fingerprints(*expected),
                 "correction": hashlib.sha256(patch).hexdigest(),
                 "mixed": bool(initial and not initial[0].startswith(b"\0")),
@@ -71,3 +83,49 @@ def retain(
     except _ERRORS:
         return False
     return True
+
+
+def recovery(root: Path) -> str:
+    """Explain a blocker without granting permission to proceed."""
+    unknown = "Changes unverified. No matching authenticated Forge CI correction evidence."
+    try:
+        receipt = latest(_KIND, _scope(root), authenticated_only=True)
+        if not receipt:
+            return unknown
+        head = checkout_head(root)
+        observed = receipt.get("observed")
+        result = receipt.get("result")
+        if (
+            not isinstance(observed, (int, float))
+            or not 0 <= time.time() - observed <= REPORT_RETENTION
+            or "result" not in receipt
+            or (result is not None and type(result) is not int)
+            or type(receipt.get("mixed")) is not bool
+            or not re.fullmatch("[a-f0-9]{64}", receipt.get("correction", ""))
+            or receipt.get("revision") != head[0].decode()
+            or receipt.get("branch") != os.fsdecode(head[1])
+            or receipt.get("porcelain") != hashlib.sha256(status(root)).hexdigest()
+            or receipt.get("snapshot") != correction_fingerprints(*existing_snapshot(root))
+            or checkout_head(root) != head
+        ):
+            return unknown
+        detail = (
+            "Snapshot matches retained Forge CI corrections plus pre-existing changes."
+            if receipt["mixed"]
+            else "Changes match retained Forge CI corrections."
+        )
+        outcome = "skipped (fix only)" if result is None else "passed"
+        if result:
+            outcome = f"failed ({result})"
+        lines = [detail, f"Previous qualification: {outcome}"]
+        if result is not None:
+            log = receipt.get("log")
+            try:
+                if not isinstance(log, str) or _log_identity(log) != receipt.get("log_identity"):
+                    log = None
+            except (OSError, ValueError):
+                log = None
+            lines.append(f"Diagnostic log: {log or 'unavailable'}")
+        return "\n".join(lines)
+    except _ERRORS:
+        return unknown

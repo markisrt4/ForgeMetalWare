@@ -9,6 +9,7 @@ from typing import Any
 from forge_ci.maintenance_assets import POLICY
 from forge_ci.maintenance_inventory import kind
 from forge_ci.maintenance_paths import inventory, regular
+from forge_ci.maintenance_recovery import recovery
 from forge_ci.publish import git, status
 
 
@@ -107,8 +108,7 @@ def policy(root: Path, *, local: bool = False, native_only: bool = False) -> dic
                         "Maintenance requires a clean checkout.",
                         changes.decode(errors="backslashreplace").rstrip(),
                         "Review git diff, git diff --cached and untracked files.",
-                        "A previous quality run may have retained corrections.",
-                        "Use forge-clipboard --last to review available diagnostics.",
+                        recovery(root),
                         "Commit approved changes or resolve them before retrying.",
                         "No changes have been discarded.",
                     ]
