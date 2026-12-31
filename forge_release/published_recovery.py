@@ -12,19 +12,13 @@ from forge_release.product_publication import observe_run, publication_scope
 from forge_release.provider import GitHub
 from forge_release.readiness import workflow_plan
 from forge_release.release_assets import positive, verify_assets
+from forge_release.workflow_identity import candidate_runs
 
 
-def candidate_runs(provider: GitHub, plan: Record, role: str) -> list[Record]:
-    """Refuse ambiguous or potentially truncated dispatch history."""
-    rows = provider.runs(plan["target"], plan["revision"], plan[role]["workflow"])
-    if len(rows) >= 20:
-        raise ValueError("Candidate workflow history may be truncated")
-    return [row for row in rows if row["event"] == "workflow_dispatch"]
-
-
-def discover_run(provider: GitHub, plan: Record, role: str) -> tuple[Record, str]:
+def discover_run(
+    provider: GitHub, plan: Record, role: str, rows: list[Record]
+) -> tuple[Record, str]:
     """Titles locate candidates. Live first-attempt tenant and workflow checks bind them."""
-    rows = candidate_runs(provider, plan, role)
     if len(rows) != 1:
         raise ValueError(f"Expected one exact {role} dispatch")
     number = positive(rows[0]["id"])
@@ -55,7 +49,9 @@ def reconcile_published(provider: GitHub, context: ReleaseContext, saved: Record
     for role in ("publication", "certification"):
         if not plan["workflows"][plan[role]["workflow"]]["correlated"]:
             raise ValueError("Uncorrelated hosted release workflow")
-    publication, token = discover_run(provider, plan, "publication")
+    publication, token = discover_run(
+        provider, plan, "publication", candidate_runs(provider, plan, "publication")
+    )
     number = publication["id"]
     if saved and (
         any(saved["plan"][k] != plan[k] for k in (
@@ -77,9 +73,10 @@ def reconcile_published(provider: GitHub, context: ReleaseContext, saved: Record
     if prior and prior != assets:
         raise ValueError("Previously verified release or asset identity changed")
     result.update(assets, publication="publication-verified", stage="certification")
-    if not candidate_runs(provider, plan, "certification"):
+    candidates = candidate_runs(provider, plan, "certification")
+    if not candidates:
         return dict(result, recovery="Restore original publication receipts before certification")
-    row, request = discover_run(provider, plan, "certification")
+    row, request = discover_run(provider, plan, "certification", candidates)
     run = row["id"]
     actor = publication["actor"]["login"]
     if not actor or row["actor"]["login"] != actor or row["created_at"] < publication["updated_at"]:

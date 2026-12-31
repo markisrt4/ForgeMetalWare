@@ -8,7 +8,7 @@ from forge_release import published_recovery as recovery
 from forge_release.product_certification import resume_product
 
 
-@pytest.mark.parametrize("scenario", ["interrupted", "missing", "ambiguous", "drift"])
+@pytest.mark.parametrize("scenario", ["interrupted", "missing", "ambiguous", "drift", "pretag"])
 def test_platform_040(monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
     repo = "markisrt4/forge-platform"
     sha = "25627fcbb2b77de5ecd8026b4b6e580027db7133"
@@ -64,6 +64,14 @@ def test_platform_040(monkeypatch: pytest.MonkeyPatch, scenario: str) -> None:
     monkeypatch.setattr(recovery, "history", Mock(return_value={} if scenario == "missing" else evidence))
     if scenario == "drift":
         rows[certify]["head_sha"] = "d" * 40
+    if scenario == "pretag":
+        from forge_release.orchestrate import unclaimed_publication
+
+        rows[publish].update(status="in_progress", conclusion=None)
+        pending = unclaimed_publication(host, evidence["plan"], True)
+        assert pending["run_id"] == publish and pending["state"] == "pending"
+        host.dispatch.assert_not_called()
+        return
     args = Mock(action="release")
     if scenario in ("ambiguous", "drift"):
         with pytest.raises(ValueError):

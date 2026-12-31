@@ -31,7 +31,7 @@ from forge_release.provider import GitHub, request
 from forge_release.qualification import qualification_plan
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
-from forge_release.workflow_identity import correlated_runs, verify_run
+from forge_release.workflow_identity import candidate_runs, correlated_runs, verify_run
 
 
 def publication_scope(repository: str, version: str) -> str:
@@ -447,6 +447,8 @@ def publish_product(
             raise ValueError("Publication branch moved")
         if retry is not None:
             verify_retry_eligibility(provider, existing, retry)
+        elif candidate_runs(provider, plan, "publication"):
+            raise ValueError("Existing hosted publication requires reconciliation")
         logical: Record = {
             "revision": context.revision,
             "version": context.version,

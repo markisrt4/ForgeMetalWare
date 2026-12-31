@@ -20,10 +20,10 @@ from forge_release.product_publication import (
     publication_scope,
 )
 from forge_release.provider import GitHub
-from forge_release.published_recovery import candidate_runs, reconcile_published
+from forge_release.published_recovery import reconcile_published
 from forge_release.release_assets import positive, verify_assets
 from forge_release.release_status import ReleaseStatus
-from forge_release.workflow_identity import correlated_runs
+from forge_release.workflow_identity import candidate_runs, correlated_runs
 
 
 def certify_product(

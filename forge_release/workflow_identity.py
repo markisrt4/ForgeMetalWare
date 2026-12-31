@@ -80,3 +80,11 @@ def correlated_runs(provider: Provider, plan: Record, role: str, token: str) -> 
             verify_run(plan, row, positive(row["id"]), token, role)
             matches.append(row["id"])
     return matches
+
+
+def candidate_runs(provider: Provider, plan: Record, role: str) -> list[Record]:
+    """Refuse ambiguous or potentially truncated dispatch history."""
+    rows = provider.runs(plan["target"], plan["revision"], plan[role]["workflow"])
+    if len(rows) >= 20:
+        raise ValueError("Candidate workflow history may be truncated")
+    return [row for row in rows if row["event"] == "workflow_dispatch"]

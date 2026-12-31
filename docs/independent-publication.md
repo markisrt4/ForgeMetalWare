@@ -289,3 +289,8 @@ distribution before proceeding. Enrollment suggests a free local profile
 name. A matching signed integration checkpoint and the original publication
 approval allow an interrupted session to continue to certification after
 fresh hosted checks. Changed inputs require a fresh review.
+
+Before publication, an unclaimed active dispatch on the integrated commit
+blocks another submission. The session shows the observed run ID. Resume
+with the original state store to reconcile the reservation. Ambiguous or
+potentially truncated dispatch lists block recovery.

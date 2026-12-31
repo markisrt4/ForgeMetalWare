@@ -15,6 +15,7 @@ from forge_release.preflight import ExistingTag, preflight, revalidate
 from forge_release.provider import GitHub
 from forge_release.qualification import qualification_plan
 from forge_release.release_status import ReleaseStatus
+from forge_release.workflow_identity import candidate_runs, require_run
 
 
 def qualify_and_integrate(
@@ -57,6 +58,10 @@ def qualify_and_integrate(
     if independent and not plan["execution_supported"]:
         raise ValueError("Independent publication and certification must both be ready")
     target, previous = plan["target"], plan["target_revision"]
+    if publishing and previous == sha:
+        existing = unclaimed_publication(provider, plan, independent)
+        if existing:
+            return existing
     evidence = qualification_plan(provider, policy, repo, branch, sha, context=context)
     # Keep the authorized pre-transition plan only for the exact observed fast-forward.
     completed = False
@@ -150,7 +155,8 @@ def qualify_and_integrate(
                     return dict(observed, stage=workflow)
             gate(provider, number, repo, sha, branch, workflow)
             numbers.append(number)
-            save_phase("qualification-progress", plan, approval=token, runs=numbers)
+            if publishing:
+                save_phase("qualification-progress", plan, approval=token, runs=numbers)
             if display:
                 display.mark(workflow, "CACHED PASS" if stage["state"] == "verified" else "PASS")
         require_local(repo, sha)
@@ -198,6 +204,9 @@ def publish_and_certify(
     """Execute the integrated plan with either embedded or separate certification."""
     workflow = plan["publication"]["workflow"]
     certification = plan["certification"]["workflow"]
+    existing = unclaimed_publication(provider, plan, context.contract_source != BUILTIN)
+    if existing:
+        return existing
     if display:
         display.mark(workflow, "RUN")
         display.announce()
@@ -230,3 +239,35 @@ def publish_and_certify(
         display.mark(workflow, stage)
         display.announce()
     return result
+
+
+def unclaimed_publication(provider: GitHub, plan: Record, independent: bool) -> Record | None:
+    """Identify an unreserved dispatch without adopting its authority or replaying it."""
+    rows = candidate_runs(provider, plan, "publication")
+    if not independent:
+        # DevCore also uses this workflow for nonpublishing package checks.
+        rows = [row for row in rows if row["status"] != "completed"]
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise ValueError("Ambiguous hosted publication history")
+    workflow = plan["publication"]["workflow"]
+    number = rows[0]["id"]
+    row = provider.run(number)
+    require_run(
+        row,
+        number,
+        workflow,
+        plan["target"],
+        repository=plan["repository"],
+        repository_id=plan["repository_id"],
+        owner_id=plan["owner_id"],
+        revision=plan["revision"],
+        workflow_id=plan["workflows"][workflow]["id"],
+    )
+    return {
+        "state": "conflict" if row["status"] == "completed" else "pending",
+        "run_id": number,
+        "stage": "publication",
+        "recovery": "Restore the original reservation and repeat release. Do not republish.",
+    }
