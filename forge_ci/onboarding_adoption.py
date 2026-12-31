@@ -73,8 +73,12 @@ def adopt(
     if installer.exists() and INSTALLER in changes:
         original = installer.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
-        if stat.S_IMODE(installer.stat().st_mode) != 0o755:
-            raise ValueError("Unexpected installer permissions")
+        mode = stat.S_IMODE(installer.stat().st_mode)
+        if mode & 0o500 != 0o500 or mode & 0o7022:
+            raise ValueError(
+                f"Unsafe installer permissions {mode:04o}: "
+                "require owner read/execute and no special or group/world write bits"
+            )
         if locked:
             if digest not in consumer.PREVIOUS_INSTALLERS:
                 raise ValueError("Unknown locked installer; manual review required")
