@@ -1,5 +1,11 @@
 """Release severity is limited to completed style checks."""
 
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import Mock
+
 import pytest
 
 from forge_ci.aggregate import stage_outcome
@@ -25,3 +31,33 @@ def test_legacy_formatting() -> None:
     assert effective_severity(config, "release")["formatting"] == "warning"
     with pytest.raises(ValueError):
         effective_severity({"severity": {"security": "warning"}}, "release")
+
+
+@pytest.mark.parametrize(
+    ("branch", "codes", "expected"),
+    [
+        ("release/1", (1, 0, 1), 0),
+        ("release/1", (1, 1, 0), 1),
+        ("release/1", (0, 0, 2), 1),
+        ("feature/test", (1, 0, 1), 1),
+    ],
+)
+def test_hosted_ruff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    branch: str,
+    codes: tuple[int, int, int],
+    expected: int,
+) -> None:
+    """Exercise hosted severity without invoking an external checker."""
+    script = Path(__file__).resolve().parents[1] / "scripts/quality_policy.py"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TARGET_BRANCH", branch)
+    monkeypatch.setattr(sys, "argv", [str(script), "ruff", "/trusted/ruff"])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    (tmp_path / "forge-ci.toml").write_text('[severity]\nlint = "error"\nformatting = "error"\n')
+    runner = Mock(side_effect=[subprocess.CompletedProcess([], code) for code in codes])
+    monkeypatch.setattr(subprocess, "run", runner)
+    assert runpy.run_path(str(script))["main"]() == expected
+    assert "--isolated" in runner.call_args_list[1].args[0]
+    assert "--check" in runner.call_args_list[2].args[0]

@@ -30,3 +30,17 @@ own severity controls. Explicit complexity and module gates remain independent.
 - The Release profile bypasses the incremental stage cache. Signed local
   receipts and equivalent-tree reuse also need the effective severity policy
   and trusted tool versions. Hosted workflow evidence remains revision-bound.
+
+## Hosted selection and receipts
+
+Consumer branch workflows select Release for `release/*` and Full otherwise.
+Manual self-quality review uses Release. Candidate packaging invokes Release
+directly. Trusted workflow code reads tool versions from the engine checkout.
+The draft PR autocorrection workflow keeps its independent pin because its
+checkout contains proposed changes and cannot supply trusted installation code.
+
+A new qualification binds the effective levels, allowed stage names and exit
+codes, mandatory Ruff rules, module policy and tool pins. Existing local receipts
+without that binding require fresh qualification. A warning never substitutes
+for the isolated mandatory Ruff pass. An incompatible tree-equivalent receipt
+also requires a fresh run.

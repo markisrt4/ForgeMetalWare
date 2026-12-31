@@ -45,3 +45,11 @@ def test_unborn_head(tmp_path: Path) -> None:
     source.write_text("clean\n", encoding="utf-8")
     git(tmp_path, "add", "example.txt")
     assert check(tmp_path) == 0
+
+
+def test_conflict_markers_block_advisory_mode(tmp_path: Path) -> None:
+    """Conflict markers are integrity failures even alongside trailing spaces."""
+    git(tmp_path, "init")
+    (tmp_path / "conflict.txt").write_text("<<<<<<< ours\ntext  \n=======\n>>>>>>> theirs\n")
+    git(tmp_path, "add", "conflict.txt")
+    assert check(tmp_path, advisory=True) == 1

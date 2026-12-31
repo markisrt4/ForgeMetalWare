@@ -22,10 +22,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: python -m pip install . ruff==0.17.6 mypy==2.4.1 pytest==9.2.0
-      - run: ruff check forge_ci tests forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
-      - if: always() && !cancelled()
-        run: ruff format --check forge_ci tests forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+      - run: python -m pip install . "ruff==$(python3 -I -B scripts/quality_policy.py version ruff)" "mypy==$(python3 -I -B scripts/quality_policy.py version mypy)" "pytest==$(python3 -I -B scripts/quality_policy.py version pytest)"
+      - name: Check lint and formatting
+        run: |
+          if [[ "$GITHUB_REF_NAME" == release/* ]]; then
+            python -I -B scripts/quality_policy.py ruff "$(command -v ruff)" forge_ci tests forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+          else
+            ruff check forge_ci tests forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+            ruff format --check forge_ci tests forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
+          fi
       - if: always() && !cancelled()
         run: python -m mypy --strict forge_ci forge_ci_engine/check_markdown_links.py forge_ci_engine/check_mermaid_legends.py
       - if: always() && !cancelled()

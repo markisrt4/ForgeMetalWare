@@ -330,7 +330,9 @@ def check_stages(data: Record) -> None:
             else {"Native matrix", "Native formatting", "Native tests"}
         )
         if severity is not None and adapter == "python" and isinstance(rows, list):
-            if any(isinstance(row, list) and row and str(row[0]).startswith("Ruff ") for row in rows):
+            if any(
+                isinstance(row, list) and row and str(row[0]).startswith("Ruff ") for row in rows
+            ):
                 required.update({"Ruff mandatory lint", "Ruff advisory lint", "Ruff formatting"})
         if (
             not isinstance(rows, list)

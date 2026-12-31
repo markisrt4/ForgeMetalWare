@@ -7,7 +7,12 @@ import tomllib
 from pathlib import Path
 
 from forge_ci.aggregate import stage_outcome
-from forge_ci.policy import DEFAULT_MODULE_LIMIT, effective_severity, module_policy, severity_options
+from forge_ci.policy import (
+    DEFAULT_MODULE_LIMIT,
+    effective_severity,
+    module_policy,
+    severity_options,
+)
 from forge_ci.registry import documentation_profile, static_profile
 from forge_ci.static_commands import markdown, mermaid, validator
 from forge_ci.static_policy import verify_registered_policy
@@ -52,9 +57,13 @@ def plan(engine: Path, registry: Path, repository: str, root: Path) -> list[list
         raise ValueError("Unsafe hosted configuration")
     config = tomllib.loads(policy.read_text()) if policy.is_file() else {}
     levels = effective_severity(config, "release")
-    for command in commands:
-        if "forge_ci_engine.check_docstrings" in command or "forge_ci.interface_docs" in command:
-            command.extend(["--severity", *severity_options(levels)])
+    if policy.is_file():
+        for command in commands:
+            if (
+                "forge_ci_engine.check_docstrings" in command
+                or "forge_ci.interface_docs" in command
+            ):
+                command.extend(["--severity", *severity_options(levels)])
     mode, limit = (
         module_policy(config.get("quality", {}))
         if policy.is_file()

@@ -63,7 +63,7 @@ jobs:
         if: github.repository == 'markisrt4/forge-ci' || github.repository == 'markisrt4/forge-devcore'
         run: |
           python -m venv .venv-quality
-          .venv-quality/bin/python -m pip install ruff==0.17.6
+          .venv-quality/bin/python -m pip install "ruff==$(.venv-quality/bin/python -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from forge_ci.policy import TOOL_VERSIONS; print(TOOL_VERSIONS["ruff"])' "$GITHUB_WORKSPACE/validators")"
 
       - name: Check changed files
         env:

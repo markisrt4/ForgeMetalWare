@@ -21,11 +21,15 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install quality tools
-        run: python -m pip install ruff==0.17.6 mypy==2.4.1 pytest==9.2.0
-      - name: Lint
-        run: ruff check forge_ci_engine/check_docstrings.py tests/test_doxygen_fixer.py
-      - name: Format validation
-        run: ruff format --check forge_ci_engine/check_docstrings.py tests/test_doxygen_fixer.py
+        run: python -m pip install "ruff==$(python3 -I -B scripts/quality_policy.py version ruff)" "mypy==$(python3 -I -B scripts/quality_policy.py version mypy)" "pytest==$(python3 -I -B scripts/quality_policy.py version pytest)"
+      - name: Check lint and formatting
+        run: |
+          if [[ "$GITHUB_REF_NAME" == release/* ]]; then
+            python -I -B scripts/quality_policy.py ruff "$(command -v ruff)" forge_ci_engine/check_docstrings.py tests/test_doxygen_fixer.py
+          else
+            ruff check forge_ci_engine/check_docstrings.py tests/test_doxygen_fixer.py
+            ruff format --check forge_ci_engine/check_docstrings.py tests/test_doxygen_fixer.py
+          fi
       - name: Strict typing
         if: '!cancelled()'
         run: mypy --strict forge_ci_engine/check_docstrings.py

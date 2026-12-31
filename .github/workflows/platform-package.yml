@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: python -m pip install -e '.[incremental,parallel,performance]' build ruff==0.17.6 mypy==2.4.1 pytest==9.2.0
+      - run: python -m pip install -e '.[incremental,parallel,performance]' build "ruff==$(python3 -I -B scripts/quality_policy.py version ruff)" "mypy==$(python3 -I -B scripts/quality_policy.py version mypy)" "pytest==$(python3 -I -B scripts/quality_policy.py version pytest)"
       - name: Install native qualification tools
         run: |
           sudo apt-get update

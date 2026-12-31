@@ -25,6 +25,11 @@ def prerequisite(command: list[str], action: str) -> bool:
 MANDATORY_RUFF_RULES = "E9,F821,F822,F823"
 
 
+def mandatory_ruff(targets: list[str]) -> list[str]:
+    """Run correctness checks independently of consumer lint configuration."""
+    return ["ruff", "check", "--isolated", "--no-fix", "--select", MANDATORY_RUFF_RULES, *targets]
+
+
 def stage_outcome(
     command: list[str], result: int, *, warnings: dict[str, int] | None = None
 ) -> str:

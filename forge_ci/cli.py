@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import IO, Any
 
 from forge_ci.aggregate import (
-    MANDATORY_RUFF_RULES,
     diagnostic_ranges,
+    mandatory_ruff,
     prerequisite,
     stage_name,
     stage_outcome,
@@ -1050,17 +1050,7 @@ def _main(
                 and "--fix" not in command
                 and "--select" not in command
             ):
-                lint_plan.append(
-                    [
-                        "ruff",
-                        "check",
-                        "--isolated",
-                        "--no-fix",
-                        "--select",
-                        MANDATORY_RUFF_RULES,
-                        ".",
-                    ]
-                )
+                lint_plan.append(mandatory_ruff(["."]))
         plan = lint_plan
     from forge_ci.ruff_scope import scoped_commands
 

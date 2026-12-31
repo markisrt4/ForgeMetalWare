@@ -96,7 +96,7 @@ def effective_severity(config: dict[str, Any], profile: str) -> dict[str, str]:
 
 def warning_codes(levels: dict[str, str]) -> dict[str, int]:
     """Only completed checks with recognized finding codes may warn."""
-    codes = {}
+    codes: dict[str, int] = {}
     if levels["formatting"] == "warning":
         codes.update({"Ruff formatting": 1, "Native formatting": 3, "Git whitespace": 3})
     if levels["lint"] == "warning":

@@ -17,14 +17,15 @@ def main() -> int:
         print(TOOL_VERSIONS[sys.argv[2]])
         return 0
 
-    from forge_ci.aggregate import MANDATORY_RUFF_RULES, stage_name, stage_outcome
+    from forge_ci.aggregate import mandatory_ruff, stage_name, stage_outcome
     from forge_ci.whitespace import check
 
     config = Path("forge-ci.toml")
     if config.is_symlink():
         raise ValueError("Unsafe hosted configuration")
     settings = tomllib.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    profile = "release" if os.environ["TARGET_BRANCH"].startswith("release/") else "full"
+    branch = os.environ.get("TARGET_BRANCH") or os.environ.get("GITHUB_REF_NAME", "")
+    profile = "release" if branch.startswith("release/") else "full"
     levels = effective_severity(settings, profile)
     warnings = warning_codes(levels)
     if action == "whitespace":
@@ -35,6 +36,7 @@ def main() -> int:
         return result
     if action != "ruff":
         raise ValueError("Unknown hosted policy operation")
+    targets = sys.argv[3:] or ["."]
     commands = [
         [
             "ruff",
@@ -45,12 +47,13 @@ def main() -> int:
             "100",
             "--no-fix",
             "--no-fix-only",
-            ".",
+            "--",
+            *targets,
         ],
-        ["ruff", "check", "--isolated", "--no-fix", "--select", MANDATORY_RUFF_RULES, "."],
+        mandatory_ruff(["--", *targets]),
     ]
     if levels["formatting"] != "disabled":
-        commands.append(["ruff", "format", "--line-length", "100", "--check", "."])
+        commands.append(["ruff", "format", "--line-length", "100", "--check", "--", *targets])
     failed = False
     for command in commands:
         code = subprocess.run([sys.argv[2], *command[1:]], check=False).returncode
