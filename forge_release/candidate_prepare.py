@@ -10,6 +10,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record, profile
 from forge_release.contracts import FILENAME, local_file, validate
 from forge_release.discovery import BUILTIN, resolve
+from forge_release.evidence import fingerprint
 from forge_release.operations import approval
 
 
@@ -192,6 +193,9 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
         "current_version": current,
         "version": version,
         "metadata": [str(path.relative_to(root)) for path in artifacts],
+        "metadata_digest": fingerprint(
+            {str(path.relative_to(root)): list(contents) for path, contents in artifacts.items()}
+        ),
     }
     plan.update(tag=tags[0], target=base)
     if context:
