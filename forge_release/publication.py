@@ -60,8 +60,7 @@ def failed_before_publication(jobs: list[Record]) -> bool:
     for name, conclusion in required.items():
         matches = [step for step in steps if step.get("name") == name]
         if len(matches) != 1 or (
-            matches[0].get("status") != "completed"
-            or matches[0].get("conclusion") != conclusion
+            matches[0].get("status") != "completed" or matches[0].get("conclusion") != conclusion
         ):
             return False
     return True
@@ -76,10 +75,14 @@ def require_unpublished(provider: GitHub, version: str) -> None:
         if target.identity()["full_name"] != target.repository:
             raise ValueError("Publication recovery repository identity mismatch")
         refs = request(f"{target.base}/git/matching-refs/tags/v{version}")
-        if not isinstance(refs, list) or refs or any(
-            row["tag_name"] == f"v{version}" for row in target.releases()
+        if (
+            not isinstance(refs, list)
+            or refs
+            or any(row["tag_name"] == f"v{version}" for row in target.releases())
         ):
-            raise ValueError("Earlier publication may have changed release assets; inspect recovery")
+            raise ValueError(
+                "Earlier publication may have changed release assets; inspect recovery"
+            )
 
 
 def publication_key(
