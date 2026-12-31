@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from contextlib import chdir
+from contextlib import ExitStack, chdir
 from pathlib import Path
 
 from forge_ci.environment import activated_environment
@@ -28,6 +28,7 @@ from forge_ci.publish import Publication, existing_snapshot, git, staging_paths,
 from forge_ci_engine.source_scope import configured_scope
 from forge_core.diagnostic_store import DiagnosticStore
 from forge_core.live_report import LiveReport, StageEvent, active_report
+from forge_core.repository_lock import repository_writer
 
 
 def correct(root: Path, *, native_only: bool = False) -> int:
@@ -110,7 +111,12 @@ def maintain(
     outcome = "BLOCKED"
     qualification = "skipped"
     metrics["publication"] = "not attempted"
+    reservations = ExitStack()
     try:
+        if not dry and not reservations.enter_context(repository_writer(root)):
+            outcome = "DEFERRED"
+            announce("DEFERRED | release or maintenance in progress. Retry when complete.")
+            return 2
         explicit_push = push is True
         config = policy(root, local=local, native_only=native_only)
         if local:
@@ -119,7 +125,15 @@ def maintain(
             push = not dry and config.get("publish") is True
         if (not dry and not config.get("apply")) or (push and (dry or not config.get("publish"))):
             raise ValueError("Maintenance authority denied")
-        sha = git(root, "rev-parse", "HEAD").strip()
+
+        def identity() -> tuple[bytes, bytes]:
+            return (
+                git(root, "rev-parse", "HEAD").strip(),
+                git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(),
+            )
+
+        original_head = identity()
+        sha = original_head[0]
         original = entries(root)
         gitlinks = tuple(name for name, entry in original.items() if entry.mode == b"160000")
         initial = existing_snapshot(root, gitlinks=gitlinks) if local else None
@@ -234,7 +248,7 @@ def maintain(
                 if local
                 else bool(status(root))
             )
-            if changed_during_plan or git(root, "rev-parse", "HEAD").strip() != sha:
+            if changed_during_plan or identity() != original_head:
                 raise ValueError("Checkout changed during correction")
             env = activated_environment(Path(sys.executable))
             env["GIT_INDEX_FILE"] = str(Path(directory) / "index")
@@ -257,7 +271,7 @@ def maintain(
             expected = None
             try:
                 expected = existing_snapshot(root, gitlinks=gitlinks)
-                if expected[1] != planned or git(root, "rev-parse", "HEAD").strip() != sha:
+                if expected[1] != planned or identity() != original_head:
                     expected = None
                     raise ValueError("Candidate differs from planned changes")
                 correction_state = "retained" if local else "pending qualification"
@@ -291,7 +305,7 @@ def maintain(
                 report.phase("Repository maintenance")
                 if (
                     existing_snapshot(root, gitlinks=gitlinks) != expected
-                    or git(root, "rev-parse", "HEAD").strip() != sha
+                    or identity() != original_head
                 ):
                     raise ValueError(f"Qualification failed or checkout changed ({result})")
                 if result:
@@ -310,7 +324,7 @@ def maintain(
                         unchanged = (
                             expected is not None
                             and existing_snapshot(root, gitlinks=gitlinks) == expected
-                            and git(root, "rev-parse", "HEAD").strip() == sha
+                            and identity() == original_head
                         )
                     except (OSError, ValueError):
                         pass
@@ -372,6 +386,7 @@ def maintain(
         announce(f"{outcome} | {type(exc).__name__} | {exc}")
         raise
     finally:
+        reservations.close()
         metrics["outcome"] = outcome
         metrics["qualification"] = qualification
         interactive = report.live is not None

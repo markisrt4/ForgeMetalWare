@@ -206,6 +206,17 @@ def candidate(args: argparse.Namespace) -> Record:
 
 def execute(args: argparse.Namespace) -> Record:
     """Discover product policy only for release planning and execution."""
+    if args.action in {"prepare-release", "prepare-candidate"}:
+        from forge_core.repository_lock import repository_writer
+
+        with repository_writer(Path.cwd()) as acquired:
+            if not acquired:
+                raise ValueError("Release preparation deferred while repository is busy")
+            return _execute(args)
+    return _execute(args)
+
+
+def _execute(args: argparse.Namespace) -> Record:
     from forge_release.contracts import FILENAME
 
     if args.action == "configure-profile":

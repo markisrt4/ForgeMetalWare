@@ -373,3 +373,17 @@ def test_approved_merge(checkout: Path, tmp_path: Path) -> None:
         reconcile(checkout, args, context)
     assert git(checkout, "show", "-s", "--format=%P") == f"{local} {base}"
     assert git(remote, "rev-parse", "candidate") == git(checkout, "rev-parse", "HEAD")
+
+
+def test_writer_interruption(checkout: Path) -> None:
+    """Concurrent maintenance defers and an interrupted release leaves no stale lock."""
+    from forge_core.repository_lock import repository_writer
+
+    with pytest.raises(KeyboardInterrupt):
+        with repository_writer(checkout) as acquired:
+            assert acquired
+            with repository_writer(checkout) as concurrent:
+                assert not concurrent
+            raise KeyboardInterrupt
+    with repository_writer(checkout) as recovered:
+        assert recovered

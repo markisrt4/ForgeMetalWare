@@ -8,6 +8,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
+from forge_core.repository_lock import repository_writer
 from forge_release.candidate_prepare import prepare_candidate, recover_candidate
 from forge_release.consumer_view import ConsumerView
 from forge_release.discovery import BUILTIN, ReleaseContext, command_policy, resolve
@@ -29,6 +30,17 @@ def run_session(
     prompt: Callable[[str], str] = input,
 ) -> Record | None:
     """Replay only an identical challenge in a matching interactive session."""
+    with repository_writer(Path.cwd()) as acquired:
+        if not acquired:
+            raise ValueError("Release deferred while another repository writer is active")
+        return _run_session(args, execute, prompt)
+
+
+def _run_session(
+    args: argparse.Namespace,
+    execute: Callable[[argparse.Namespace], Record],
+    prompt: Callable[[str], str],
+) -> Record | None:
     started = time.monotonic()
     root = Path.cwd()
     guided = interactive(args)
