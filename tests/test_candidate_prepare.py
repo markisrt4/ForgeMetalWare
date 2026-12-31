@@ -153,3 +153,15 @@ def test_shared_manifest_version(checkout: Path) -> None:
     result = prepare_candidate(args, checkout)
     assert "forge_ci/consumer-manifest.json" in result["metadata"]
     assert '"release": "0.12.4"' in manifest.read_text()
+
+
+def test_publication_requires_enrolled_remote(checkout: Path) -> None:
+    """Do not treat local preparation approval as remote publication authority."""
+    args = request()
+    with pytest.raises(ApprovalRequired) as challenge:
+        prepare_candidate(args, checkout)
+    args.approve = challenge.value.token
+    with pytest.raises(ValueError, match="requires an enrolled remote repository"):
+        prepare_candidate(args, checkout, publish=True)
+    assert git(checkout, "branch", "--show-current") == "main"
+    assert not git(checkout, "status", "--porcelain")
