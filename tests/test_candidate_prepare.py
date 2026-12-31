@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -245,3 +246,47 @@ def test_recovery_rejects_remote_conflict(
     with pytest.raises(ValueError, match="Remote candidate branch differs"):
         remote_candidate(checkout, "release/0.12.4", ("v0.12.4",), parent)
     assert git(checkout, "ls-remote", "origin", "refs/heads/release/0.12.4").startswith(advanced)
+
+
+def test_recovery_retries_unchanged_remote(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry only the candidate bound to an unchanged remote snapshot."""
+    parent = git(checkout, "rev-parse", "HEAD")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "push", "origin", "HEAD:refs/heads/main")
+    git(checkout, "switch", "-c", "release/0.12.4")
+    snapshot = remote_candidate(
+        checkout, "release/0.12.4", ("v0.12.4",), parent, "main", "main"
+    )
+    git(checkout, "commit", "--allow-empty", "-m", "Candidate")
+    candidate = git(checkout, "rev-parse", "HEAD")
+    receipt = {
+        "state": "committed",
+        "candidate_revision": candidate,
+        "branch": "release/0.12.4",
+        "revision": parent,
+        "profile": "standalone",
+        "policy_fingerprint": "policy",
+        "contract_digest": "contract",
+        "tag": "v0.12.4",
+        "source_branch": "main",
+        "target": "main",
+        "remote": snapshot,
+    }
+    context = SimpleNamespace(
+        version="0.12.4",
+        policy_fingerprint="policy",
+        contract_digest="contract",
+        contract_source="independent",
+        require_enrollment=lambda: None,
+        verify_files=lambda root: None,
+    )
+    monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: receipt)
+    monkeypatch.setattr("forge_release.candidate_prepare.resolve", lambda *args: context)
+    monkeypatch.setattr("forge_release.candidate_prepare.record", lambda *args: None)
+    recover_candidate(checkout, "example/project", "0.12.4")
+    ref = "refs/heads/release/0.12.4"
+    assert git(checkout, "ls-remote", "--refs", "origin", ref) == f"{candidate}\t{ref}"
