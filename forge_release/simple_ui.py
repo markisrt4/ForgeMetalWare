@@ -139,6 +139,7 @@ def simple_dashboard(args: argparse.Namespace) -> int:
     provider = GitHub(args.repository)
     while True:
         context = resolve(Path.cwd(), args.profile, args.repository)
+        context.require_enrollment()
         args.branch, args.revision = context.source, context.revision
         selected, policy = context.profile_name, context.policy
         version = context.version

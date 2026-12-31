@@ -7,9 +7,11 @@ import re
 import sys
 from pathlib import Path
 
-from forge_core.ecosystem import Record, location, profiles
-from forge_release.discovery import origin, resolve, select_profile
-from forge_release.operations import approval
+from forge_core.ecosystem import Record, location, profile, profiles
+from forge_core.redaction import sanitize
+from forge_release.contracts import FILENAME
+from forge_release.discovery import enrolled, origin, resolve, select_profile
+from forge_release.operations import ApprovalRequired, approval
 from forge_release.registry import valid_repository
 
 
@@ -62,6 +64,7 @@ def configure(args: argparse.Namespace, root: Path) -> Record:
         "qualification": gates,
         "path": str(path),
         "contract": context.contract_digest,
+        "revision": context.revision,
     }
     args.profile = key
     args.distribution = distribution
@@ -72,6 +75,120 @@ def configure(args: argparse.Namespace, root: Path) -> Record:
         f'[repositories."{product}"]\nbranch = "{target}"\nqualification = {json.dumps(gates)}\n'
     )
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with path.open("x", encoding="utf-8") as stream:
+    if directory.resolve() != directory:
+        raise ValueError("Unsafe profile directory")
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
         stream.write(content)
+    configured = resolve(root, key, context.repository)
+    configured.require_enrollment()
+    if (
+        configured.policy.get("distribution") != distribution
+        or configured.revision != context.revision
+        or configured.contract_digest != context.contract_digest
+    ):
+        raise ValueError("Enrollment changed during configuration")
     return dict(plan, state="configured")
+
+
+def distribution_hint(repository: str) -> str:
+    """Suggest only an unambiguous same-owner destination from local profiles."""
+    owner = repository.partition("/")[0]
+    candidates = set()
+    for key in profiles():
+        policy = profile(key)
+        distribution = policy.get("distribution", "")
+        if (
+            policy.get("provider") == "github"
+            and policy.get("owner") == owner
+            and valid_repository(distribution)
+            and distribution.casefold() != repository.casefold()
+        ):
+            candidates.add(distribution)
+    return candidates.pop() if len(candidates) == 1 else ""
+
+
+def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
+    """Resolve local trust before dashboard reads, isolating enrollment approval."""
+    if not interactive(args):
+        return True
+    path = root / FILENAME
+    if args.action == "advanced-dashboard" and not (path.exists() or path.is_symlink()):
+        choose(args, root)
+        return True
+    repo = origin(root)
+    if args.repository and args.repository != repo:
+        if args.action == "advanced-dashboard":
+            choose(args, root)
+            return True
+        raise ValueError("Requested repository differs from Git origin")
+    selected = args.profile or os.getenv("FORGE_PROFILE")
+    if not selected:
+        selected, _ = select_profile(repo, interactive=True)
+    context = None
+    try:
+        context = resolve(root, selected, repo)
+        context.require_enrollment()
+    except ValueError as exc:
+        print(sanitize(f"{repo} ({selected}): {exc}"), file=sys.stderr)
+        choices = {}
+        for key in sorted(profiles()):
+            policy = profile(key)
+            if key == selected or not enrolled(policy, repo):
+                continue
+            try:
+                alternative = resolve(root, key, repo)
+                alternative.require_enrollment()
+            except ValueError:
+                continue
+            choices[key] = alternative
+            print(sanitize(f"{key} / {policy['distribution']}"), file=sys.stderr)
+        if choices:
+            answer = input("Use a compatible profile by name, or Enter to cancel: ").strip()
+            if not answer:
+                return False
+            if answer not in choices:
+                raise ValueError("Choose a listed profile")
+            selected = answer
+            if resolve(root, selected, repo) != choices[selected]:
+                raise ValueError("Selected profile or checkout changed during review")
+        else:
+            if context is None:
+                if selected in profiles():
+                    raise
+                context = resolve(root, "standalone", repo)
+            if enrolled(context.policy, repo):
+                context.require_product_policy()
+            context.verify_files(root)
+            key = input("New local profile name, or Enter to cancel: ").strip()
+            if not key:
+                return False
+            distribution = args.distribution or distribution_hint(repo)
+            if distribution:
+                distribution = input(f"Distribution [{distribution}]: ").strip() or distribution
+            else:
+                distribution = input("Trusted DevCore distribution (owner/repository): ").strip()
+            if not distribution:
+                return False
+            request = argparse.Namespace(
+                **dict(
+                    vars(args),
+                    action="configure-profile",
+                    repository=repo,
+                    profile=key,
+                    distribution=distribution,
+                    approve=None,
+                )
+            )
+            try:
+                configure(request, root)
+            except ApprovalRequired as challenge:
+                print(sanitize(challenge.plan))
+                if input("Create this local enrollment? [y/N] ").strip().lower() != "y":
+                    return False
+                request.approve = challenge.token
+                configure(request, root)
+            selected = key
+    active = resolve(root, selected, repo)
+    active.require_enrollment()
+    args.profile, args.repository = selected, repo
+    return True

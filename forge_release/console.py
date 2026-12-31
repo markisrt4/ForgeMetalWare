@@ -353,7 +353,13 @@ def console(arguments: list[str]) -> int:
         }:
             from forge_release.profile_setup import choose
 
-            choose(args, Path.cwd())
+            if args.action in {"dashboard", "advanced-dashboard"}:
+                from forge_release.profile_setup import dashboard_profile
+
+                if not dashboard_profile(args, Path.cwd()):
+                    return 0
+            else:
+                choose(args, Path.cwd())
         if args.action == "dashboard":
             from forge_release.simple_ui import simple_dashboard
 

@@ -1118,3 +1118,37 @@ def test_hosted_artifact_boundaries(product: Path, monkeypatch: pytest.MonkeyPat
     with pytest.raises(ValueError, match="metadata changed"):
         hosted.publish(provider, plan, payload, 42, "token")
     send.assert_not_called()
+
+
+@pytest.mark.parametrize("accept", [False, True])
+def test_dashboard_enrollment(product: Path, monkeypatch: pytest.MonkeyPatch, accept: bool) -> None:
+    from forge_release import profile_setup
+
+    directory = product.parent / "config/forgemetalware/profiles"
+    existing = directory / "acme.toml"
+    existing.write_text(PROFILE.split("[repositories.widget]")[0])
+    original = existing.read_bytes()
+    monkeypatch.setattr(profile_setup, "interactive", lambda args: not args.approve)
+    answers = iter(["widget", "", "y" if accept else "n"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    args = console.options(["dashboard"])
+    assert profile_setup.dashboard_profile(args, product) is accept
+    assert args.approve is None and existing.read_bytes() == original
+    assert (directory / "widget.toml").exists() is accept
+    if accept:
+        assert args.repository == PRODUCT and args.profile == "widget"
+        context = resolve(product, args.profile, args.repository)
+        context.require_enrollment()
+        assert context.policy["distribution"] == "acme/engine"
+
+
+def test_dashboard_selects_compatible_profile_only_after_review(
+    product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from forge_release import profile_setup
+
+    monkeypatch.setattr(profile_setup, "interactive", lambda _: True)
+    monkeypatch.setattr("builtins.input", lambda _: "acme")
+    args = console.options(["dashboard", "--profile", "standalone"])
+    assert profile_setup.dashboard_profile(args, product)
+    assert args.profile == "acme" and args.approve is None

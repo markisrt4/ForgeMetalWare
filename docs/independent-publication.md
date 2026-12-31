@@ -197,3 +197,19 @@ Pass string inputs `expected_sha`, `version` and `request_id` to both jobs.
 
 No inherited secrets or caller-supplied build commands are required.
 Changing a job layout does not grant automatic retry eligibility.
+
+### Dashboard enrollment
+
+Open `forge-release` at the GitHub checkout root. The dashboard resolves the
+origin, committed release contract, profile and distribution before reading
+hosted release state. Explicit profile selection takes precedence over
+`FORGE_PROFILE` and automatic matching. Select a compatible existing profile
+when prompted. If enrollment is missing, review the new local profile,
+distribution, branch and required workflows. A unique same-owner distribution
+from local profiles is a suggestion only. Confirming creates a private user
+profile and reopens discovery in the same session. Existing profiles are
+never overwritten. Mandatory gates and target conflicts require review.
+
+Press Enter to cancel enrollment. Release approval remains separate.
+Redirected and JSON commands never prompt. Automation can continue to use
+`configure-profile` with its exact approval challenge.

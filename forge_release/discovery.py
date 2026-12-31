@@ -161,6 +161,10 @@ class ReleaseContext:
             raise ValueError(
                 "Select a hosted --profile explicitly listing this product and distribution"
             )
+        self.require_product_policy()
+
+    def require_product_policy(self) -> None:
+        """Never drop existing target or qualification constraints during enrollment."""
         product = self.policy.get("repositories", {}).get(self.repository.partition("/")[2], {})
         if self.contract_source != BUILTIN:
             if product.get("branch", self.contract["target"]) != self.contract["target"]:
