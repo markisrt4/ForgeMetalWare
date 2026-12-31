@@ -67,14 +67,39 @@ def test_version_transition_continues_session(
     monkeypatch.setattr(session, "Progress", Mock(return_value=progress))
     continuation = Mock(return_value={"state": "completed"})
     monkeypatch.setattr(session, "_continue", continuation)
+    reconcile = Mock()
+    monkeypatch.setattr(session, "reconcile_environment", reconcile)
     execute = Mock()
     result = session.run_session(args, execute, lambda message: "y" if approved else "n")
     if approved:
         assert result == {"state": "completed"}
         assert calls == [None, challenge.token]
+        reconcile.assert_called_once_with(Path.cwd(), context)
         continuation.assert_called_once()
         assert continuation.call_args.args[0].revision == context.revision
     else:
         assert result is None
         assert calls == [None]
+        reconcile.assert_not_called()
         continuation.assert_not_called()
+
+
+@pytest.mark.parametrize("stale", [True, False])
+def test_candidate_environment_reconciliation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stale: bool
+) -> None:
+    """Reuse provisioning only when the candidate environment is stale."""
+    bootstrap = tmp_path / "forge_ci/bootstrap.py"
+    bootstrap.parent.mkdir()
+    bootstrap.touch()
+    context = Mock(contract_source=session.BUILTIN)
+    python = tmp_path / ".venv-quality/bin/python"
+    monkeypatch.setattr(session, "quality_python", lambda root: python)
+    run = Mock(side_effect=[Mock(returncode=1), Mock(), Mock()] if stale else [Mock(returncode=0)])
+    monkeypatch.setattr(session.subprocess, "run", run)
+    session.reconcile_environment(tmp_path, context)
+    assert run.call_count == (3 if stale else 1)
+    assert context.recheck.call_count == 2
+    if stale:
+        assert run.call_args_list[1].args[0][1:] == ["-m", "forge_ci.bootstrap"]
+        assert run.call_args_list[2].kwargs["check"] is True

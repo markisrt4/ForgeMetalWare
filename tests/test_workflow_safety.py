@@ -184,14 +184,32 @@ def test_empty_extras_provisioning():
     assert 'str(verifier), "check", *flags' in action
 
 
-def test_release_preflight_precedes_publication():
-    """Reject policy drift before publishing either distribution."""
+def test_release_publication_precedes_consumer_preflight():
+    """Keep producer publication independent of consumer rollout failures."""
     workflow = WORKFLOW.with_name("package-release.yml").read_text()
-    preflight = workflow.index("bash development/preflight_release_consumers.sh")
+    publication, certification = workflow.split("\n  certify:\n", 1)
+    assert "needs: publish" in certification
+    producer_steps = (
+        "hosted_artifacts.py candidate",
+        "Bind CLI approval to the exact revision and assets",
+        "Check distribution credentials",
+        "bash development/publish_distribution.sh private",
+        "bash development/publish_distribution.sh public",
+        "Record verified publication",
+    )
+    offsets = [publication.index(step) for step in producer_steps]
+    assert offsets == sorted(offsets)
+    consumer_steps = (
+        "bash development/preflight_release_consumers.sh",
+        "bash development/configure_release_ssh.sh",
+        "bash development/sync_release_pins.sh",
+        "bash development/validate_release_consumers.sh",
+    )
+    assert all(step not in publication for step in consumer_steps)
+    offsets = [certification.index(step) for step in consumer_steps]
+    assert offsets == sorted(offsets)
+    assert certification.index("hosted_artifacts.py candidate") < offsets[0]
     publish = WORKFLOW.parents[2] / "development/publish_distribution.sh"
-    assert preflight < workflow.index("bash development/publish_distribution.sh private")
-    assert workflow.index("hosted_artifacts.py candidate") < preflight
-    assert "bash development/publish_distribution.sh public" in workflow
     script = publish.read_text()
     assert script.index("git/matching-refs") < script.index("gh release create")
     assert "verify_release_copy" in script and "gh release upload" not in script

@@ -52,4 +52,5 @@ python -m forge_release.artifact_metadata "$out" "$revision"
     sha256sum -c SHA256SUMS
 )
 printf '%s\n' "$revision" > "$out/REVISION"
+python -c 'import sys, tomllib; from pathlib import Path; from forge_release.cli import verify_candidate; verify_candidate(Path(sys.argv[1]), tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"], sys.argv[2])' "$out" "$revision"
 printf 'Validated package: %s (%s)\n' "$out" "$revision"

@@ -42,7 +42,17 @@ def local_command(root: Path, arguments: list[str]) -> int:
         raise ValueError("Select --run forge-ci or --run forge-release")
     python = quality_python(root)
     env = local_environment(python)
-    verify_local(root, python, env)
+    try:
+        verify_local(root, python, env)
+    except subprocess.CalledProcessError:
+        if arguments[:2] != ["forge-release", "release"]:
+            raise
+        # A prepared release may have advanced the checkout version before
+        # the previous session could refresh its dedicated environment.
+        bootstrap(root)
+        python = quality_python(root)
+        env = local_environment(python)
+        verify_local(root, python, env)
     command = [str(python), "-I", "-m", modules[arguments[0]], *arguments[1:]]
     if os.name == "posix":
         # Keep a single foreground terminal owner through cancellation and rollback.

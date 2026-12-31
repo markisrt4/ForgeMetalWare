@@ -11,8 +11,8 @@ from forge_core.ecosystem import Record
 from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
-from forge_release.consumer_view import relation
 from forge_release.consumer_progress import ConsumerProgress, certification_anchor
+from forge_release.consumer_view import relation
 from forge_release.evidence import database, fingerprint, record, require_local, tooling
 from forge_release.provider import Provider, dispatch_inputs
 from forge_release.release_status import ReleaseStatus

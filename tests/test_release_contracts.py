@@ -10,11 +10,11 @@ from unittest.mock import Mock
 import pytest
 
 from forge_release import console, discovery
-from forge_release.session import run_session
 from forge_release.contracts import FILENAME, validate
 from forge_release.discovery import BUILTIN, resolve, select_profile
 from forge_release.operations import ApprovalRequired, approval
 from forge_release.preflight import preflight
+from forge_release.session import run_session
 
 PRODUCT = "acme/widget"
 TARGET = "b" * 40

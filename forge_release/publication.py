@@ -36,6 +36,65 @@ def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
     return matches
 
 
+def failed_before_publication(jobs: list[Record]) -> bool:
+    """Recognize known failures before any publication mutation."""
+    expected = {"package / candidate": "success", "publish": "failure", "certify": "skipped"}
+    if (
+        len(jobs) != len(expected)
+        or any(
+            job.get("status") != "completed"
+            or expected.get(str(job.get("name"))) != job.get("conclusion")
+            for job in jobs
+        )
+        or {job.get("name") for job in jobs} != set(expected)
+    ):
+        return False
+    publish = next(job for job in jobs if job["name"] == "publish")
+    steps = publish.get("steps", [])
+    failures = {
+        "Require the closed package and revision before reading checksums",
+        "Check distribution credentials",
+    }
+    failed = [
+        step
+        for step in steps
+        if step.get("name") in failures and step.get("conclusion") == "failure"
+    ]
+    if len(failed) != 1 or failed[0].get("status") != "completed":
+        return False
+    required = {
+        "Publish verified release": "skipped",
+        "Publish public distribution": "skipped",
+        "Synchronize registered version pins": "skipped",
+    }
+    for name, conclusion in required.items():
+        matches = [step for step in steps if step.get("name") == name]
+        if len(matches) != 1 or (
+            matches[0].get("status") != "completed" or matches[0].get("conclusion") != conclusion
+        ):
+            return False
+    return True
+
+
+def require_unpublished(provider: GitHub, version: str) -> None:
+    """Require readable, conflict-free private and configured public inventories."""
+    identity = provider.identity()
+    settings = provider.action_settings("variables", identity["owner"]["type"])
+    distribution = GitHub(settings["FORGE_CI_DIST_REPOSITORY"])
+    for target in (provider, distribution):
+        if target.identity()["full_name"] != target.repository:
+            raise ValueError("Publication recovery repository identity mismatch")
+        refs = request(f"{target.base}/git/matching-refs/tags/v{version}")
+        if (
+            not isinstance(refs, list)
+            or refs
+            or any(row["tag_name"] == f"v{version}" for row in target.releases())
+        ):
+            raise ValueError(
+                "Earlier publication may have changed release assets; inspect recovery"
+            )
+
+
 def publication_key(
     store: SQLiteExecutionStore, provider: GitHub, key: ExecutionKey
 ) -> ExecutionKey:
@@ -84,9 +143,11 @@ def publication_key(
             )
             or {job.get("name") for job in jobs} != set(expected)
         ):
-            raise ValueError(
-                "Earlier publication may have changed release assets; inspect recovery"
-            )
+            if run.get("run_attempt") != 1 or not failed_before_publication(jobs):
+                raise ValueError(
+                    "Earlier publication may have changed release assets; inspect recovery"
+                )
+            require_unpublished(provider, key.sha)
     if len(reusable) > 1:
         raise ValueError("Multiple matching publication receipts; inspect recovery")
     return reusable[0] if reusable else key
@@ -284,10 +345,26 @@ def finish_publication(
             progress_stage("Publication", "PASS")
             progress_stage("Certification")
         if report["publish"] == "verified" and report["certify"] != "verified":
-            observed["recovery"] = (
-                f"Preserve published assets. Use resume-certification --version {report['version']} "
-                f"--run {number} with the original profile."
+            jobs = provider.jobs(number)
+            synchronized = any(
+                step.get("name") == "Synchronize registered version pins"
+                and step.get("status") == "completed"
+                and step.get("conclusion") == "success"
+                for job in jobs
+                if job.get("name") in {"publish", "certify"}
+                for step in job.get("steps", [])
             )
+            if synchronized:
+                observed["recovery"] = (
+                    f"Preserve published assets. Use resume-certification --version "
+                    f"{report['version']} --run {number} with the original profile."
+                )
+            else:
+                observed["recovery"] = (
+                    "Preserve published assets. Consumer synchronization is incomplete. "
+                    "Use full rollout recovery (resume-release.yml, certification_only=false) "
+                    f"for version {report['version']} and original run {number}."
+                )
     result = dict(report, **observed)
     result.update(certification=report.get("certify", "pending"), certification_run=number)
     record("publication", provider.repository, result)
