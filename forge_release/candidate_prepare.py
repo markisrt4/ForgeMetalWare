@@ -271,7 +271,9 @@ def publish_candidate(root: Path, receipt: Record) -> None:
     candidate = receipt["candidate_revision"]
     remote = receipt["remote"]
     lease = (
-        receipt["revision"] if any(line.endswith(f"\t{ref}") for line in remote.splitlines()) else ""
+        receipt["revision"]
+        if any(line.endswith(f"\t{ref}") for line in remote.splitlines())
+        else ""
     )
     git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
     if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
@@ -335,7 +337,12 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
                 else (receipt["tag"],)
             )
             remote = remote_candidate(
-                root, receipt["branch"], tags, candidate, receipt["source_branch"], receipt["target"]
+                root,
+                receipt["branch"],
+                tags,
+                candidate,
+                receipt["source_branch"],
+                receipt["target"],
             )
             if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
                 raise ValueError("Candidate recovery remote state changed")
