@@ -90,7 +90,26 @@ def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
         raise ValueError("Invalid distribution repository")
     state = snapshot(readonly=True)
     limits = requirements(policy.get("platform", {}))
-    version = args.version or limits.get("exact") or state["channels"].get(limits["channel"])
+    installed = state["channels"].get(limits["channel"])
+    args.installed_runtime_version = installed
+    version = args.version or limits.get("exact")
+    if not version and not getattr(args, "offline", None) and limits["channel"] == "stable":
+        try:
+            number, digest = published_pin(args.distribution, None)
+        except (OSError, ValueError) as exc:
+            args.pin_error = str(exc)
+            return
+        if not compatible(number, limits):
+            raise ValueError("Choose a --version compatible with the selected platform profile")
+        if args.manifest_sha256 and args.manifest_sha256 != digest:
+            raise ValueError("Manifest conflicts with published release evidence")
+        args.version, args.manifest_sha256 = number, digest
+        args.pin_source = "GitHub release asset digest"
+        release_pin(args)
+        return
+    version = version or installed
+    if version and not compatible(version, limits):
+        raise ValueError("Choose a --version compatible with the selected platform profile")
     if version and version in state["versions"]:
         receipt = resolve(state, requirements(policy.get("platform", {}), {"exact": version}))
         args.version = version
@@ -282,6 +301,7 @@ def run(
             if args.version and args.manifest_sha256 and args.distribution:
                 plan["release_pin"] = release_pin(args)
                 plan["pin_source"] = args.pin_source
+                plan["installed_runtime_version"] = getattr(args, "installed_runtime_version", None)
             else:
                 missing = [
                     "--" + key.replace("_", "-")
