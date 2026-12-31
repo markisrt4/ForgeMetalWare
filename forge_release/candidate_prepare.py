@@ -228,6 +228,8 @@ def prepare_candidate(
         raise ValueError("Checkout changed during candidate preparation")
     if remote_state() != remote or git(root, "tag", "--list", *tags):
         raise ValueError("Remote candidate changed after approval")
+    if publish:
+        record("candidate-publication", f"{args.repository}@{version}", dict(plan, state="authorized"))
     if branch != expected:
         git(root, "switch", "-c", expected)
     try:
@@ -283,6 +285,8 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
     """Reconcile an authenticated candidate publication without replaying preparation."""
     scope = f"{repository}@{version}"
     receipt = latest("candidate-publication", scope, authenticated_only=True)
+    if receipt.get("state") == "authorized":
+        raise ValueError("Interrupted candidate preparation requires review of the authorized metadata")
     if receipt.get("state") != "committed":
         return
     candidate = receipt["candidate_revision"]
