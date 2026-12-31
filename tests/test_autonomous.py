@@ -758,3 +758,15 @@ def test_equivalent_qualification(repo: Path, monkeypatch: pytest.MonkeyPatch) -
     evidence.record("validation", scope, dict(original, issued=0))
     with pytest.raises(ValueError, match="untrusted"):
         evidence.require_local(name, sha, root=repo)
+
+
+def test_legacy_receipt_exact_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Missing tree metadata can never authorize a different revision."""
+    monkeypatch.setattr(evidence, "check_stages", Mock())
+    legacy = {"revision": "a" * 40, "issued": evidence.time.time(), "state": "verified"}
+    expected = {"revision": "a" * 40, "tree": "b" * 40}
+    evidence.verify(legacy, expected)
+    with pytest.raises(ValueError, match="revision"):
+        evidence.verify(legacy, dict(expected, revision="c" * 40))
+    with pytest.raises(ValueError, match="tree"):
+        evidence.verify(dict(legacy, derived_from="d" * 40), expected)

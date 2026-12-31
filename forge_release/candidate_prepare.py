@@ -172,11 +172,14 @@ def prepare_candidate(args: argparse.Namespace, root: Path, *, publish: bool = F
             root, expected, tags, revision, branch if context else "", base if context else ""
         )
 
+    target_revision = ""
     if context:
         from forge_release.ancestry import reconcile
 
-        reconcile(root, args, context)
+        target_revision = reconcile(root, args, context)
     remote = remote_state()
+    if context and f"{target_revision}\trefs/heads/{base}" not in remote.splitlines():
+        raise ValueError("Integration target moved during candidate planning")
     updated = update_version(original, key, current, version)
     artifacts = {manifest: (original, updated)}
     shared = root / "forge_ci/consumer-manifest.json"

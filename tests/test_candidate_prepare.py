@@ -337,7 +337,8 @@ def test_recovery_reconstructs_committed_receipt(
         assert not observations
 
 
-def test_approved_merge(checkout: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("drift", ["none", "dirty", "target"])
+def test_approved_merge(checkout: Path, tmp_path: Path, drift: str) -> None:
     """Only an exact approval can publish both parents and advance the checkout."""
     from unittest.mock import Mock
 
@@ -369,6 +370,23 @@ def test_approved_merge(checkout: Path, tmp_path: Path) -> None:
         reconcile(checkout, args, context)
     assert git(checkout, "rev-parse", "HEAD") == local
     args.approve = challenge.value.token
+    if drift == "dirty":
+        (checkout / "external").write_text("preserve")
+        with pytest.raises(ValueError, match="clean checkout"):
+            reconcile(checkout, args, context)
+        assert (checkout / "external").read_text() == "preserve"
+        assert git(remote, "rev-parse", "candidate") == local
+        return
+    if drift == "target":
+        git(checkout, "switch", "main")
+        git(checkout, "commit", "--allow-empty", "-m", "concurrent target change")
+        git(checkout, "push", "origin", "main")
+        git(checkout, "switch", "candidate")
+        with pytest.raises(ApprovalRequired) as changed:
+            reconcile(checkout, args, context)
+        assert changed.value.token != args.approve
+        assert git(remote, "rev-parse", "candidate") == local
+        return
     with pytest.raises(ValueError, match="fresh release plan"):
         reconcile(checkout, args, context)
     assert git(checkout, "show", "-s", "--format=%P") == f"{local} {base}"

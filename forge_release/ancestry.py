@@ -15,7 +15,7 @@ class ReconciliationRequired(ValueError):
     """Hosted ancestry differs from the local release plan."""
 
 
-def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> None:
+def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> str:
     """Require separate authorization and rediscovery for every revision transition."""
     source, local = context.source, context.revision
     target = context.contract["target"]
@@ -31,7 +31,9 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
             raise ValueError("Release synchronization requires one matching push destination")
         rows = git(root, "ls-remote", "--refs", "origin", *sorted(refs))
         heads = {ref: sha for sha, ref in (line.split() for line in rows.splitlines())}
-        if heads.keys() != refs or any(not re.fullmatch("[a-f0-9]{40}", s) for s in heads.values()):
+        if heads.keys() != refs or any(
+            not re.fullmatch("[a-f0-9]{40}", s) for s in heads.values()
+        ):
             raise ValueError("Missing or invalid remote source or target")
         return heads
 
@@ -60,7 +62,7 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
         second = local
         common = read("merge-base", remote, second)
     if local == remote and common == base:
-        return
+        return base
     merge = common not in {remote, second}
     revision = second if common == remote else remote
     if merge:
@@ -98,6 +100,8 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
             "commit-tree", tree, "-p", remote, "-p", second, "-m", f"Reconcile {source}"
         )
     if push:
+        if snapshot() != heads or read("merge-base", remote, revision) != remote:
+            raise ValueError("Unsafe source update")
         read("push", "--no-follow-tags", "origin", f"{revision}:{ref}")
         heads[ref] = revision
     if snapshot() != heads:
