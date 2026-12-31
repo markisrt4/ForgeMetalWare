@@ -231,8 +231,8 @@ def run(
 ) -> tuple[Plan | list[Plan], int]:
     """Plan all targets first, then apply approved changes in one rollback scope."""
     targets = args.repository
-    if args.use_gh_auth and not args.preflight:
-        raise ValueError("--use-gh-auth requires --preflight")
+    if args.use_gh_auth and not (args.preflight or args.apply):
+        raise ValueError("--use-gh-auth requires --preflight or --apply")
     if len(targets) > 1 and (args.checkout or args.assessment_checkout):
         raise ValueError("Use --checkout-root for multiple repositories")
     if args.checkout and args.checkout_root:
