@@ -10,7 +10,7 @@ from pathlib import Path
 from forge_core.ecosystem import Record, profile
 from forge_release.contracts import FILENAME, local_file, validate
 from forge_release.discovery import BUILTIN, resolve
-from forge_release.evidence import fingerprint
+from forge_release.evidence import fingerprint, record
 from forge_release.operations import approval
 
 
@@ -266,10 +266,14 @@ def prepare_candidate(
                 raise ValueError("Committed candidate metadata differs from approval")
         if remote_state() != remote:
             raise ValueError("Remote candidate changed before publication")
+        scope = f"{args.repository}@{version}"
+        receipt = dict(plan, candidate_revision=candidate)
+        record("candidate-publication", scope, dict(receipt, state="committed"))
         ref = f"refs/heads/{expected}"
         lease = revision if any(line.endswith(f"\t{ref}") for line in remote.splitlines()) else ""
         git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
         if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
             raise ValueError("Candidate publication could not be verified")
+        record("candidate-publication", scope, dict(receipt, state="published"))
         return dict(plan, state="published", candidate_revision=candidate)
     return dict(plan, state="prepared")
