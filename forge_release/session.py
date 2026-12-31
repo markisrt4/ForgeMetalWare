@@ -7,9 +7,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from forge_ci.environment import quality_python
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
+from forge_core.quality_environment import quality_python
 from forge_core.redaction import sanitize
 from forge_release.candidate_prepare import prepare_candidate, recover_candidate
 from forge_release.consumer_view import ConsumerView
