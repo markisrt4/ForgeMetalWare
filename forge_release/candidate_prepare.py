@@ -286,7 +286,26 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
     scope = f"{repository}@{version}"
     receipt = latest("candidate-publication", scope, authenticated_only=True)
     if receipt.get("state") == "authorized":
-        raise ValueError("Interrupted candidate preparation requires review of the authorized metadata")
+        candidate = git(root, "rev-parse", "HEAD")
+        if (
+            git(root, "status", "--porcelain", "--untracked-files=all")
+            or git(root, "branch", "--show-current") != receipt["branch"]
+            or git(root, "rev-list", "--parents", "-n", "1", candidate)
+            != f"{candidate} {receipt['revision']}"
+        ):
+            raise ValueError("Interrupted candidate preparation requires checkout reconciliation")
+        changed = git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", candidate)
+        if set(changed.splitlines()) != set(receipt["metadata"]):
+            raise ValueError("Interrupted candidate contains unexpected changes")
+        for path, contents in receipt["metadata_changes"].items():
+            for revision, key in ((receipt["revision"], "before"), (candidate, "after")):
+                committed = subprocess.check_output(
+                    ["git", "show", f"{revision}:{path}"], cwd=root, timeout=30
+                )
+                if committed != contents[key].encode("utf-8"):
+                    raise ValueError("Interrupted candidate metadata differs from approval")
+        receipt = dict(receipt, state="committed", candidate_revision=candidate)
+        record("candidate-publication", scope, receipt)
     if receipt.get("state") != "committed":
         return
     candidate = receipt["candidate_revision"]
