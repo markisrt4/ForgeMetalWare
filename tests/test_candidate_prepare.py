@@ -193,3 +193,34 @@ def test_recovery_rejects_changed_checkout(
     with pytest.raises(ValueError, match="requires checkout reconciliation"):
         recover_candidate(checkout, "example/project", "0.12.3")
     assert not git(checkout, "status", "--porcelain")
+
+
+def test_recovery_reconciles_successful_push(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recognize a published candidate without repeating the push."""
+    parent = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "switch", "-c", "release/0.12.4")
+    git(checkout, "commit", "--allow-empty", "-m", "Candidate")
+    candidate = git(checkout, "rev-parse", "HEAD")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "push", "origin", "HEAD:refs/heads/release/0.12.4")
+    receipt = {
+        "state": "committed",
+        "candidate_revision": candidate,
+        "branch": "release/0.12.4",
+        "revision": parent,
+    }
+    monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: receipt)
+    observations: list[str] = []
+
+    def capture(kind: str, scope: str, data: dict[str, str]) -> None:
+        assert kind == "candidate-publication"
+        assert scope == "example/project@0.12.4"
+        observations.append(data["state"])
+
+    monkeypatch.setattr("forge_release.candidate_prepare.record", capture)
+    recover_candidate(checkout, "example/project", "0.12.4")
+    assert observations == ["published"]
