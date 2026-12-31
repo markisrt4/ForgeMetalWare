@@ -16,9 +16,11 @@ from forge_ci.onboarding_apply import verify_checkout
 from forge_ci.onboarding_enrollment import enrollment, propose, validate_branch
 from forge_ci.onboarding_preflight import preflight
 from forge_ci.registry import valid_repository
-from forge_core.ecosystem import profile, requirements
+from forge_core.ecosystem import compatible, profile, requirements
 from forge_core.platform import resolve, snapshot
-from forge_release.discovery import git, origin
+from forge_release.discovery import git, origin, select_profile
+from forge_release.evidence import latest
+from forge_release.onboarding_release import published_pin
 
 Plan = dict[str, Any]
 
@@ -34,15 +36,24 @@ def release_pin(args: argparse.Namespace) -> dict[str, str]:
     return pin
 
 
-def defaults(args: argparse.Namespace) -> None:
+def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
     """Select a trusted profile and installed receipt, never consumer-supplied hashes."""
+    args.pin_source = "explicit"
     if args.distribution and args.version and args.manifest_sha256:
         release_pin(args)
         return
-    policy = profile()
-    args.distribution = args.distribution or policy.get("distribution")
+    if root and (root / ".git").exists():
+        _, policy = select_profile(origin(root))
+    else:
+        policy = profile()
+    args.distribution = (
+        args.distribution or os.getenv("FORGE_CI_DIST_REPOSITORY")
+        or policy.get("onboarding_distribution") or policy.get("distribution")
+    )
     if not args.distribution:
         return
+    if not valid_repository(args.distribution):
+        raise ValueError("Invalid distribution repository")
     state = snapshot(readonly=True)
     limits = requirements(policy.get("platform", {}))
     version = args.version or limits.get("exact") or state["channels"].get(limits["channel"])
@@ -52,7 +63,45 @@ def defaults(args: argparse.Namespace) -> None:
         if args.manifest_sha256 and args.manifest_sha256 != receipt["digest"]:
             raise ValueError("Manifest conflicts with trusted runtime receipt")
         args.manifest_sha256 = receipt["digest"]
+        args.pin_source = "installed runtime receipt"
         release_pin(args)
+        return
+    if not version and policy.get("onboarding_distribution") == args.distribution:
+        publication = latest("publication", policy["distribution"], authenticated_only=True)
+        if publication.get("publish") == "verified" and publication.get("state") == "verified":
+            version = publication["version"]
+    args.version = version
+    if version:
+        from forge_release.product_publication import publication_scope
+
+        verified = latest(
+            "product-verified", publication_scope(args.distribution, version), authenticated_only=True
+        )
+        if verified:
+            checksums = verified["checksums"]
+            if checksums["file"] != "SHA256SUMS" or verified["provenance"]["verified"] is not True:
+                raise ValueError("Invalid release evidence")
+            if args.manifest_sha256 and args.manifest_sha256 != checksums["sha256"]:
+                raise ValueError("Conflicting release evidence")
+            args.manifest_sha256 = checksums["sha256"]
+            args.pin_source = "authenticated release receipt"
+    if args.version and args.manifest_sha256:
+        release_pin(args)
+        return
+    if getattr(args, "offline", None):
+        return
+    try:
+        number, digest = published_pin(args.distribution, version)
+    except OSError as exc:
+        args.pin_error = str(exc)
+        return
+    if not compatible(number, limits):
+        raise ValueError("Choose a --version compatible with the selected platform profile")
+    if args.manifest_sha256 and args.manifest_sha256 != digest:
+        raise ValueError("Manifest conflicts with published release evidence")
+    args.version, args.manifest_sha256 = number, digest
+    args.pin_source = "GitHub release asset digest"
+    release_pin(args)
 
 
 def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
@@ -135,9 +184,8 @@ def run(
         if any(target.split("/")[0].casefold() != owner for target in targets):
             raise ValueError("Consumer must belong to the registry owner")
     explicit_templates = bool(args.version or args.distribution)
-    defaults(args)
-    if explicit_templates and not (args.version and args.distribution):
-        raise ValueError("Templates require a trusted distribution and version")
+    if not args.preflight:
+        defaults(args, root)
     registry = root / "repositories.toml"
     entries: dict[str, Plan] = {}
     plans: list[Plan] = []
@@ -192,8 +240,16 @@ def run(
                 )
             if args.version and args.manifest_sha256 and args.distribution:
                 plan["release_pin"] = release_pin(args)
+                plan["pin_source"] = args.pin_source
             else:
-                plan["pin_required"] = "Supply an independent distribution, version and manifest SHA256"
+                missing = [
+                    "--" + key.replace("_", "-")
+                    for key in ("distribution", "version", "manifest_sha256")
+                    if not getattr(args, key)
+                ]
+                plan["pin_required"] = "Supply " + ", ".join(missing)
+                if getattr(args, "pin_error", None):
+                    plan["pin_required"] += f" ({args.pin_error})"
             if path and (args.adopt or args.checkout or not args.apply):
                 if "release_pin" in plan and "proposed_files" in plan:
                     if args.apply:

@@ -41,3 +41,25 @@ def test_offline_requires_regular_pinned_assets(tmp_path: Path) -> None:
     wheel.symlink_to(bootstrap)
     with pytest.raises(ValueError, match="Unsafe"):
         verify_release("example/tool", "0.12.12", manifest=pin, offline=tmp_path)
+
+
+def test_published_manifest(monkeypatch) -> None:
+    """Use the provider digest for the manifest, never the wheel or consumer hash."""
+    from forge_release import provider
+    from forge_release.onboarding_release import published_pin
+
+    assets = [
+        {"name": name, "state": "uploaded", "digest": "sha256:" + digest * 64}
+        for name, digest in [
+            ("forge_ci-1.2.3-py3-none-any.whl", "a"), ("bootstrap_quality.sh", "b"),
+            ("SHA256SUMS", "c"),
+        ]
+    ]
+    release = dict(tag_name="v1.2.3", draft=False, prerelease=False, published_at="now", assets=assets)
+    monkeypatch.setattr(provider, "request", lambda endpoint: release)
+    assert published_pin("owner/dist", None) == ("1.2.3", "c" * 64)
+    with pytest.raises(ValueError):
+        published_pin("owner/dist", "1.2.4")
+    assets[2]["name"] = assets[1]["name"]
+    with pytest.raises(ValueError):
+        published_pin("owner/dist", None)

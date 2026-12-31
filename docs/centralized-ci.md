@@ -382,3 +382,10 @@ Onboarding reads the local adoption branch and HEAD without switching branches.
 A matching checkout supplies the default qualification branch. An explicit
 `--branch` overrides that choice. Adoption requires an attached branch and
 the exact qualification commit. Resolve any mismatch manually before applying.
+
+The engine origin selects the release profile. The TechForge profile names
+the public distribution separately from the source repository. Installed
+receipts, authenticated publication records and stable GitHub asset metadata
+can supply missing pins. The provider digest must identify SHA256SUMS.
+Apply independently verifies the downloaded manifest, wheel and bootstrap.
+Offline adoption needs local evidence or explicit pins.

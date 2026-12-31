@@ -38,11 +38,30 @@ def reserve(token: str) -> None:
             raise ValueError("Operation already requested. Inspect current status")
 
 
+_RECEIPTS = {"publication", "product-approval", "product-publication", "product-verified"}
+
+
+def receipt_signature(kind: str, scope: str, body: Record, key: bytes) -> str:
+    """Prevent replay across repositories, versions or observation kinds."""
+    return signature({"kind": kind, "scope": scope, "body": body}, key)
+
+
 def record(kind: str, scope: str, data: Record) -> None:
     """Append observations without overwriting failures."""
     body = dict(data, observed=time.time())
+    if kind in _RECEIPTS:
+        body["_authenticated"] = True
     with closing(database()) as db, db:
         db.execute("INSERT INTO observations VALUES(?,?,?)", (kind, scope, json.dumps(body)))
+        if kind in _RECEIPTS:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS receipt_heads "
+                "(kind TEXT, scope TEXT, seal TEXT NOT NULL, PRIMARY KEY(kind, scope))"
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO receipt_heads VALUES(?,?,?)",
+                (kind, scope, receipt_signature(kind, scope, body, secret())),
+            )
 
 
 def existing_database() -> sqlite3.Connection | None:
@@ -55,17 +74,33 @@ def existing_database() -> sqlite3.Connection | None:
     return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=10)
 
 
-def latest(kind: str, scope: str) -> Record:
+def latest(kind: str, scope: str, *, authenticated_only: bool = False) -> Record:
     """Retrieve the most recent observation for one exact scope."""
     connection = existing_database()
     if connection is None:
         return {}
     with closing(connection) as db:
+        db.execute("BEGIN")
         row = db.execute(
             "SELECT body FROM observations WHERE kind=? AND scope=? ORDER BY rowid DESC LIMIT 1",
             (kind, scope),
         ).fetchone()
-        return dict(json.loads(row[0])) if row else {}
+        body = dict(json.loads(row[0])) if row else {}
+        authenticated = False
+        if kind in _RECEIPTS and db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_heads'"
+        ).fetchone():
+            head = db.execute(
+                "SELECT seal FROM receipt_heads WHERE kind=? AND scope=?", (kind, scope)
+            ).fetchone()
+            if head:
+                key = secret(location() / "qualification.key")
+                if not hmac.compare_digest(head[0], receipt_signature(kind, scope, body, key)):
+                    raise ValueError("Release receipt authentication failed")
+                authenticated = True
+        if kind in _RECEIPTS and body.pop("_authenticated", False) and not authenticated:
+            raise ValueError("Missing authenticated release receipt")
+        return body if authenticated or not authenticated_only else {}
 
 
 def fingerprint(data: Record) -> str:

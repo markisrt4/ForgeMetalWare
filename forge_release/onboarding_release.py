@@ -24,6 +24,8 @@ def verify_checksums(directory: Path, version: str, *, manifest: str | None = No
         if name in entries:
             raise ValueError("Duplicate release checksum entry")
         entries[name] = digest
+    if set(entries) != expected:
+        raise ValueError("Unexpected release checksum inventory")
     for name in sorted(expected):
         with (directory / name).open("rb") as stream:
             actual = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -83,3 +85,39 @@ def verify_release(
                 timeout=130,
             )
         verify_checksums(directory, version, manifest=manifest)
+
+
+def published_pin(distribution: str, version: str | None) -> tuple[str, str]:
+    """Read the provider's independent SHA256SUMS digest for an exact stable inventory."""
+    from forge_release.cli import version_tuple
+    from forge_release.provider import request
+
+    if not valid_repository(distribution):
+        raise ValueError("Invalid distribution repository")
+    if version is not None:
+        version_tuple(version)
+    endpoint = "latest" if version is None else "tags/v" + version
+    release = request(f"repos/{distribution}/releases/{endpoint}")
+    tag = release.get("tag_name")
+    if (
+        not isinstance(tag, str) or not tag.startswith("v")
+        or release.get("draft") is not False or release.get("prerelease") is not False
+        or not release.get("published_at") or (version is not None and tag != "v" + version)
+    ):
+        raise ValueError("Expected a published stable distribution tag")
+    number = tag[1:]
+    version_tuple(number)
+    expected = {"bootstrap_quality.sh", f"forge_ci-{number}-py3-none-any.whl", "SHA256SUMS"}
+    assets = release.get("assets")
+    if not isinstance(assets, list) or len(assets) != len(expected):
+        raise ValueError("Unexpected release asset inventory")
+    digests = {}
+    for row in assets:
+        if not isinstance(row, dict) or row.get("name") not in expected or row.get("state") != "uploaded":
+            raise ValueError("Invalid or duplicate release asset")
+        expected.remove(row["name"])
+        digest = row.get("digest")
+        if not isinstance(digest, str) or not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+            raise ValueError("Missing independent provider digest. Supply --manifest-sha256")
+        digests[row["name"]] = digest[7:]
+    return number, digests["SHA256SUMS"]
