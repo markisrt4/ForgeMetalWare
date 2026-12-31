@@ -37,7 +37,7 @@ def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
 
 
 def failed_before_publication(jobs: list[Record]) -> bool:
-    """Recognize the closed-package check failure before any publication mutation."""
+    """Recognize known failures before any publication mutation."""
     expected = {"package / candidate": "success", "publish": "failure", "certify": "skipped"}
     if (
         len(jobs) != len(expected)
@@ -51,8 +51,18 @@ def failed_before_publication(jobs: list[Record]) -> bool:
         return False
     publish = next(job for job in jobs if job["name"] == "publish")
     steps = publish.get("steps", [])
+    failures = {
+        "Require the closed package and revision before reading checksums",
+        "Check distribution credentials",
+    }
+    failed = [
+        step
+        for step in steps
+        if step.get("name") in failures and step.get("conclusion") == "failure"
+    ]
+    if len(failed) != 1 or failed[0].get("status") != "completed":
+        return False
     required = {
-        "Require the closed package and revision before reading checksums": "failure",
         "Publish verified release": "skipped",
         "Publish public distribution": "skipped",
         "Synchronize registered version pins": "skipped",
