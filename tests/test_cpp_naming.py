@@ -38,3 +38,39 @@ from forge_ci.cpp_naming import violations
 )
 def test_conventions(filename, source, expected):
     assert {code for code, _ in violations(Path(filename), source)} == expected
+
+
+@pytest.mark.parametrize(
+    "argument",
+    ["{}", "Token{}", "Token{Options{1, 2}}", "Token{[]() { return 1; }()}"],
+)
+def test_braced_default_argument(argument):
+    source = (
+        "class ProviderIf { public: virtual ~ProviderIf(); "
+        f"virtual void load(\nToken stop = {argument}) = 0; }};"
+    )
+    assert violations(Path("provider_if.hpp"), source) == []
+    invalid = source.replace("ProviderIf", "Provider")
+    assert {code for code, _ in violations(Path("provider.hpp"), invalid)} == {
+        "CPP001",
+        "CPP002",
+    }
+
+
+def test_concrete_method_body_with_braced_default():
+    source = "class ProviderIf { virtual void load(Token stop = {}) { Token t{}; } };"
+    assert {code for code, _ in violations(Path("provider_if.hpp"), source)} == {
+        "CPP005",
+        "CPP006",
+    }
+
+
+def test_nested_pure_virtual_does_not_classify_outer_record():
+    source = (
+        "class OuterIf { virtual void run() {} "
+        "class InnerIf { virtual void load(Token stop = {}) = 0; }; };"
+    )
+    assert {code for code, _ in violations(Path("outer_if.hpp"), source)} == {
+        "CPP005",
+        "CPP006",
+    }
