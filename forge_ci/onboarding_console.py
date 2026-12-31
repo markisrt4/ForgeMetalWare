@@ -36,8 +36,10 @@ def readiness(plan: dict[str, Any], args: argparse.Namespace) -> Outcome:
     if args.apply:
         return Outcome(0, "COMPLETE", "Local changes prepared", "Review the local changes")
     return Outcome(
-        0, "ADOPTION BLOCKED" if adoption else "READY",
-        "Enrollment preview complete", "Review before using --apply",
+        0,
+        "ADOPTION BLOCKED" if adoption else "READY",
+        "Enrollment preview complete",
+        "Review before using --apply",
     )
 
 
@@ -64,7 +66,9 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
             if plan.get(key):
                 lines.append(f"  {label} roots  {', '.join(plan[key])}")
         if pin := plan.get("release_pin"):
-            lines.append(f"  Distribution  {pin['repository']} v{pin['version']} ({plan['pin_source']})")
+            lines.append(
+                f"  Distribution  {pin['repository']} v{pin['version']} ({plan['pin_source']})"
+            )
             lines.append(f"  SHA256SUMS    {pin['manifest']}")
             if installed := plan.get("installed_runtime_version"):
                 note = " (differs from target)" if installed != pin["version"] else ""
@@ -100,9 +104,11 @@ def display(output: Any, args: argparse.Namespace, status: int) -> int:
             certified = sum(bool(plan.get("certified")) for plan in plans)
             print(f"Certification  {certified}/{len(plans)} certified")
         if status:
-            print(outcome_detail(next(
-                Outcome(**p["outcome"]) for p in plans if p["outcome"]["status"] == status
-            )))
+            print(
+                outcome_detail(
+                    next(Outcome(**p["outcome"]) for p in plans if p["outcome"]["status"] == status)
+                )
+            )
         elif mode == "Preview":
             print("No changes made. Review before --apply. Add --adopt to include checkout edits.")
     return status

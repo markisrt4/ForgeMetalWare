@@ -74,9 +74,7 @@ def onboarding_candidates(
     """Prefer the engine's own registry over products using it as a distribution."""
     owners = {target.split("/")[0].casefold() for target in targets}
     eligible = {
-        key: policy
-        for key, policy in matches.items()
-        if owners == {policy["owner"].casefold()}
+        key: policy for key, policy in matches.items() if owners == {policy["owner"].casefold()}
     }
     if matches and not eligible:
         raise ValueError("No matching ecosystem profile owns all onboarding targets")

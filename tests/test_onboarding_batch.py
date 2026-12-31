@@ -22,10 +22,15 @@ def central(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     def inspect(root, repository, *, branch, language_override):
         return {
-            "repository": repository, "branch": branch or "main", "revision": "a" * 40,
+            "repository": repository,
+            "branch": branch or "main",
+            "revision": "a" * 40,
             "default_branch": "main",
-            "language": "cpp", "native_roots": ["include", "src"], "module_roots": [],
-            "cmake_directory": ".", "layout": "installer",
+            "language": "cpp",
+            "native_roots": ["include", "src"],
+            "module_roots": [],
+            "cmake_directory": ".",
+            "layout": "installer",
         }
 
     monkeypatch.setattr(onboarding, "inspect", inspect)
@@ -95,7 +100,11 @@ def test_receipt_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onboarding_batch, "snapshot", snapshot)
     args = argparse.Namespace(distribution=None, version=None, manifest_sha256=None, offline=True)
     onboarding_batch.defaults(args)
-    assert (args.distribution, args.version, args.manifest_sha256) == ("owner/dist", "1.2.3", "a" * 64)
+    assert (args.distribution, args.version, args.manifest_sha256) == (
+        "owner/dist",
+        "1.2.3",
+        "a" * 64,
+    )
 
 
 def test_late_failure_rolls_back_batch(central: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +112,9 @@ def test_late_failure_rolls_back_batch(central: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(onboarding_batch, "preflight", lambda *a, **kw: {"read": True})
     monkeypatch.setattr(onboarding_batch, "origin", lambda path: "owner/" + path.name)
     monkeypatch.setattr(
-        onboarding_batch, "git", lambda path, command, *args: "main" if command == "branch" else "a" * 40,
+        onboarding_batch,
+        "git",
+        lambda path, command, *args: "main" if command == "branch" else "a" * 40,
     )
     monkeypatch.setattr(onboarding_batch, "verify_checkout", lambda *a: None)
     monkeypatch.setattr("forge_ci.onboarding_adoption.verify_checkout", lambda *a: None)
@@ -116,10 +127,22 @@ def test_late_failure_rolls_back_batch(central: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(onboarding_batch.consumer, "_verify", verify)
     with pytest.raises(SystemExit):
-        onboarding.main([
-            "onboard", "owner/a", "owner/b", "--apply", "--adopt",
-            "--distribution", "owner/dist", "--version", "1.2.3", "--manifest-sha256", "a" * 64,
-        ], root=central)
+        onboarding.main(
+            [
+                "onboard",
+                "owner/a",
+                "owner/b",
+                "--apply",
+                "--adopt",
+                "--distribution",
+                "owner/dist",
+                "--version",
+                "1.2.3",
+                "--manifest-sha256",
+                "a" * 64,
+            ],
+            root=central,
+        )
     assert not list((central.parent / "a").iterdir())
     assert not list((central.parent / "b").iterdir())
     assert not (central / "repositories.toml.onboarding").exists()
@@ -154,10 +177,14 @@ def test_plain_readiness(central: Path, capsys) -> None:
 def test_published_pin_precedes_installed_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stale installed channel must not select the online onboarding target."""
     monkeypatch.setattr(onboarding_batch, "profile", lambda: {"distribution": "owner/dist"})
-    monkeypatch.setattr(onboarding_batch, "snapshot", lambda **kw: {
-        "channels": {"stable": "1.2.3"},
-        "versions": {"1.2.3": {"version": "1.2.3", "digest": "a" * 64}},
-    })
+    monkeypatch.setattr(
+        onboarding_batch,
+        "snapshot",
+        lambda **kw: {
+            "channels": {"stable": "1.2.3"},
+            "versions": {"1.2.3": {"version": "1.2.3", "digest": "a" * 64}},
+        },
+    )
     monkeypatch.setattr(onboarding_batch, "published_pin", lambda *a: ("1.2.4", "b" * 64))
     args = argparse.Namespace(distribution=None, version=None, manifest_sha256=None)
     onboarding_batch.defaults(args)

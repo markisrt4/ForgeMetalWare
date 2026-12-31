@@ -51,11 +51,14 @@ def test_published_manifest(monkeypatch) -> None:
     assets = [
         {"name": name, "state": "uploaded", "digest": "sha256:" + digest * 64}
         for name, digest in [
-            ("forge_ci-1.2.3-py3-none-any.whl", "a"), ("bootstrap_quality.sh", "b"),
+            ("forge_ci-1.2.3-py3-none-any.whl", "a"),
+            ("bootstrap_quality.sh", "b"),
             ("SHA256SUMS", "c"),
         ]
     ]
-    release = dict(tag_name="v1.2.3", draft=False, prerelease=False, published_at="now", assets=assets)
+    release = dict(
+        tag_name="v1.2.3", draft=False, prerelease=False, published_at="now", assets=assets
+    )
     monkeypatch.setattr(provider, "request", lambda endpoint: release)
     assert published_pin("owner/dist", None) == ("1.2.3", "c" * 64)
     with pytest.raises(ValueError):

@@ -34,7 +34,9 @@ def verify_static_policy(
             raise ValueError("Static policy mismatch: language")
         if module_root.native:
             native = config.get("native")
-            if not isinstance(native, dict) or native.get("source_roots") != list(module_root.native):
+            if not isinstance(native, dict) or native.get("source_roots") != list(
+                module_root.native
+            ):
                 raise ValueError("Static policy mismatch: native.source_roots")
         if not module_root.modules:
             return

@@ -85,10 +85,16 @@ def inspect(
     )
     config = {}
     if "forge-ci.toml" in names:
-        config = tomllib.loads(capture(
-            root, "gh", "api", f"repos/{repository}/contents/forge-ci.toml?ref={revision}",
-            "-H", "Accept: application/vnd.github.raw+json",
-        ))
+        config = tomllib.loads(
+            capture(
+                root,
+                "gh",
+                "api",
+                f"repos/{repository}/contents/forge-ci.toml?ref={revision}",
+                "-H",
+                "Accept: application/vnd.github.raw+json",
+            )
+        )
     if language_override is not None:
         config["language"] = language_override
     extras: list[str] = []
@@ -105,7 +111,8 @@ def inspect(
         declared = project.get("optional-dependencies", {})
         extras = sorted(name for name in ("dev", "quality") if name in declared)
     workflows = sorted(
-        entry["path"] for entry in tree["tree"]
+        entry["path"]
+        for entry in tree["tree"]
         if entry["type"] == "blob"
         and entry.get("mode", "100644") in {"100644", "100755"}
         and Path(entry["path"]).parent == Path(".github/workflows")
@@ -114,8 +121,10 @@ def inspect(
     plan: dict[str, Any] = {
         "workflows": workflows,
         "workflow_action": (
-            "Preserve existing workflows" if workflows
-            else "Review missing workflow coverage" if "forge.toml" in names
+            "Preserve existing workflows"
+            if workflows
+            else "Review missing workflow coverage"
+            if "forge.toml" in names
             else "Propose .github/workflows/forge-quality.yml during adoption"
         ),
         "quality_extras": extras,
@@ -144,15 +153,19 @@ def inspect(
 
     resolve(plan, config)
     if not plan["module_roots"] and plan["language"] in ("mixed", "python"):
-        packages = sorted({
-            path.split("/")[0] for path in paths
-            if path.endswith("/__init__.py") and path.split("/")[0] not in {"tests", "ci"}
-        })
+        packages = sorted(
+            {
+                path.split("/")[0]
+                for path in paths
+                if path.endswith("/__init__.py") and path.split("/")[0] not in {"tests", "ci"}
+            }
+        )
         if packages:
             plan["module_roots"] = validate_roots(packages)
     if not plan["native_roots"] and plan["language"] in ("c", "cpp", "mixed"):
         plan["native_roots"] = [
-            name for name in ("include", "src", "tests", "apps")
+            name
+            for name in ("include", "src", "tests", "apps")
             if any(path.startswith(name + "/") for path in paths)
         ]
     plan["layout"] = "contract" if "forge.toml" in names else "installer"
@@ -164,9 +177,7 @@ def inspect(
 
 def plan_consumer(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     """Plan one immutable target using an independent copy of the batch defaults."""
-    result = inspect(
-        root, args.repository, branch=args.branch, language_override=args.language
-    )
+    result = inspect(root, args.repository, branch=args.branch, language_override=args.language)
     if args.module_root:
         result["module_roots"] = validate_roots(args.module_root)
     if args.native_root:
@@ -180,7 +191,9 @@ def plan_consumer(root: Path, args: argparse.Namespace) -> dict[str, Any]:
         result.update(needs_manifest=False, quality_extras=[])
     args.module_root = next(iter(native if pure_native else modules), None)
     requested_docs = args.docs
-    args.docs = args.docs or result.get("docs") or ("interfaces" if pure_native or modules else None)
+    args.docs = (
+        args.docs or result.get("docs") or ("interfaces" if pure_native or modules else None)
+    )
     result["docs"] = args.docs
     if args.assessment_checkout:
         from forge_ci.onboarding_assessment import assess
@@ -192,7 +205,10 @@ def plan_consumer(root: Path, args: argparse.Namespace) -> dict[str, Any]:
         )
     if (
         result["layout"] != "contract"
-        and args.distribution and args.version and args.module_root and args.docs
+        and args.distribution
+        and args.version
+        and args.module_root
+        and args.docs
         and (result["language"] == "python" or native)
     ):
         from forge_ci.onboarding_templates import consumer_files
@@ -240,14 +256,18 @@ def main(arguments: list[str], *, root: Path) -> int:
     repositories.add_argument("--owner")
     repositories.add_argument("--registry", type=Path, default=root / "repositories.toml")
     onboard = sub.add_parser(
-        "onboard", description="Preview consumer onboarding in a trusted ecosystem.",
+        "onboard",
+        description="Preview consumer onboarding in a trusted ecosystem.",
         epilog="Use forge-ci --profile NAME onboard OWNER/REPO or "
         "python -m forge_ci onboard OWNER/REPO --profile NAME. "
         "CLI selection overrides FORGE_PROFILE. Ambiguous interactive previews prompt "
         "for a choice. Use an explicit name with --json or in automation.",
     )
     onboard.add_argument(
-        "--profile", metavar="NAME", action="append", dest="ecosystem_profiles",
+        "--profile",
+        metavar="NAME",
+        action="append",
+        dest="ecosystem_profiles",
         help="Select one ecosystem profile for the entire batch",
     )
     onboard.add_argument("repository", nargs="+")
@@ -258,7 +278,9 @@ def main(arguments: list[str], *, root: Path) -> int:
     release.add_argument("--release-branch", help="Override the default release branch")
     release.add_argument("--qualification-only", action="store_true", help="Omit release sync")
     onboard.add_argument(
-        "--branch", "--qualification-branch", action="append",
+        "--branch",
+        "--qualification-branch",
+        action="append",
         help="Qualification branch or owner/repo=branch for one batch member",
     )
     modes = onboard.add_mutually_exclusive_group()

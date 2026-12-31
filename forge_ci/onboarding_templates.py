@@ -68,8 +68,12 @@ def consumer_files(
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in extras):
         raise ValueError("Unsupported automatic quality extra")
     settings = defaults(
-        language, "library", validate_roots(module_roots) if module_roots else [module_root],
-        native_roots or [native_root or "."], cmake_directory, extras
+        language,
+        "library",
+        validate_roots(module_roots) if module_roots else [module_root],
+        native_roots or [native_root or "."],
+        cmake_directory,
+        extras,
     )
     if len(module_roots or []) <= 1 and docs == "docstrings" and language in {"python", "mixed"}:
         settings["doxygen_root"] = module_root

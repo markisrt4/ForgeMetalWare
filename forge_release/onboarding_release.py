@@ -100,9 +100,12 @@ def published_pin(distribution: str, version: str | None) -> tuple[str, str]:
     release = request(f"repos/{distribution}/releases/{endpoint}")
     tag = release.get("tag_name")
     if (
-        not isinstance(tag, str) or not tag.startswith("v")
-        or release.get("draft") is not False or release.get("prerelease") is not False
-        or not release.get("published_at") or (version is not None and tag != "v" + version)
+        not isinstance(tag, str)
+        or not tag.startswith("v")
+        or release.get("draft") is not False
+        or release.get("prerelease") is not False
+        or not release.get("published_at")
+        or (version is not None and tag != "v" + version)
     ):
         raise ValueError("Expected a published stable distribution tag")
     number = tag[1:]
@@ -113,7 +116,11 @@ def published_pin(distribution: str, version: str | None) -> tuple[str, str]:
         raise ValueError("Unexpected release asset inventory")
     digests = {}
     for row in assets:
-        if not isinstance(row, dict) or row.get("name") not in expected or row.get("state") != "uploaded":
+        if (
+            not isinstance(row, dict)
+            or row.get("name") not in expected
+            or row.get("state") != "uploaded"
+        ):
             raise ValueError("Invalid or duplicate release asset")
         expected.remove(row["name"])
         digest = row.get("digest")

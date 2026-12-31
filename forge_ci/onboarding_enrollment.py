@@ -165,7 +165,14 @@ def enroll(
 ) -> bool:
     """Keep the single-consumer proposal API."""
     entry = enrollment(
-        repository, branch, module_root, docs, language=language, quality_extras=quality_extras,
-        module_roots=module_roots, native_roots=native_roots, validation_only=validation_only,
+        repository,
+        branch,
+        module_root,
+        docs,
+        language=language,
+        quality_extras=quality_extras,
+        module_roots=module_roots,
+        native_roots=native_roots,
+        validation_only=validation_only,
     )
     return propose(registry, {repository.split("/")[1]: entry}, apply=True)[1]

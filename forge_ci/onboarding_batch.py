@@ -81,8 +81,10 @@ def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
         release_pin(args)
         return
     args.distribution = (
-        args.distribution or os.getenv("FORGE_CI_DIST_REPOSITORY")
-        or policy.get("onboarding_distribution") or policy.get("distribution")
+        args.distribution
+        or os.getenv("FORGE_CI_DIST_REPOSITORY")
+        or policy.get("onboarding_distribution")
+        or policy.get("distribution")
     )
     if not args.distribution:
         return
@@ -128,7 +130,9 @@ def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
         from forge_release.product_publication import publication_scope
 
         verified = latest(
-            "product-verified", publication_scope(args.distribution, version), authenticated_only=True
+            "product-verified",
+            publication_scope(args.distribution, version),
+            authenticated_only=True,
         )
         if verified:
             checksums = verified["checksums"]
@@ -159,8 +163,8 @@ def defaults(args: argparse.Namespace, root: Path | None = None) -> None:
 
 def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
     """Discover only direct siblings and verify identity before reading local policy."""
-    parent = args.checkout_root or root.parent
-    path = args.checkout or parent / args.repository.split("/")[1]
+    parent = Path(args.checkout_root) if args.checkout_root else root.parent
+    path = Path(args.checkout) if args.checkout else parent / args.repository.split("/")[1]
     if not args.checkout and not path.exists() and not path.is_symlink():
         if args.adopt:
             raise ValueError(f"Missing checkout for {args.repository}")
@@ -173,7 +177,8 @@ def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
         branch = git(path, "branch", "--show-current")
         revision = git(path, "rev-parse", "--verify", "HEAD")
         plan.update(
-            checkout=str(path.resolve()), adoption_branch=branch or None,
+            checkout=str(path.resolve()),
+            adoption_branch=branch or None,
             adoption_revision=revision,
         )
         if not branch:
@@ -195,16 +200,25 @@ def prepare(args: argparse.Namespace, plan: Plan) -> dict[str, Any] | None:
     )
     if plan["release_branch"] and plan["release_branch"] != plan["branch"]:
         plan["release_review"] = "Review policy and pins on the separate release branch"
-    if not args.module_root or not args.docs or plan["language"] == "unknown" or (
-        plan["language"] == "mixed" and not plan["native_roots"]
+    if (
+        not args.module_root
+        or not args.docs
+        or plan["language"] == "unknown"
+        or (plan["language"] == "mixed" and not plan["native_roots"])
     ):
         plan["enrollment_blocker"] = "Specify language and applicable source roots"
         return None
     entry = enrollment(
-        args.repository, plan["branch"], args.module_root, args.docs,
-        language=plan["language"], quality_extras=plan["quality_extras"],
-        module_roots=plan["module_roots"], native_roots=plan["native_roots"],
-        validation_only=True, release_branch=plan["release_branch"],
+        args.repository,
+        plan["branch"],
+        args.module_root,
+        args.docs,
+        language=plan["language"],
+        quality_extras=plan["quality_extras"],
+        module_roots=plan["module_roots"],
+        native_roots=plan["native_roots"],
+        validation_only=True,
+        release_branch=plan["release_branch"],
     )
     if "release" in entry:
         entry["release"]["pins"] = plan["layout"]
@@ -260,7 +274,14 @@ def run(
         try:
             plan = planner(root, options)
         except subprocess.CalledProcessError:
-            if not path or args.branch or args.checkout or args.adopt or args.apply or args.preflight:
+            if (
+                not path
+                or args.branch
+                or args.checkout
+                or args.adopt
+                or args.apply
+                or args.preflight
+            ):
                 raise
             options.branch = None
             plan = planner(root, options)
@@ -274,7 +295,9 @@ def run(
         ):
             if args.apply and (args.checkout or args.adopt):
                 raise ValueError(f"{target}: checkout must match qualification branch and revision")
-            plan["checkout_warning"] = "Align the local branch and commit with qualification manually"
+            plan["checkout_warning"] = (
+                "Align the local branch and commit with qualification manually"
+            )
             path = None
         plans.append(plan)
         if not args.preflight:
@@ -295,7 +318,10 @@ def run(
                 plan["audit"] = consumer.review(
                     path,
                     argparse.Namespace(
-                        action="audit", version=None, distribution=None, manifest_sha256=None,
+                        action="audit",
+                        version=None,
+                        distribution=None,
+                        manifest_sha256=None,
                     ),
                 )
             if args.version and args.manifest_sha256 and args.distribution:
@@ -318,13 +344,20 @@ def run(
                     else:
                         try:
                             plan["adoption"] = adopt(
-                                path, target, plan["revision"], plan["proposed_files"],
+                                path,
+                                target,
+                                plan["revision"],
+                                plan["proposed_files"],
                                 offline=args.offline,
                             )
                         except (OSError, ValueError, TypeError) as exc:
-                            plan["checkout_warning"] = f"Review local adoption before applying: {exc}"
+                            plan["checkout_warning"] = (
+                                f"Review local adoption before applying: {exc}"
+                            )
                 elif args.apply:
-                    raise ValueError("Checkout adoption requires independently trusted release pins")
+                    raise ValueError(
+                        "Checkout adoption requires independently trusted release pins"
+                    )
     if args.apply or (registry.is_file() and entries and not args.preflight):
         try:
             delta, _ = propose(registry, entries)
@@ -341,11 +374,15 @@ def run(
         for plan in plans:
             diagnostics: dict[str, str] = {}
             checks = preflight(
-                root, plan["repository"], plan["revision"],
-                use_gh_auth=args.use_gh_auth, diagnostics=diagnostics,
+                root,
+                plan["repository"],
+                plan["revision"],
+                use_gh_auth=args.use_gh_auth,
+                diagnostics=diagnostics,
             )
             plan.update(
-                preflight=checks, preflight_diagnostics=diagnostics,
+                preflight=checks,
+                preflight_diagnostics=diagnostics,
                 credential_source="developer" if args.use_gh_auth else "quality-token",
             )
             if not checks or not all(checks.values()):
@@ -365,11 +402,16 @@ def run(
                     plan["adoption"] = consumer.migrate(path, apply=True, transaction=transaction)
                     continue
                 changes = adopt(
-                    path, plan["repository"], plan["revision"], plan["proposed_files"],
-                    transaction=transaction, offline=args.offline,
+                    path,
+                    plan["repository"],
+                    plan["revision"],
+                    plan["proposed_files"],
+                    transaction=transaction,
+                    offline=args.offline,
                 )
                 plan.update(
-                    adoption=changes, release_verified=True,
+                    adoption=changes,
+                    release_verified=True,
                     created_files=[key for key, state in changes.items() if state == "created"],
                 )
             additions, created = propose(registry, entries, apply=True)

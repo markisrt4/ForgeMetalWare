@@ -26,15 +26,18 @@ def resolve(plan: dict[str, Any], config: dict[str, Any]) -> None:
         raise ValueError("Unsupported consumer profile")
     source = quality.get("module_root", config.get("doxygen_root"))
     plan["module_roots"] = (
-        validate_roots(quality["module_roots"]) if "module_roots" in quality
-        else validate_roots([source]) if source is not None else []
+        validate_roots(quality["module_roots"])
+        if "module_roots" in quality
+        else validate_roots([source])
+        if source is not None
+        else []
     )
     plan["native_roots"] = (
         validate_roots(native["source_roots"], allow_dot=True) if "source_roots" in native else []
     )
-    plan["cmake_directory"] = validate_roots(
-        [build.get("source_directory", ".")], allow_dot=True
-    )[0]
+    plan["cmake_directory"] = validate_roots([build.get("source_directory", ".")], allow_dot=True)[
+        0
+    ]
     documentation = config.get("documentation", {})
     if not isinstance(documentation, dict):
         raise ValueError("Invalid documentation policy")

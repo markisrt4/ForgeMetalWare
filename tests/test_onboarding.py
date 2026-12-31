@@ -92,13 +92,15 @@ def test_dry_run_reads_selected_branch_tip(tmp_path: Path, monkeypatch: MonkeyPa
 def test_declared_native_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     """Prefer declared native roots over Python packaging and detect actual workflows."""
     workflow = ".github/workflows/build.yaml"
-    responses = iter([
-        json.dumps({"default_branch": "main", "private": False}),
-        "a" * 40,
-        json.dumps([{"name": "pyproject.toml"}, {"name": "forge-ci.toml"}]),
-        json.dumps({"tree": [{"type": "blob", "path": workflow}]}),
-        'language = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
-    ])
+    responses = iter(
+        [
+            json.dumps({"default_branch": "main", "private": False}),
+            "a" * 40,
+            json.dumps([{"name": "pyproject.toml"}, {"name": "forge-ci.toml"}]),
+            json.dumps({"tree": [{"type": "blob", "path": workflow}]}),
+            'language = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
+        ]
+    )
     monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
     plan = onboarding.inspect(tmp_path, "example/library")
     assert plan["language"] == "cpp"
@@ -109,18 +111,30 @@ def test_declared_native_policy(tmp_path: Path, monkeypatch: MonkeyPatch) -> Non
 
 def test_override_scopes(tmp_path: Path, monkeypatch: MonkeyPatch, capsys) -> None:
     """Explicit lists replace policy scopes without losing the selected branch policy."""
-    responses = iter([
-        json.dumps({"default_branch": "main", "private": False}),
-        "a" * 40,
-        json.dumps([{"name": "forge-ci.toml"}]),
-        json.dumps({"tree": [{"type": "blob", "path": "forge-ci.toml"}]}),
-        'language = "cpp"\n[native]\nsource_roots = ["original"]',
-    ])
+    responses = iter(
+        [
+            json.dumps({"default_branch": "main", "private": False}),
+            "a" * 40,
+            json.dumps([{"name": "forge-ci.toml"}]),
+            json.dumps({"tree": [{"type": "blob", "path": "forge-ci.toml"}]}),
+            'language = "cpp"\n[native]\nsource_roots = ["original"]',
+        ]
+    )
     monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
     arguments = [
-        "onboard", "example/library", "--dry-run", "--language", "mixed",
-        "--module-root", "tools/builder", "--module-root", "python/library",
-        "--native-root", "include", "--native-root", "src",
+        "onboard",
+        "example/library",
+        "--dry-run",
+        "--language",
+        "mixed",
+        "--module-root",
+        "tools/builder",
+        "--module-root",
+        "python/library",
+        "--native-root",
+        "include",
+        "--native-root",
+        "src",
     ]
     assert onboarding.main([*arguments, "--json"], root=tmp_path) == 0
     result = json.loads(capsys.readouterr().out)
@@ -137,13 +151,15 @@ def test_missing_workflow_proposal(tmp_path: Path, monkeypatch: MonkeyPatch) -> 
         {"path": ".github/workflows/link.yaml", "type": "blob", "mode": "120000"},
         {"path": "forge-ci.toml", "type": "blob"},
     ]
-    responses = iter([
-        json.dumps({"default_branch": "trunk", "private": False}),
-        "d" * 40,
-        json.dumps([{"name": "forge-ci.toml"}, {"name": ".github"}]),
-        json.dumps({"tree": inventory}),
-        'schema_version = 1\nlanguage = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
-    ])
+    responses = iter(
+        [
+            json.dumps({"default_branch": "trunk", "private": False}),
+            "d" * 40,
+            json.dumps([{"name": "forge-ci.toml"}, {"name": ".github"}]),
+            json.dumps({"tree": inventory}),
+            'schema_version = 1\nlanguage = "cpp"\n[native]\nsource_roots = ["include", "src", "tests"]',
+        ]
+    )
     monkeypatch.setattr(onboarding, "capture", lambda *args: next(responses))
     plan = onboarding.inspect(tmp_path, "owner/math", branch="feature/local")
     assert plan["default_branch"] == "trunk"

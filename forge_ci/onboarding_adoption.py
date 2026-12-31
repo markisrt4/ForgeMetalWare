@@ -64,7 +64,8 @@ def adopt(
     watched = set(files) | {"forge-ci.toml", "AGENTS.md"}
     previous = {
         name: ((root / name).read_bytes(), (root / name).stat().st_mode)
-        for name in watched if name != LOCK and (root / name).exists()
+        for name in watched
+        if name != LOCK and (root / name).exists()
     }
     pending = {name: "missing" for name in files if not (root / name).exists()}
     replacements: dict[str, tuple[bytes, str]] = {}
@@ -100,8 +101,11 @@ def adopt(
     report.update(dict.fromkeys(replacements, "update"))
     if locked:
         args = argparse.Namespace(
-            distribution=pin["repository"], version=pin["version"],
-            manifest_sha256=pin["manifest"], offline=offline, dry_run=transaction is None,
+            distribution=pin["repository"],
+            version=pin["version"],
+            manifest_sha256=pin["manifest"],
+            offline=offline,
+            dry_run=transaction is None,
         )
         if transaction is None:
             _, previous_pin, target_pin = consumer.upgrade_plan(root, args)

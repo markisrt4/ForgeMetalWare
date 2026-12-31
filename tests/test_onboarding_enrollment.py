@@ -101,8 +101,14 @@ def test_trusted_scopes(tmp_path: Path, language: str) -> None:
     native = ["include", "src", "tests", "apps"]
     modules = ["tools/builder", "python/earthforge", "browser", "scripts"]
     assert enroll(
-        registry, "example/sample", "main", modules[0], "interfaces",
-        language=language, native_roots=native, module_roots=modules,
+        registry,
+        "example/sample",
+        "main",
+        modules[0],
+        "interfaces",
+        language=language,
+        native_roots=native,
+        module_roots=modules,
     )
     proposal = tmp_path / "repositories.toml.onboarding"
     profile = static_profile(proposal, "sample")
@@ -132,6 +138,13 @@ def test_unsafe_scopes(tmp_path: Path, roots: list[str]) -> None:
     registry = tmp_path / "repositories.toml"
     registry.write_text("schema_version = 1\n[repositories]\n")
     with pytest.raises(ValueError):
-        enroll(registry, "example/lib", "main", "src", "interfaces",
-               language="mixed", native_roots=roots)
+        enroll(
+            registry,
+            "example/lib",
+            "main",
+            "src",
+            "interfaces",
+            language="mixed",
+            native_roots=roots,
+        )
     assert not (tmp_path / "repositories.toml.onboarding").exists()

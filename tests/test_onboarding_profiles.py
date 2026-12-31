@@ -37,7 +37,8 @@ def ecosystem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     subprocess.run(
         ["git", "remote", "add", "origin", f"https://github.com/{ENGINE}.git"],
-        cwd=root, check=True,
+        cwd=root,
+        check=True,
     )
     gh = tmp_path / "gh"
     gh.write_text("""#!/bin/sh
@@ -92,7 +93,9 @@ def test_pilot_profiles(
     ):
         result = invoke([*launcher, *options])
         assert result.returncode == 0, (result.stderr, result.stdout)
-        assert all(p["ecosystem_profile"] == "techforge-products" for p in json.loads(result.stdout))
+        assert all(
+            p["ecosystem_profile"] == "techforge-products" for p in json.loads(result.stdout)
+        )
     assert not (ecosystem / "repositories.toml.onboarding").exists()
 
 
@@ -100,9 +103,17 @@ def test_ambiguous_retry(ecosystem: Path, launcher: list[str]) -> None:
     """The exact suggested preview commands must parse and run without prompting."""
     directory = ecosystem.parent / "forgemetalware/profiles"
     (directory / "second.toml").write_text(REGISTRY)
-    result = invoke([
-        *launcher, f"--repo={ecosystem}", "onboard", *TARGETS, "--json", "--offline", str(ecosystem),
-    ])
+    result = invoke(
+        [
+            *launcher,
+            f"--repo={ecosystem}",
+            "onboard",
+            *TARGETS,
+            "--json",
+            "--offline",
+            str(ecosystem),
+        ]
+    )
     assert result.returncode == 2
     commands = json.loads(result.stdout)["error"].splitlines()[1:]
     assert len(commands) == 2
@@ -141,9 +152,16 @@ def test_profile_help(launcher: list[str]) -> None:
 
 def test_wrong_profile_stops_before_discovery(ecosystem: Path, launcher: list[str]) -> None:
     """An explicit unrelated GitHub profile must never be silently replaced."""
-    result = invoke([
-        *launcher, "--profile=example", "--repo", str(ecosystem),
-        "onboard", *TARGETS, "--json",
-    ])
+    result = invoke(
+        [
+            *launcher,
+            "--profile=example",
+            "--repo",
+            str(ecosystem),
+            "onboard",
+            *TARGETS,
+            "--json",
+        ]
+    )
     assert result.returncode == 2
     assert "does not match engine" in json.loads(result.stdout)["error"]

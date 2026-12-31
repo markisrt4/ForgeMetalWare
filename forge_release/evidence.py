@@ -87,9 +87,12 @@ def latest(kind: str, scope: str, *, authenticated_only: bool = False) -> Record
         ).fetchone()
         body = dict(json.loads(row[0])) if row else {}
         authenticated = False
-        if kind in _RECEIPTS and db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_heads'"
-        ).fetchone():
+        if (
+            kind in _RECEIPTS
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_heads'"
+            ).fetchone()
+        ):
             head = db.execute(
                 "SELECT seal FROM receipt_heads WHERE kind=? AND scope=?", (kind, scope)
             ).fetchone()
