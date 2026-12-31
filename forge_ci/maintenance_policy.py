@@ -89,10 +89,31 @@ def policy(root: Path, *, local: bool = False, native_only: bool = False) -> dic
             raise ValueError("Native formatting requires a clean checkout and tracked style")
         config: dict[str, Any] = {"apply": True, "publish": False, "tools": False}
     else:
-        if POLICY not in inventory(root) or (not local and status(root)):
-            raise ValueError(
-                "Maintenance requires a clean checkout and tracked forge-maintenance.toml"
-            )
+        tracked = POLICY in inventory(root)
+        dirty = not local and bool(status(root))
+        if not tracked or dirty:
+            reasons = [
+                "Maintenance prerequisites failed",
+                f"Tracked {POLICY}: {'PASS' if tracked else 'FAIL'}",
+            ]
+            if not local:
+                reasons.append(f"Working tree clean: {'FAIL' if dirty else 'PASS'}")
+            if not tracked:
+                reasons.append(f"Review and track {POLICY} before retrying maintenance.")
+            if dirty:
+                changes = git(root, "status", "--porcelain=v1", "--untracked-files=all")
+                reasons.extend(
+                    [
+                        "Maintenance requires a clean checkout.",
+                        changes.decode(errors="backslashreplace").rstrip(),
+                        "Review git diff, git diff --cached and untracked files.",
+                        "A previous quality run may have retained corrections.",
+                        "Use forge-clipboard --last to review available diagnostics.",
+                        "Commit approved changes or resolve them before retrying.",
+                        "No changes have been discarded.",
+                    ]
+                )
+            raise ValueError("\n".join(reasons))
         if local and git(root, "diff", "HEAD", "--", POLICY, "forge-ci.toml"):
             raise ValueError("Commit or restore policy edits before applying managed corrections")
         config = tomllib.loads(regular(root, POLICY).read_text())
