@@ -17,37 +17,19 @@ from forge_release.contracts import FILENAME
 from forge_release.dashboard import git_context, report_lines
 from forge_release.discovery import resolve
 from forge_release.evidence import latest
-from forge_release.hosted_setup import guided_release
 from forge_release.operations import ApprovalRequired
 from forge_release.provider import GitHub
 from forge_release.release_status import label, safe
+from forge_release.session import run_session
 from forge_release.terminal_state import snapshot
 
 
 def start_release(args: argparse.Namespace, console: Console) -> None:
-    """Present one approval and delegate all execution to the release engine."""
-    context = resolve(Path.cwd(), args.profile, args.repository)
-    request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
-    try:
-        result = guided_release(
-            request, execute, lambda message: console.input(Text(message, style=theme.PROMPT))
-        )
-        if result is not None:
-            show_result(console, result)
-    except ApprovalRequired as exc:
-        if not exc.token:
-            raise
-        if exc.plan:
-            console.print(Text(sanitize(exc.plan)))
-        console.print(Text(f"Profile: {context.profile_name}"))
-        console.print(Text(f"Engine distribution: {context.policy['distribution']}"))
-        console.print(Text(f"Target: {context.contract['target']}"))
-        console.print(Text(f"Release {args.repository} at {args.revision[:12]}?"))
-        answer = console.input(Text("Confirm release [y/N]: ", style=theme.PROMPT))
-        if answer.strip().lower() != "y":
-            return
-        request.approve = exc.token
-        result = execute(request)
+    """Use the same persistent interaction as the release command."""
+    result = run_session(
+        args, execute, lambda message: console.input(Text(message, style=theme.PROMPT))
+    )
+    if result is not None:
         show_result(console, result)
 
 

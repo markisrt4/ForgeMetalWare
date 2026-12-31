@@ -73,29 +73,39 @@ def guided_release(
     prompt: Callable[[str], str],
 ) -> Record | None:
     """Return to the ordinary release challenge only after a fresh readiness pass."""
-    while True:
+    for _ in range(8):
         try:
             return execute(args)
         except PrerequisiteError as blocker:
             if not interactive(args) or args.action != "release":
                 raise
-            message = sanitize(str(blocker))
-            proposal = blocker.proposal
-            if proposal:
-                token = authorization("configure-actor", args.repository, proposal)
-                distribution = proposal.get("distribution")
-                destination = f"Distribution {distribution['repository']}\n" if distribution else ""
-                review = (
-                    f"{message}\nRepository {args.repository} (ID {proposal['repository_id']})\n"
-                    f"Candidate {proposal['revision']}\n{destination}"
-                    f"Create FORGE_CI_ACTOR and authorize {proposal['operator']} as the "
-                    "release operator for this repository? [y/N] "
-                )
-                if prompt(review).strip().lower() != "y":
-                    return None
-                configure_actor(args, token)
-            elif (
-                prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower()
-                != "y"
-            ):
+            if not remediate(args, blocker, prompt):
                 return None
+    raise ValueError("Prerequisite review limit reached")
+
+
+def remediate(
+    args: argparse.Namespace, blocker: PrerequisiteError, prompt: Callable[[str], str]
+) -> bool:
+    """Handle a single configuration decision independently of release approval."""
+    message = sanitize(str(blocker))
+    proposal = blocker.proposal
+    if proposal:
+        token = authorization("configure-actor", args.repository, proposal)
+        distribution = proposal.get("distribution")
+        destination = f"Distribution {distribution['repository']}\n" if distribution else ""
+        review = (
+            f"{message}\nRepository {args.repository} (ID {proposal['repository_id']})\n"
+            f"Candidate {proposal['revision']}\n{destination}"
+            f"Create FORGE_CI_ACTOR and authorize {proposal['operator']} as the "
+            "release operator for this repository? [y/N] "
+        )
+        if prompt(review).strip().lower() != "y":
+            return False
+        configure_actor(args, token)
+    elif (
+        prompt(f"{message}\nRecheck after external correction? [y/N] ").strip().lower()
+        != "y"
+    ):
+        return False
+    return True

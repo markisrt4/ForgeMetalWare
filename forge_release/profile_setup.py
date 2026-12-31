@@ -10,7 +10,8 @@ from pathlib import Path
 from forge_core.ecosystem import Record, location, profile, profiles
 from forge_core.redaction import sanitize
 from forge_release.contracts import FILENAME
-from forge_release.discovery import enrolled, origin, resolve, select_profile
+from forge_release.discovery import AmbiguousProfile, enrolled, origin, resolve, select_profile
+from forge_release.evidence import latest
 from forge_release.operations import ApprovalRequired, approval
 from forge_release.registry import valid_repository
 
@@ -107,6 +108,36 @@ def distribution_hint(repository: str) -> str:
     return candidates.pop() if len(candidates) == 1 else ""
 
 
+def session_profile(root: Path, repository: str) -> str:
+    """Prefer the exact active session over an ambiguous list of enrolled profiles."""
+    try:
+        return select_profile(repository)[0]
+    except AmbiguousProfile as conflict:
+        names = conflict.names
+    compatible = []
+    for key in names:
+        try:
+            context = resolve(root, key, repository)
+            context.require_enrollment()
+        except ValueError:
+            continue
+        saved = latest("release-session", f"{repository}@{context.version}", authenticated_only=True)
+        if saved.get("binding") == context.describe():
+            return key
+        compatible.append(key)
+    if len(compatible) == 1:
+        return compatible[0]
+    if not (root / FILENAME).exists():
+        engines = [
+            key for key in compatible
+            if profile(key).get("distribution") == repository
+            and profile(key).get("registry") == "repositories.toml"
+        ]
+        if len(engines) == 1:
+            return engines[0]
+    return select_profile(repository, interactive=True)[0]
+
+
 def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
     """Resolve local trust before dashboard reads, isolating enrollment approval."""
     if not interactive(args):
@@ -123,7 +154,7 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
         raise ValueError("Requested repository differs from Git origin")
     selected = args.profile or os.getenv("FORGE_PROFILE")
     if not selected:
-        selected, _ = select_profile(repo, interactive=True)
+        selected = session_profile(root, repo)
     context = None
     try:
         context = resolve(root, selected, repo)

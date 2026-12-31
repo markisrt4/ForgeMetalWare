@@ -39,6 +39,7 @@ def reserve(token: str) -> None:
 
 
 _RECEIPTS = {
+    "release-session",
     "publication",
     "product-approval",
     "product-publication",

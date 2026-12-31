@@ -244,3 +244,17 @@ For other blockers, correct the prerequisite through the authorized GitHub
 process and select recheck to continue in the same session. Forge never asks
 for secret contents or changes permissions, protections or workflow activation.
 JSON and preauthorized commands report the blocker without attempting repairs.
+
+### Resume a release session
+
+Run `forge-release release --version X.Y.Z` from the candidate checkout or
+choose Release in the dashboard. Both use the same local session, scoped by
+repository and version. Repeat the command after interruption. The version
+must match the checkout. Forge verifies the revision, contract, profile and
+fresh operation challenge before reusing an interactive approval. Changes
+require a new decision. The dashboard can reuse an authenticated profile
+selection. Conflicting trust policies still require an explicit choice.
+
+Configuration and release approvals remain separate. A session handles at
+most eight decision passes. Declining stops the session. JSON, redirected
+and explicitly authorized invocations never inherit interactive consent.

@@ -346,7 +346,6 @@ def console(arguments: list[str]) -> int:
         if args.action in {
             "dashboard",
             "advanced-dashboard",
-            "release",
             "prepare-release",
             "prepare-candidate",
             "preflight",
@@ -375,10 +374,19 @@ def console(arguments: list[str]) -> int:
         from forge_release.operations import ApprovalRequired
 
         try:
-            result = execute(args)
+            if args.action == "release":
+                from forge_release.session import run_session
+
+                completed = run_session(args, execute, input)
+                if completed is None:
+                    return 1
+                result = completed
+            else:
+                result = execute(args)
         except ApprovalRequired as challenge:
             if (
-                not challenge.plan
+                args.action == "release"
+                or not challenge.plan
                 or not challenge.token
                 or args.approve is not None
                 or args.json

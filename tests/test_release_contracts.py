@@ -1156,3 +1156,59 @@ def test_dashboard_selects_compatible_profile_only_after_review(
     args = console.options(["dashboard", "--profile", "standalone"])
     assert profile_setup.dashboard_profile(args, product)
     assert args.profile == "acme" and args.approve is None
+
+
+def test_interrupted_release_session(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exact interactive approvals survive interruption, never policy or plan drift."""
+    from forge_release import session
+
+    monkeypatch.setattr(session, "interactive", lambda args: not args.json)
+    monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
+    args = console.options(["release", "--version", "2.4.0"])
+    plan = {"revision": resolve(product).revision, "target_revision": TARGET}
+    prompt = Mock(return_value="y")
+    interrupted = True
+
+    def release(request):
+        approval(request, plan)
+        if interrupted:
+            raise KeyboardInterrupt
+        return {"state": "verified"}
+
+    with pytest.raises(KeyboardInterrupt):
+        session.run_session(args, release, prompt)
+    prompt.assert_called_once()
+    with pytest.raises(ApprovalRequired):
+        session.run_session(console.options(["release", "--json"]), release, prompt)
+    interrupted = False
+    assert session.run_session(args, release, prompt)["state"] == "verified"
+    prompt.assert_called_once()
+    interrupted = True
+    with pytest.raises(KeyboardInterrupt):
+        session.run_session(args, release, prompt)
+    plan["target_revision"] = "d" * 40
+    prompt.return_value = "n"
+    assert session.run_session(args, release, prompt) is None
+    assert prompt.call_count == 3
+
+
+def test_successive_session_decisions(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_release import session
+    from forge_release.hosted_readiness import PrerequisiteError
+
+    monkeypatch.setattr(session, "interactive", lambda _: True)
+    monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
+    args = console.options(["dashboard"])
+    prompt = Mock(return_value="y")
+    decisions = [
+        PrerequisiteError("Workflow", "missing", "Register workflow"),
+        ApprovalRequired("first", "token-one"),
+        ApprovalRequired("second", "token-two"),
+    ]
+    for exc in decisions[1:]:
+        exc.plan = str(exc)
+    execute = Mock(side_effect=[*decisions, {"state": "verified"}])
+    assert session.run_session(args, execute, prompt)["state"] == "verified"
+    assert prompt.call_count == 3
+    assert "token-" not in str(prompt.call_args_list)
+    assert args.approve is None

@@ -24,10 +24,9 @@ from forge_core.ecosystem import Record, profile
 from forge_core.live_report import LiveReport
 from forge_core.redaction import sanitize
 from forge_release.console import execute, options
-from forge_release.hosted_setup import guided_release
-from forge_release.operations import ApprovalRequired
 from forge_release.overview import release_overview
 from forge_release.selection import dispatch_menu, select_target
+from forge_release.session import run_session
 
 VIEWS = ("overview", "status", "ecosystem", "versions", "jobs", "logs")
 LABELS = ("Overview", "Runs", "Consumers", "Platform", "Jobs", "Logs")
@@ -320,20 +319,10 @@ class ReleaseView(LiveReport):
 
 
 def release_menu(args: argparse.Namespace) -> None:
-    """Confirm the exact release once, then execute the guarded lifecycle."""
-    request = argparse.Namespace(**dict(vars(args), action="release", approve=None))
-    try:
-        result = guided_release(request, execute, input)
-        if result is not None:
-            print("\n".join(report_lines(result)))
-    except ApprovalRequired as exc:
-        if not exc.token:
-            raise
-        print(sanitize(str(exc).split(" and supply --approve ", 1)[0]))
-        if input("Release this revision? [y/N] ").strip().lower() != "y":
-            return
-        request.approve = exc.token
-        print("\n".join(report_lines(execute(request))))
+    """Continue the selected release through the shared session."""
+    result = run_session(args, execute, input)
+    if result is not None:
+        print("\n".join(report_lines(result)))
 
 
 def dashboard(args: argparse.Namespace) -> int:
