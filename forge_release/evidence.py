@@ -288,9 +288,7 @@ def binding(root: Path, repository: str, sha: str) -> Record:
     }
 
 
-def successful_stage(
-    adapter: str, row: list[object], severity: Record | None = None
-) -> bool:
+def successful_stage(adapter: str, row: list[object], severity: Record | None = None) -> bool:
     """Accept only recognized advisory outcomes from the bound release execution."""
     name, outcome, code = row
     if type(code) is not int:

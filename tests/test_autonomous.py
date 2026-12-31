@@ -722,7 +722,18 @@ def test_equivalent_qualification(
 ) -> None:
     """Keep the original sealed result and expiry across an empty commit."""
     name = "example/project"
-    tools = "clang-format clang-tidy cmake ctest cc gcc clang c++ g++ clang++".split()
+    tools = [
+        "clang-format",
+        "clang-tidy",
+        "cmake",
+        "ctest",
+        "cc",
+        "gcc",
+        "clang",
+        "c++",
+        "g++",
+        "clang++",
+    ]
     versions = dict.fromkeys(tools, "1.0")
     overrides = (
         "CC CXX CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE SDKROOT PKG_CONFIG_PATH CPATH LIBRARY_PATH"

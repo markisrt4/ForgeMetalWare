@@ -31,9 +31,7 @@ def reconcile(root: Path, args: argparse.Namespace, context: ReleaseContext) -> 
             raise ValueError("Release synchronization requires one matching push destination")
         rows = git(root, "ls-remote", "--refs", "origin", *sorted(refs))
         heads = {ref: sha for sha, ref in (line.split() for line in rows.splitlines())}
-        if heads.keys() != refs or any(
-            not re.fullmatch("[a-f0-9]{40}", s) for s in heads.values()
-        ):
+        if heads.keys() != refs or any(not re.fullmatch("[a-f0-9]{40}", s) for s in heads.values()):
             raise ValueError("Missing or invalid remote source or target")
         return heads
 

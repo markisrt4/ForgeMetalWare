@@ -17,12 +17,12 @@ __all__ = [
     "TOOL_VERSIONS",
     "documentation_status",
     "effective_severity",
-    "warning_codes",
     "missing_stages",
     "module_policy",
     "severity_options",
     "validate_severity",
     "validation_stages",
+    "warning_codes",
 ]
 
 POLICY_VERSION: Final = 1
