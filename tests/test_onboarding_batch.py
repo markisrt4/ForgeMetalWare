@@ -94,6 +94,10 @@ def test_receipt_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_late_failure_rolls_back_batch(central: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A later verification failure removes earlier writes and leaves no proposal."""
     monkeypatch.setattr(onboarding_batch, "preflight", lambda *a, **kw: {"read": True})
+    monkeypatch.setattr(onboarding_batch, "origin", lambda path: "owner/" + path.name)
+    monkeypatch.setattr(
+        onboarding_batch, "git", lambda path, command, *args: "main" if command == "branch" else "a" * 40,
+    )
     monkeypatch.setattr(onboarding_batch, "verify_checkout", lambda *a: None)
     monkeypatch.setattr("forge_ci.onboarding_adoption.verify_checkout", lambda *a: None)
     for name in ("a", "b"):
@@ -112,3 +116,17 @@ def test_late_failure_rolls_back_batch(central: Path, monkeypatch: pytest.Monkey
     assert not list((central.parent / "a").iterdir())
     assert not list((central.parent / "b").iterdir())
     assert not (central / "repositories.toml.onboarding").exists()
+
+
+def test_local_branch_selection(central: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """Discover a local feature branch without changing it or ignoring a stale revision."""
+    (central.parent / "earth").mkdir()
+    monkeypatch.setattr(onboarding_batch, "origin", lambda path: "owner/earth")
+    queries = {"branch": "feature/assets", "rev-parse": "b" * 40}
+    monkeypatch.setattr(onboarding_batch, "git", lambda path, command, *args: queries[command])
+    assert onboarding.main(["onboard", "owner/earth"], root=central) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["adoption_branch"] == plan["qualification_branch"] == "feature/assets"
+    assert plan["adoption_revision"] == "b" * 40
+    assert plan["qualification_revision"] == "a" * 40
+    assert plan["checkout_warning"]

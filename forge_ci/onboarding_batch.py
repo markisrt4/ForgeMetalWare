@@ -18,6 +18,7 @@ from forge_ci.onboarding_preflight import preflight
 from forge_ci.registry import valid_repository
 from forge_core.ecosystem import profile, requirements
 from forge_core.platform import resolve, snapshot
+from forge_release.discovery import git, origin
 
 Plan = dict[str, Any]
 
@@ -65,13 +66,22 @@ def locate(root: Path, args: argparse.Namespace, plan: Plan) -> Path | None:
     if Path(os.path.abspath(path)) != path.resolve() or path.resolve() == root.resolve():
         raise ValueError("Unsafe consumer checkout")
     try:
-        verify_checkout(path, args.repository, plan["revision"])
-    except (ValueError, subprocess.CalledProcessError):
+        if origin(path).casefold() != args.repository.casefold():
+            raise ValueError("Checkout origin mismatch")
+        branch = git(path, "branch", "--show-current")
+        revision = git(path, "rev-parse", "--verify", "HEAD")
+        plan.update(
+            checkout=str(path.resolve()), adoption_branch=branch or None,
+            adoption_revision=revision,
+        )
+        if not branch:
+            raise ValueError("Detached HEAD. Select the intended adoption branch manually")
+        validate_branch(branch)
+    except (ValueError, subprocess.CalledProcessError) as exc:
         if args.checkout or args.adopt:
             raise
-        plan["checkout_warning"] = "Local checkout does not match the selected revision or origin"
+        plan["checkout_warning"] = str(exc)
         return None
-    plan["checkout"] = str(path.resolve())
     return path
 
 
@@ -136,7 +146,28 @@ def run(
         options = copy(args)
         options.repository = target
         options.branch = branches.get(target, branches.get(""))
-        plan = planner(root, options)
+        local: Plan = {"adoption_branch": None, "adoption_revision": None}
+        path = None if args.preflight else locate(root, options, local)
+        if path and not options.branch:
+            options.branch = local["adoption_branch"]
+        try:
+            plan = planner(root, options)
+        except subprocess.CalledProcessError:
+            if not path or args.branch or args.checkout or args.adopt:
+                raise
+            options.branch = None
+            plan = planner(root, options)
+            local["checkout_warning"] = "Local branch unavailable remotely. Choose --branch"
+        plan.update(local)
+        plan["qualification_revision"] = plan["revision"]
+        if path and (
+            local["adoption_revision"] != plan["revision"]
+            or local["adoption_branch"] != plan["branch"]
+        ):
+            if args.apply and (args.checkout or args.adopt):
+                raise ValueError(f"{target}: checkout must match qualification branch and revision")
+            plan["checkout_warning"] = "Align the local branch and commit with qualification manually"
+            path = None
         plans.append(plan)
         if not args.preflight:
             entry = prepare(options, plan)
@@ -144,7 +175,6 @@ def run(
                 entries[target.split("/")[1]] = entry
             elif args.apply:
                 raise ValueError(f"{target}: {plan['enrollment_blocker']}")
-            path = locate(root, options, plan)
             if path:
                 if plan["layout"] == "contract":
                     consumer.safe_inputs(path, "forge.toml", "ci/forge.lock")
@@ -204,6 +234,8 @@ def run(
     if args.apply:
         with ExitStack() as transaction:
             for path, plan in writes:
+                if git(path, "branch", "--show-current") != plan["adoption_branch"]:
+                    raise ValueError("Adoption branch changed during onboarding")
                 if plan["layout"] == "contract":
                     verify_checkout(path, plan["repository"], plan["revision"])
                     consumer.safe_inputs(path, "forge.toml", "ci/forge.lock")

@@ -377,3 +377,8 @@ Review the stage summary for passes, warnings, failures and skips. Execution
 history records the profile, initial and final commit IDs and whether both
 snapshots were clean. Full and Release fail on revision changes. Dirty or
 unknown checkouts provide development diagnostics only.
+
+Onboarding reads the local adoption branch and HEAD without switching branches.
+A matching checkout supplies the default qualification branch. An explicit
+`--branch` overrides that choice. Adoption requires an attached branch and
+the exact qualification commit. Resolve any mismatch manually before applying.

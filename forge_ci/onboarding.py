@@ -115,6 +115,7 @@ def inspect(
         else "library",
         "repository": repository,
         "branch": selected_branch,
+        "default_branch": metadata["default_branch"],
         "revision": revision,
         "language": language,
         "cmake_projects": cmake,
