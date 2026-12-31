@@ -295,7 +295,7 @@ def main(arguments: list[str], *, root: Path) -> int:
         "--checkout", type=Path, help="Apply templates to a local consumer checkout"
     )
     onboard.add_argument(
-        "--use-gh-auth", action="store_true", help="Probe developer CLI credentials"
+        "--use-gh-auth", action="store_true", help="Use developer CLI credentials for preflight or adoption"
     )
     onboard.add_argument(
         "--assessment-checkout",
