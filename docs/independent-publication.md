@@ -172,3 +172,28 @@ This path never starts a first certification or retries a failed job.
 Use `forge-release release` to approve first certification of an already
 verified publication. DevCore keeps its dedicated recovery workflow and
 requires the latest failed recovery for an explicit retry.
+
+### Reusable hosted jobs
+
+Pin calls to `markisrt4/forge-devcore/.github/workflows/publish-artifacts.yml`
+and `certify-artifacts.yml` at a reviewed full commit SHA. The nested
+`release-tooling.yml` reads the exact workflow reference from the run
+attempt. Set the product's `FORGE_CI_ACTOR` variable. Both dispatch wrappers
+retain the contract's exact run names, target branch and request mapping.
+Keep version concurrency in the publication wrapper and disable cancellation.
+Pass string inputs `expected_sha`, `version` and `request_id` to both jobs.
+
+* Build and qualify in a product-owned read-only job. Upload only the declared
+  payloads as `release-products`. The publication job needs that job, Actions
+  read and contents write. It generates the metadata and anchors provenance
+  before creating a draft. Any existing tag or release stops publication.
+  Inspect interrupted drafts manually. Never rerun a write to repair one.
+* Certification requires Actions and contents read plus `publication_run`,
+  `release_id` and `provenance_sha256` as strings. It emits
+  `verified-products-REQUEST_ID` and `verification-REQUEST_ID` in the current
+  run. The product's declared functional job must depend on verification,
+  download the verified payloads and perform installation and functional
+  qualification itself. Verification alone cannot certify the product.
+
+No inherited secrets or caller-supplied build commands are required.
+Changing a job layout does not grant automatic retry eligibility.

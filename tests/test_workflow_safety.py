@@ -402,3 +402,17 @@ def test_self_correction_scope_and_order() -> None:
     ]
     offsets = [correct.index(step) for step in steps]
     assert offsets == sorted(offsets)
+
+
+def test_reusable_artifact_boundaries() -> None:
+    """Credentialed jobs must load only pinned tooling and never qualify caller code."""
+    guard = WORKFLOW.with_name("release-tooling.yml").read_text()
+    assert ".path == ($prefix + .sha)" in guard and "GITHUB_TRIGGERING_ACTOR" in guard
+    for role in ("publish", "certify"):
+        workflow = WORKFLOW.with_name(role + "-artifacts.yml").read_text()
+        assert "workflow_call:" in workflow and "workflow_dispatch:" not in workflow
+        assert "uses: ./.github/workflows/release-tooling.yml" in workflow
+        assert "ref: ${{ needs.tooling.outputs.sha }}" in workflow
+        assert "python -I engine/development/hosted_artifacts.py " + role in workflow
+        assert ("contents: write" in workflow) == (role == "publish")
+        assert "secrets:" not in workflow and "pip install" not in workflow

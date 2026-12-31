@@ -76,7 +76,9 @@ def checksum_bytes(rows: list[Record]) -> bytes:
     return "".join(f"{r['sha256']}  {r['file']}\n" for r in rows).encode("ascii")
 
 
-def generate(directory: Path, plan: Record, run: int, correlation: str) -> dict[str, bytes]:
+def generate(
+    directory: Path, plan: Record, run: int, correlation: str, *, prepared: bool = False
+) -> dict[str, bytes]:
     """Return deterministic metadata bytes for a closed payload directory."""
     version_tuple(plan["version"])
     branch(plan["tag"])
@@ -88,7 +90,10 @@ def generate(directory: Path, plan: Record, run: int, correlation: str) -> dict[
     ):
         raise ValueError("Invalid release identity")
     declared = declarations(plan)
-    if directory.is_symlink() or {p.name for p in directory.iterdir()} != set(declared.values()):
+    expected = set(declared.values())
+    if prepared:
+        expected.update((CHECKSUMS, MANIFEST))
+    if directory.is_symlink() or {p.name for p in directory.iterdir()} != expected:
         raise ValueError("Unexpected release inventory")
     rows = [local_record(directory / file, key) for key, file in declared.items()]
     manifest = dict(identity(plan, run, correlation), artifacts=rows)

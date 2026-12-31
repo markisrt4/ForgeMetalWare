@@ -63,6 +63,11 @@ def inventory(provider: GitHub, plan: Record) -> tuple[int, dict[str, Record]]:
     ):
         raise ValueError("Expected one complete stable release")
     number = positive(matches[0]["id"])
+    return number, asset_inventory(provider, plan, number)
+
+
+def asset_inventory(provider: GitHub, plan: Record, number: int) -> dict[str, Record]:
+    """Check a complete draft or published inventory by immutable release ID."""
     assets: dict[str, Record] = {}
     ids: set[int] = set()
     for row in pages(f"{provider.base}/releases/{number}/assets"):
@@ -81,7 +86,7 @@ def inventory(provider: GitHub, plan: Record) -> tuple[int, dict[str, Record]]:
     expected = set(declarations(plan).values()) | {MANIFEST, CHECKSUMS}
     if set(assets) != expected:
         raise ValueError("Missing or unexpected release assets")
-    return number, assets
+    return assets
 
 
 def stream_asset(

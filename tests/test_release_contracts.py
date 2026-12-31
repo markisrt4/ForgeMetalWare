@@ -1060,3 +1060,61 @@ def test_guided_profile(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert select_profile(PRODUCT, interactive=True)[0] == "acme"
     assert select_profile(PRODUCT, "other", interactive=True)[0] == "other"
     assert not git(product, "status", "--porcelain")
+
+
+def test_hosted_artifact_boundaries(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use a real product contract without ever publishing or running the payload."""
+    from forge_release import hosted_artifacts as hosted
+
+    (product / FILENAME).write_text(certification_contract())
+    commit_product(product)
+    sha = git(product, "rev-parse", "HEAD")
+    provider = Mock(repository=PRODUCT, base="repos/" + PRODUCT)
+    provider.branch_revision.return_value = sha
+    identity = {"id": 5, "owner": {"id": 6}, "full_name": PRODUCT}
+    provider.run.return_value = {
+        "id": 42,
+        "event": "workflow_dispatch",
+        "path": ".github/workflows/publish.yml",
+        "head_branch": "main",
+        "head_sha": sha,
+        "run_attempt": 1,
+        "display_title": "Forge publication / token",
+        "repository": identity,
+        "head_repository": identity,
+    }
+    env = {
+        "GITHUB_SHA": sha,
+        "EXPECTED_SHA": sha,
+        "RELEASE_ACTOR": "operator",
+        "GITHUB_ACTOR": "operator",
+        "GITHUB_TRIGGERING_ACTOR": "operator",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_RUN_ID": "42",
+        "GITHUB_REPOSITORY_ID": "5",
+        "GITHUB_REPOSITORY_OWNER_ID": "6",
+        "VERSION": "2.4.0",
+        "REQUEST_ID": "token",
+    }
+    plan = hosted.authorize(provider, product, "publication", env)
+    for key in ("GITHUB_TRIGGERING_ACTOR", "GITHUB_RUN_ATTEMPT", "EXPECTED_SHA", "VERSION"):
+        with pytest.raises(ValueError):
+            hosted.authorize(provider, product, "publication", dict(env, **{key: "wrong"}))
+    payload = product / "payload"
+    payload.mkdir()
+    wheel = payload / plan["artifacts"][0]["file"]
+    wheel.write_bytes(b"opaque")
+    provider.releases.return_value = [{"tag_name": plan["tag"]}]
+    monkeypatch.setattr(hosted, "request", Mock(return_value=[]))
+    with pytest.raises(ValueError, match="Existing release"):
+        hosted.prepare(provider, plan, payload, 42, "token")
+    provider.releases.return_value = []
+    hosted.prepare(provider, plan, payload, 42, "token")
+    wheel.write_bytes(b"changed")
+    send = Mock(side_effect=AssertionError("unexpected write"))
+    monkeypatch.setattr(hosted.subprocess, "run", send)
+    with pytest.raises(ValueError, match="metadata changed"):
+        hosted.publish(provider, plan, payload, 42, "token")
+    send.assert_not_called()

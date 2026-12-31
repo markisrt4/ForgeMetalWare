@@ -1,0 +1,65 @@
+name: Publish independent release artifacts
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  tooling:
+    uses: ./.github/workflows/release-tooling.yml
+    permissions:
+      actions: read
+    with:
+      revision: ${{ inputs.expected_sha }}
+      workflow: publish-artifacts.yml
+  publish:
+    needs: tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      VERSION: ${{ inputs.version }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: markisrt4/forge-devcore
+          ref: ${{ needs.tooling.outputs.sha }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-products
+          path: payload
+      - name: Bind declared payloads to this publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I engine/development/hosted_artifacts.py prepare
+      - uses: actions/upload-artifact@v7
+        with:
+          name: forge-provenance-${{ inputs.request_id }}
+          path: payload/forge-provenance.json
+          if-no-files-found: error
+      - name: Publish a new verified draft without replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I engine/development/hosted_artifacts.py publish

@@ -1,0 +1,74 @@
+name: Certify independent release artifacts
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+      publication_run:
+        required: true
+        type: string
+      release_id:
+        required: true
+        type: string
+      provenance_sha256:
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  tooling:
+    uses: ./.github/workflows/release-tooling.yml
+    permissions:
+      actions: read
+    with:
+      revision: ${{ inputs.expected_sha }}
+      workflow: certify-artifacts.yml
+  certify:
+    needs: tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      VERSION: ${{ inputs.version }}
+      REQUEST_ID: ${{ inputs.request_id }}
+      PUBLICATION_RUN: ${{ inputs.publication_run }}
+      RELEASE_ID: ${{ inputs.release_id }}
+      PROVENANCE_SHA256: ${{ inputs.provenance_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: markisrt4/forge-devcore
+          ref: ${{ needs.tooling.outputs.sha }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify and materialize the original publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I engine/development/hosted_artifacts.py certify
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-products-${{ inputs.request_id }}
+          path: verified/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verification-${{ inputs.request_id }}
+          path: verification.json
+          if-no-files-found: error

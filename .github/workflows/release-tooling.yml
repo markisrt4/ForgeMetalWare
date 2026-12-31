@@ -1,0 +1,45 @@
+name: Resolve pinned release tooling
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+    outputs:
+      sha:
+        value: ${{ jobs.identity.outputs.sha }}
+permissions:
+  actions: read
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Require a pinned reusable workflow and authorized first dispatch
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+          EXPECTED_SHA: ${{ inputs.revision }}
+          WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_ACTOR"
+          test "$GITHUB_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          [[ "$WORKFLOW" == publish-artifacts.yml || "$WORKFLOW" == certify-artifacts.yml ]]
+          prefix="markisrt4/forge-devcore/.github/workflows/$WORKFLOW@"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/1" |
+            jq -er --arg prefix "$prefix" '
+              [.referenced_workflows[] | select(.path == ($prefix + .sha))] |
+              select(length == 1) | .[0].sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
