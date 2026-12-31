@@ -107,14 +107,24 @@ def test_guided_actor_configuration(hosted, approve, monkeypatch, tmp_path) -> N
     provider, context, identity, workflows, previous = inputs
     settings["variables"].clear()
     args = Namespace(
-        repository=context.repository, action="release", profile="local", approve=None, json=False
+        repository=context.repository,
+        action="release",
+        profile="local",
+        approve=None,
+        json=False,
+        version=None,
+        branch="",
+        revision="",
     )
+    context.contract["certification"] = {"inputs": {}}
     context.version = "1.2.3"
     context.profile_name = "local"
     context.describe.return_value = {"revision": context.revision}
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(session, "interactive", lambda _: True)
     monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
+    monkeypatch.setattr(session, "resolve", Mock(return_value=context))
+    monkeypatch.setattr(session, "recover_candidate", Mock())
     monkeypatch.setattr(session, "command_policy", lambda *a: (context, {}))
     monkeypatch.setattr(session.ReleaseStatus, "create", Mock(return_value=None))
     provider.identity.return_value = identity
