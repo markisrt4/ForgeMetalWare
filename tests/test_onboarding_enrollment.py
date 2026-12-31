@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from forge_ci.onboarding_enrollment import enroll
+from forge_ci.onboarding_enrollment import enroll, enrollment, propose
 from forge_ci.registry import repository_entry
 
 
@@ -148,3 +148,34 @@ def test_unsafe_scopes(tmp_path: Path, roots: list[str]) -> None:
             native_roots=roots,
         )
     assert not (tmp_path / "repositories.toml.onboarding").exists()
+
+
+def test_incremental_proposal(tmp_path: Path) -> None:
+    """Extend pending enrollment without touching the live registry or preview."""
+    registry = tmp_path / "repositories.toml"
+    original = "schema_version = 1\n[repositories]\n"
+    registry.write_text(original)
+    output = registry.with_name("repositories.toml.onboarding")
+    math = enrollment("example/math", "main", "src", "interfaces", language="cpp")
+    earth = enrollment("example/earth", "main", "src", "interfaces", language="cpp")
+    assert propose(registry, {"math": math}, apply=True)[1]
+    previous = output.read_bytes()
+    assert not propose(registry, {"earth": earth})[1]
+    assert output.read_bytes() == previous
+    assert propose(registry, {"earth": earth}, apply=True)[1]
+    combined = output.read_bytes()
+    assert repository_entry(output, "math") == math
+    assert repository_entry(output, "earth") == earth
+    assert not propose(registry, {"math": math}, apply=True)[1]
+    assert output.read_bytes() == combined
+    with pytest.raises(ValueError, match="differs"):
+        propose(registry, {"math": math | {"branches": ["other"]}}, apply=True)
+    assert output.read_bytes() == combined
+    assert registry.read_text() == original
+    output.unlink()
+    assert propose(registry, {"math": math, "earth": earth}, apply=True)[1]
+    assert output.read_bytes() == combined
+    registry.write_text(original + "# changed base\n")
+    with pytest.raises(ValueError, match="differs from live registry"):
+        propose(registry, {"math": math}, apply=True)
+    assert output.read_bytes() == combined
