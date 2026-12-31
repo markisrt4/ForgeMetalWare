@@ -172,11 +172,14 @@ def test_mobile_paired_trip_signature(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("workers", ["1", "8", "auto", None])
-def test_fresh_qualification_preserves_selection(tmp_path, workers):
+@pytest.mark.parametrize("force", [False, True])
+def test_fresh_qualification_preserves_selection(tmp_path, workers, force):
     from forge_ci.cli import qualification_argv
 
-    argv = qualification_argv(tmp_path, workers, True)
-    assert "--force" in argv and "--plain" in argv
+    argv = qualification_argv(tmp_path, workers, True, force=force)
+    assert ("--force" in argv) is force
+    assert ("--no-cache-results" in argv) is force
+    assert "--plain" in argv
     assert "--evidence-repository" not in argv
     if workers is None:
         assert "--workers" not in argv
