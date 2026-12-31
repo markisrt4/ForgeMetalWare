@@ -97,16 +97,24 @@ def test_partial_settings_are_not_absent(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("approve", [True, False])
-def test_guided_actor_configuration(hosted, approve, monkeypatch) -> None:
+def test_guided_actor_configuration(hosted, approve, monkeypatch, tmp_path) -> None:
     from argparse import Namespace
 
-    from forge_release import hosted_setup
-    from forge_release.operations import ApprovalRequired
+    from forge_release import hosted_setup, session
+    from forge_release.operations import approval
 
     inputs, settings, _ = hosted
     provider, context, identity, workflows, previous = inputs
     settings["variables"].clear()
-    args = Namespace(repository=context.repository, action="release", profile="local", approve=None)
+    args = Namespace(repository=context.repository, action="release", profile="local", approve=None, json=False)
+    context.version = "1.2.3"
+    context.profile_name = "local"
+    context.describe.return_value = {"revision": context.revision}
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(session, "interactive", lambda _: True)
+    monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
+    monkeypatch.setattr(session, "command_policy", lambda *a: (context, {}))
+    monkeypatch.setattr(session.ReleaseStatus, "create", Mock(return_value=None))
     provider.identity.return_value = identity
     monkeypatch.setattr(hosted_setup, "interactive", lambda _: True)
     monkeypatch.setattr(hosted_setup, "resolve", Mock(return_value=context))
@@ -132,19 +140,20 @@ def test_guided_actor_configuration(hosted, approve, monkeypatch) -> None:
         }
 
     def execute(request):
-        assert request.approve is None
         inspect()
-        raise ApprovalRequired("Separate release approval")
+        approval(request, {"revision": context.revision})
+        return {"state": "verified"}
 
     monkeypatch.setattr(hosted_setup, "request", api)
     check = Mock(side_effect=inspect)
     monkeypatch.setattr(hosted_setup, "preflight", check)
     if approve:
-        with pytest.raises(ApprovalRequired, match="Separate release"):
-            hosted_setup.guided_release(args, execute, lambda _: "y")
+        prompt = Mock(return_value="y")
+        assert session.run_session(args, execute, prompt)["state"] == "verified"
+        assert prompt.call_count == 2 and args.approve is None
         assert check.call_count == 2 and len(writes) == 1
     else:
-        assert hosted_setup.guided_release(args, execute, lambda _: "") is None
+        assert session.run_session(args, execute, lambda _: "") is None
         check.assert_not_called()
         assert not writes
     provider.dispatch.assert_not_called()

@@ -30,16 +30,20 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.parametrize("fresh", [True, False])
 @pytest.mark.parametrize("termux", [True, False])
 @pytest.mark.parametrize("failure", [True, False])
 def test_setup_relocation(
-    source: Path, termux: bool, failure: bool, monkeypatch: pytest.MonkeyPatch
+    source: Path, termux: bool, failure: bool, fresh: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Hold previous contents through baseline verification, including on Termux."""
+    monkeypatch.delenv("TERMUX_VERSION", raising=False)
     if termux:
         monkeypatch.setenv("TERMUX_VERSION", "test")
     python = environment.quality_python(source)
     directory = python.parent.parent
+    if fresh:
+        directory.rename(source / "unused")
     previous = source / ".venv-quality.setup.lock/previous/bin/original"
     calls: list[list[str]] = []
 
@@ -53,7 +57,10 @@ def test_setup_relocation(
             "--require-baseline" in command
             and sum("--require-baseline" in call for call in calls) == 1
         ):
-            assert previous.read_text() == "preserve"
+            if fresh:
+                assert not previous.exists()
+            else:
+                assert previous.read_text() == "preserve"
             if failure:
                 raise subprocess.CalledProcessError(1, command)
 
@@ -71,7 +78,10 @@ def test_setup_relocation(
     if failure:
         with pytest.raises(subprocess.CalledProcessError):
             setup()
-        assert (python.parent / "original").read_text() == "preserve"
+        if fresh:
+            assert not directory.exists()
+        else:
+            assert (python.parent / "original").read_text() == "preserve"
     else:
         setup()
         assert not (python.parent / "original").exists()

@@ -97,7 +97,7 @@ def request(endpoint: str, data: Record | None = None, *, method: str = "POST") 
             if "rate limit" in detail or "429" in detail:
                 raise OSError("GitHub rate limit reached. Resume after reset")
             if any(s in detail for s in ("401", "403", "auth login", "bad credentials")):
-                raise OSError("GitHub authentication or token permissions required")
+                raise AccessDenied("GitHub authentication or token permissions required")
             if "404" in detail:
                 raise OSError("GitHub resource missing or inaccessible")
             message = "GitHub connectivity or API failure"

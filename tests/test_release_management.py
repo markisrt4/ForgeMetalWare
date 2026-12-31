@@ -227,3 +227,32 @@ def test_integration_requires_every_gate(monkeypatch: pytest.MonkeyPatch) -> Non
         hosted(provider, args, policy)
     assert verify.call_count == 2
     provider.integrate.assert_not_called()
+
+
+@pytest.mark.parametrize("code", [401, 403, 404])
+def test_provider_access_finding(code: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_release.hosted_readiness import PrerequisiteError, inspecting
+
+    response = subprocess.CompletedProcess([], 1, b"", f"HTTP {code} private".encode())
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=response))
+    with pytest.raises(PrerequisiteError) as caught, inspecting("Variables"):
+        request("example")
+    assert caught.value.finding["state"] == ("unverifiable" if code == 404 else "inaccessible")
+    assert "private" not in str(caught.value)
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_timeout_retry_boundary(write: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    call = Mock(side_effect=[
+        subprocess.TimeoutExpired("gh", 30),
+        subprocess.CompletedProcess([], 0, b'{"id": 42}', b""),
+    ])
+    monkeypatch.setattr(subprocess, "run", call)
+    monkeypatch.setattr("forge_release.provider.time.sleep", Mock())
+    if write:
+        with pytest.raises(OSError, match="timed out"):
+            request("example", {"write": True})
+        assert call.call_count == 1
+    else:
+        assert request("example") == {"id": 42}
+        assert call.call_count == 2

@@ -1287,3 +1287,73 @@ def test_resume_gate_outside_recent_history(
     provider.run.return_value["workflow_id"] = 9
     with pytest.raises(ValueError, match="identity changed"):
         qualification_plan(*args, context=context)
+
+
+@pytest.mark.parametrize("entry", ["release", "dashboard"])
+@pytest.mark.parametrize("reply", ["y", ""])
+def test_one_command_confirmation(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch, entry: str, reply: str
+) -> None:
+    """Exercise discovery and the production session on both interactive surfaces."""
+    from forge_release import cli, simple_ui
+
+    expected = resolve(certification_product)
+    calls = []
+
+    def execute(args):
+        assert args.action == "release" and args.repository == expected.repository
+        assert args.version == expected.version and args.revision == expected.revision
+        assert args.profile == expected.profile_name and args.run == []
+        calls.append(args.approve)
+        approval(args, {"revision": expected.revision, "target_revision": TARGET})
+        return {"state": "verified"}
+
+    monkeypatch.setattr("forge_core.terminal.enabled", lambda: False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    prompt = Mock(return_value=reply)
+    if entry == "release":
+        monkeypatch.setattr(console, "execute", execute)
+        monkeypatch.setattr("builtins.input", prompt)
+        monkeypatch.setattr("sys.argv", ["forge-release", "release", "--version", "2.4.0"])
+        assert cli.main() == (0 if reply else 1)
+    else:
+        monkeypatch.setattr(simple_ui, "execute", execute)
+        terminal = Mock()
+        terminal.input = prompt
+        simple_ui.start_release(console.options(["dashboard"]), terminal)
+    prompt.assert_called_once()
+    assert calls[0] is None and len(calls) == (2 if reply else 1)
+    assert "--approve" not in str(prompt.call_args)
+
+
+def test_json_session_authorization(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from forge_release import cli
+
+    plan = {"revision": resolve(certification_product).revision, "target_revision": TARGET}
+    writes = Mock()
+
+    def execute(args):
+        approval(args, plan)
+        writes()
+        return {"state": "verified"}
+
+    monkeypatch.setattr(console, "execute", execute)
+    monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("unexpected prompt")))
+    command = ["forge-release", "release", "--version", "2.4.0", "--json"]
+    monkeypatch.setattr("sys.argv", command)
+    assert cli.main() == 2
+    required = json.loads(capsys.readouterr().out)
+    assert required["approval_required"] and required["session"]["state"] == "blocked"
+    monkeypatch.setattr("sys.argv", [*command, "--approve", required["approval_token"]])
+    plan["target_revision"] = "c" * 40
+    assert cli.main() == 2
+    changed = json.loads(capsys.readouterr().out)
+    assert changed["approval_token"] != required["approval_token"]
+    writes.assert_not_called()
+    monkeypatch.setattr("sys.argv", [*command, "--approve", changed["approval_token"]])
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out)["session"]["state"] == "verified"
+    writes.assert_called_once()

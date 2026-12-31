@@ -8,6 +8,7 @@ from forge_release.console import options
 @pytest.mark.parametrize(
     ("action", "description"),
     [
+        ("release", "Start or resume one release"),
         ("candidate", "Inspect the local candidate version"),
         ("preflight", "Inspect release readiness"),
         ("prepare-release", "Run qualification and integration"),

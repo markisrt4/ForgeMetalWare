@@ -51,25 +51,6 @@ def test_release_token_binds_target() -> None:
         approval(args, dict(plan, target_revision="c" * 40))
 
 
-@pytest.mark.parametrize("reply,expected", [("y", 0), ("", 1)])
-def test_one_command_confirmation(
-    monkeypatch: pytest.MonkeyPatch, reply: str, expected: int
-) -> None:
-    calls: list[str | None] = []
-
-    def execute(args: argparse.Namespace) -> dict[str, str]:
-        calls.append(args.approve)
-        approval(args, {"revision": SHA})
-        return {"state": "verified"}
-
-    monkeypatch.setattr(console, "execute", execute)
-    monkeypatch.setattr("forge_core.terminal.enabled", lambda: True)
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda _: reply)
-    assert console.console(["release", "--repository", REPO]) == expected
-    assert len(calls) == (2 if reply else 1)
-
-
 def test_failed_revalidation_keeps_prior_record(monkeypatch: pytest.MonkeyPatch) -> None:
     record = Mock()
     monkeypatch.setattr(evidence, "record", record)

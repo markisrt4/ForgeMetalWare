@@ -18,7 +18,7 @@ from forge_release.registry import valid_repository
 
 def interactive(args: argparse.Namespace) -> bool:
     """Never consume stdin in JSON, redirected or preauthorized operation."""
-    return not args.json and not args.approve and sys.stdin.isatty() and sys.stdout.isatty()
+    return not args.json and args.approve is None and sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def choose(args: argparse.Namespace, root: Path) -> None:
@@ -188,8 +188,8 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
             for key, candidate in choices.items():
                 review = sanitize(f"Use {key} / {candidate.policy['distribution']} for {repo}? ")
                 answer = input(review + "[y/N] ").strip()
-                if answer in choices or answer.lower() == "y":
-                    selected = answer if answer in choices else key
+                if answer == key or answer.lower() == "y":
+                    selected = key
                     break
             else:
                 return False

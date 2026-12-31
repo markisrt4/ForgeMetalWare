@@ -27,7 +27,7 @@ from forge_release.evidence import (
 )
 from forge_release.hosted_console import hosted as hosted  # noqa: PLC0414
 from forge_release.hosted_readiness import PrerequisiteError
-from forge_release.operations import approval
+from forge_release.operations import ApprovalRequired, approval
 from forge_release.provider import GitHub
 
 ACTIONS = (
@@ -71,6 +71,11 @@ ACTIONS = (
 def options(arguments: list[str]) -> argparse.Namespace:
     """Parse management operations without changing legacy release arguments."""
     descriptions = {
+        "release": (
+            "Start or resume one release with --version VERSION from the clean candidate "
+            "checkout. Review each operation interactively or supply the exact --approve "
+            "token for noninteractive use."
+        ),
         "publish-only": "Approve publication of an already integrated, fully qualified independent product.",
         "observe-publication": "Verify an existing receipt using --repository and --version without dispatch.",
         "contract": "Inspect the local release contract and profile without contacting GitHub.",
@@ -371,7 +376,6 @@ def console(arguments: list[str]) -> int:
 
             return dashboard(args)
         from forge_core.terminal import enabled
-        from forge_release.operations import ApprovalRequired
 
         try:
             if args.action == "release":
@@ -440,6 +444,9 @@ def console(arguments: list[str]) -> int:
             failure: Record = {"state": "failed", "error": message}
             if args.action == "release" and hasattr(args, "release_progress"):
                 failure["session"] = args.release_progress
+            if isinstance(exc, ApprovalRequired) and exc.token:
+                failure["approval_required"] = True
+                failure["approval_token"] = exc.token
             if isinstance(exc, PrerequisiteError):
                 failure["prerequisite"] = exc.finding
             print(json.dumps(failure))
