@@ -308,10 +308,11 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
         if candidate == receipt["revision"]:
             context = resolve(root, receipt["profile"], repository)
             context.require_enrollment()
+            current_branch = git(root, "branch", "--show-current")
             if (
                 context.policy_fingerprint != receipt["policy_fingerprint"]
                 or context.contract_digest != receipt["contract_digest"]
-                or git(root, "branch", "--show-current") != receipt["branch"]
+                or current_branch not in {receipt["source_branch"], receipt["branch"]}
             ):
                 raise ValueError(
                     "Interrupted candidate preparation requires checkout reconciliation"
@@ -338,6 +339,10 @@ def recover_candidate(root: Path, repository: str, version: str) -> None:
             )
             if remote != receipt["remote"] or git(root, "tag", "--list", *tags):
                 raise ValueError("Candidate recovery remote state changed")
+            if current_branch != receipt["branch"]:
+                if git(root, "status", "--porcelain", "--untracked-files=all"):
+                    raise ValueError("Original checkout changed before candidate branch creation")
+                git(root, "switch", "-c", receipt["branch"])
             for path, contents in receipt["metadata_changes"].items():
                 local_file(root, path).write_text(contents["after"], encoding="utf-8")
             git(root, "add", "--", *paths)
