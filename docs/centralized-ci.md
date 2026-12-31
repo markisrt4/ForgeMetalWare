@@ -389,3 +389,9 @@ receipts, authenticated publication records and stable GitHub asset metadata
 can supply missing pins. The provider digest must identify SHA256SUMS.
 Apply independently verifies the downloaded manifest, wheel and bootstrap.
 Offline adoption needs local evidence or explicit pins.
+
+Human previews summarize enrollment and adoption separately. Pass `--json`
+for a single object or a list of repository plans with structured outcomes.
+Exit 0 means the requested operation is ready or complete. An enrollment
+preview may still list checkout prerequisites. Exit 1 indicates failed
+credential probes and exit 2 means blocked or invalid input.

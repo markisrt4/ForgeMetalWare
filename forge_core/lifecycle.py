@@ -1,4 +1,4 @@
-"""Presentation-only timing shared by local and hosted execution observers."""
+"""Timing and exit semantics shared by local and hosted execution observers."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from forge_core import theme
+from forge_core.documentation import DOCUMENTATION_WARNING
 
 plain_fallback = ContextVar("plain_fallback", default=False)
 
@@ -68,13 +69,61 @@ def stage_progress(outcomes: list[str]) -> dict[str, int]:
     return {"completed": theme.completed_count(outcomes), "total": len(outcomes)}
 
 
-def execution_state(status: int, outcomes: list[str]) -> str:
-    """Describe an existing exit status without assigning one."""
+@dataclass(frozen=True)
+class Outcome:
+    """Describe a result without changing the producer's status."""
+
+    status: int
+    state: str
+    reason: str
+    action: str
+
+    @property
+    def stage(self) -> str:
+        """Project a command result onto the existing live stage vocabulary."""
+        return {"PASSED": "PASS", "FAILED": "FAIL", "PASSED WITH WARNINGS": "WARN"}.get(
+            self.state, self.state
+        )
+
+
+def describe_exit(status: int, outcomes: list[str], *, source: str = "validation") -> Outcome:
+    """Only interpret overloaded codes in the producer's own context."""
+    if status == 0:
+        if "WARN" in outcomes:
+            return Outcome(status, "PASSED WITH WARNINGS", "Warnings", "Review warnings")
+        return Outcome(status, "PASSED", "Completed", "None")
     if status == 130:
-        return "CANCELLED"
-    if status:
-        return "FAILED"
-    return "PASSED WITH WARNINGS" if "WARN" in outcomes else "PASSED"
+        return Outcome(status, "CANCELLED", "Interrupted", "Check retained state before retrying")
+    if source == "child":
+        return Outcome(status, "FAILED", "Command failed", "Inspect the command log")
+    if source == "documentation" and status == DOCUMENTATION_WARNING:
+        return Outcome(status, "WARN", "Documentation findings", "Review documentation")
+    if source == "audit" and status == 1:
+        return Outcome(status, "FAILED", "Audit policy failed", "Review redacted findings")
+    if source == "audit" and status == 2:
+        return Outcome(status, "FAILED", "Incomplete audit", "Check skipped scans and setup")
+    if source == "optimize" and status == 1:
+        return Outcome(status, "FAILED", "Changes needed", "Review proposed changes")
+    if "FAIL" in outcomes:
+        return Outcome(status, "FAILED", "Stage failed", "Inspect failed stage diagnostics")
+    if status == 2:
+        return Outcome(status, "FAILED", "Operation incomplete", "Check inputs and prerequisites")
+    return Outcome(status, "FAILED", "Operation failed", "Review diagnostics")
+
+
+def release_outcome(state: object) -> Outcome:
+    """Preserve release console codes without treating pending work as failed."""
+    if isinstance(state, str):
+        if state in {"pending", "unknown", "conflict"}:
+            return Outcome(2, state.upper(), "Unresolved release", "Inspect existing receipts")
+        if state == "failed":
+            return Outcome(1, "FAILED", "Release operation failed", "Review recovery instructions")
+    return describe_exit(0, [])
+
+
+def execution_state(status: int, outcomes: list[str]) -> str:
+    """Compatibility projection for existing observers."""
+    return describe_exit(status, outcomes).state
 
 
 def operation_lines(observations: list[dict[str, Any]]) -> list[str]:

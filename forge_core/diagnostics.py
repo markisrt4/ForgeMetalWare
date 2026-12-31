@@ -1,7 +1,9 @@
 """Extract one bounded diagnostic per tool finding from stage logs."""
 
 import re
+import sys
 
+from forge_core.lifecycle import Outcome, describe_exit
 from forge_core.redaction import sanitize
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -278,3 +280,15 @@ def routine_build(line: str) -> bool:
             line,
         )
     ) and not re.search(r"error:|warning:|failed", line, re.IGNORECASE)
+
+
+def outcome_detail(result: Outcome) -> str:
+    """Render plain diagnostics separately from machine output."""
+    return f"Reason: {result.reason}\nRecommended action: {result.action}"
+
+
+def report_exit(status: int, source: str) -> int:
+    """Keep structured stdout and redirected diagnostics byte compatible."""
+    if status and sys.stderr.isatty():
+        print(outcome_detail(describe_exit(status, [], source=source)), file=sys.stderr)
+    return status

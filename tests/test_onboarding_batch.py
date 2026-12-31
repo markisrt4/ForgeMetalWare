@@ -35,7 +35,7 @@ def test_batch_preview(central: Path, capsys, monkeypatch: pytest.MonkeyPatch) -
     """Preview by default, with no credential probes or proposal writes."""
     monkeypatch.setattr(onboarding_batch, "preflight", lambda *a, **kw: pytest.fail("probe"))
     args = ["onboard", "owner/math", "owner/earth", "--branch", "owner/earth=feature/assets"]
-    assert onboarding.main(args, root=central) == 0
+    assert onboarding.main([*args, "--json"], root=central) == 0
     plans = json.loads(capsys.readouterr().out)
     assert [plan["branch"] for plan in plans] == ["main", "feature/assets"]
     assert all("release" not in plan["enrollment"] for plan in plans)
@@ -124,9 +124,18 @@ def test_local_branch_selection(central: Path, monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(onboarding_batch, "origin", lambda path: "owner/earth")
     queries = {"branch": "feature/assets", "rev-parse": "b" * 40}
     monkeypatch.setattr(onboarding_batch, "git", lambda path, command, *args: queries[command])
-    assert onboarding.main(["onboard", "owner/earth"], root=central) == 0
+    assert onboarding.main(["onboard", "owner/earth", "--json"], root=central) == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan["adoption_branch"] == plan["qualification_branch"] == "feature/assets"
     assert plan["adoption_revision"] == "b" * 40
     assert plan["qualification_revision"] == "a" * 40
     assert plan["checkout_warning"]
+
+
+def test_plain_readiness(central: Path, capsys) -> None:
+    """Keep human previews concise and distinguish missing adoption inputs."""
+    assert onboarding.main(["onboard", "owner/math"], root=central) == 0
+    output = capsys.readouterr().out
+    assert "owner/math" in output and "1/1 ready" in output
+    assert "--checkout-root" in output and "--manifest-sha256" in output
+    assert "proposed_files" not in output

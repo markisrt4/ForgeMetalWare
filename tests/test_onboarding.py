@@ -84,7 +84,7 @@ def test_dry_run_reads_selected_branch_tip(tmp_path: Path, monkeypatch: MonkeyPa
             ],
             root=tmp_path,
         )
-        == 0
+        == 2
     )
     assert not responses
 
@@ -122,7 +122,7 @@ def test_override_scopes(tmp_path: Path, monkeypatch: MonkeyPatch, capsys) -> No
         "--module-root", "tools/builder", "--module-root", "python/library",
         "--native-root", "include", "--native-root", "src",
     ]
-    assert onboarding.main(arguments, root=tmp_path) == 0
+    assert onboarding.main([*arguments, "--json"], root=tmp_path) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["language"] == "mixed"
     assert result["module_roots"] == ["tools/builder", "python/library"]

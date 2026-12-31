@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import sqlite3
 import subprocess
 import tomllib
 from pathlib import Path
@@ -232,6 +233,7 @@ def main(arguments: list[str], *, root: Path) -> int:
     repositories.add_argument("--registry", type=Path, default=root / "repositories.toml")
     onboard = sub.add_parser("onboard")
     onboard.add_argument("repository", nargs="+")
+    onboard.add_argument("--json", action="store_true")
     onboard.add_argument("--adopt", action="store_true", help="Include discovered checkouts")
     onboard.add_argument("--checkout-root", type=Path)
     onboard.add_argument("--release-branch", help="Explicit release target for the proposal")
@@ -271,10 +273,10 @@ def main(arguments: list[str], *, root: Path) -> int:
     try:
         if args.action == "onboard":
             from forge_ci.onboarding_batch import run
+            from forge_ci.onboarding_console import display
 
             output, status = run(root, args, plan_consumer)
-            print(json.dumps(output, indent=2, sort_keys=True))
-            return status
+            return display(output, args, status)
         elif args.operation == "discover":
             if not args.owner:
                 parser.error("discover requires --owner")
@@ -292,10 +294,17 @@ def main(arguments: list[str], *, root: Path) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
     except (
         OSError,
+        sqlite3.Error,
         ValueError,
         KeyError,
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
-        parser.error(str(exc))
+        from forge_core.redaction import sanitize
+
+        message = sanitize(str(exc))
+        if getattr(args, "json", False):
+            print(json.dumps({"state": "failed", "error": message, "status": 2}))
+            return 2
+        parser.error(message)
     return 0
