@@ -98,8 +98,10 @@ def update_version(original: str, key: str, current: str, version: str) -> str:
     raise ValueError("Cannot uniquely update canonical version")
 
 
-def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
-    """Approve local branch and metadata preparation without publishing."""
+def prepare_candidate(
+    args: argparse.Namespace, root: Path, *, publish: bool = False
+) -> Record:
+    """Approve candidate metadata preparation and optional publication."""
     if git(root, "status", "--porcelain"):
         raise ValueError("Candidate preparation requires a clean working tree")
     branch = git(root, "branch", "--show-current")
@@ -201,7 +203,13 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
             {str(path.relative_to(root)): list(contents) for path, contents in artifacts.items()}
         ),
     }
-    plan.update(tag=tags[0], target=base, operation="prepare-local")
+    if publish and (context is None or remote == "local-only"):
+        raise ValueError("Candidate publication requires an enrolled remote repository")
+    plan.update(
+        tag=tags[0],
+        target=base,
+        operation="prepare-and-publish" if publish else "prepare-local",
+    )
     if context:
         plan.update(
             profile=context.profile_name,
@@ -233,4 +241,27 @@ def prepare_candidate(args: argparse.Namespace, root: Path) -> Record:
             git(root, "switch", branch)
             git(root, "branch", "-d", expected)
         raise
+    if publish:
+        paths = [str(path.relative_to(root)) for path in artifacts]
+        for path, (_, content) in artifacts.items():
+            if path.read_bytes() != content.encode("utf-8"):
+                raise ValueError("Candidate metadata changed before commit")
+        if remote_state() != remote:
+            raise ValueError("Remote candidate changed before commit")
+        git(root, "add", "--", *paths)
+        git(root, "commit", "--only", "-m", f"Prepare release {version} [skip ci]", "--", *paths)
+        candidate = git(root, "rev-parse", "HEAD")
+        if git(root, "rev-parse", "HEAD^") != revision or git(root, "status", "--porcelain"):
+            raise ValueError("Candidate commit requires manual review")
+        for path, (_, content) in artifacts.items():
+            if git(root, "show", f"HEAD:{path.relative_to(root)}") != content.strip():
+                raise ValueError("Committed candidate metadata differs from approval")
+        if remote_state() != remote:
+            raise ValueError("Remote candidate changed before publication")
+        ref = f"refs/heads/{expected}"
+        lease = revision if any(line.endswith(f"\t{ref}") for line in remote.splitlines()) else ""
+        git(root, "push", f"--force-with-lease={ref}:{lease}", "origin", f"{candidate}:{ref}")
+        if git(root, "ls-remote", "--refs", "origin", ref) != f"{candidate}\t{ref}":
+            raise ValueError("Candidate publication could not be verified")
+        return dict(plan, state="published", candidate_revision=candidate)
     return dict(plan, state="prepared")
