@@ -42,6 +42,24 @@ def run_session(
             "Independent release requires mapped certification and the full release operation"
         )
     if request.version and request.version != initial.version:
+        pending = latest(
+            "candidate-publication",
+            f"{initial.repository}@{request.version}",
+            authenticated_only=True,
+        )
+        if pending.get("state") in {"authorized", "committed"}:
+            if request.branch and request.branch != initial.source:
+                raise ValueError("Requested source branch differs from the checkout")
+            if request.revision and request.revision != initial.revision:
+                raise ValueError("Requested revision differs from the checkout")
+            recover_candidate(root, initial.repository, request.version)
+            initial = resolve(root, request.profile, initial.repository)
+            if initial.version != request.version:
+                raise ValueError("Candidate recovery did not establish the requested version")
+            request.branch = initial.source
+            request.revision = initial.revision
+            request.approve = None
+    if request.version and request.version != initial.version:
         preparation = argparse.Namespace(
             **dict(vars(request), action="prepare-candidate", bump=None)
         )
