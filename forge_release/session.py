@@ -53,7 +53,12 @@ def run_session(
         request.branch = prepared["branch"]
         request.revision = prepared["candidate_revision"]
         request.approve = None
-    elif request.version:
+    else:
+        if request.branch and request.branch != initial.source:
+            raise ValueError("Requested source branch differs from the checkout")
+        if request.revision and request.revision != initial.revision:
+            raise ValueError("Requested revision differs from the checkout")
+        initial.require_enrollment()
         recover_candidate(root, initial.repository, initial.version)
     context, _ = command_policy(request, root, False)
     if context is None:
