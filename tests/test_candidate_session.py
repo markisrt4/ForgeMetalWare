@@ -11,9 +11,7 @@ from forge_release.operations import ApprovalRequired
 
 
 @pytest.mark.parametrize("approved", [True, False])
-def test_version_transition_continues_session(
-    monkeypatch: pytest.MonkeyPatch, approved: bool
-) -> None:
+def test_version_transition_continues_session(monkeypatch: pytest.MonkeyPatch, approved: bool) -> None:
     """Bind continuation to the published revision only after explicit approval."""
     args = argparse.Namespace(
         profile="techforge",
@@ -39,9 +37,7 @@ def test_version_transition_continues_session(
     challenge.plan = "Exact metadata changes"
     calls: list[str | None] = []
 
-    def prepare(
-        request: argparse.Namespace, root: Path, *, publish: bool = False
-    ) -> dict[str, str]:
+    def prepare(request: argparse.Namespace, root: Path, *, publish: bool = False) -> dict[str, str]:
         assert publish
         assert request.action == "prepare-candidate"
         assert request.version == "0.12.13"
