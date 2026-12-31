@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from forge_release.candidate_prepare import git, prepare_candidate, recover_candidate, select_version
+from forge_release.candidate_prepare import (
+    git,
+    prepare_candidate,
+    recover_candidate,
+    select_version,
+)
 from forge_release.evidence import fingerprint
 from forge_release.operations import ApprovalRequired
 
@@ -172,4 +177,19 @@ def test_recovery_without_receipt(checkout: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: {})
     recover_candidate(checkout, "example/project", "0.12.3")
     assert git(checkout, "branch", "--show-current") == "main"
+    assert not git(checkout, "status", "--porcelain")
+
+
+def test_recovery_rejects_changed_checkout(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject an authenticated receipt for a different local revision."""
+    receipt = {
+        "state": "committed",
+        "candidate_revision": "0" * 40,
+        "branch": "main",
+    }
+    monkeypatch.setattr("forge_release.candidate_prepare.latest", lambda *args, **kwargs: receipt)
+    with pytest.raises(ValueError, match="requires checkout reconciliation"):
+        recover_candidate(checkout, "example/project", "0.12.3")
     assert not git(checkout, "status", "--porcelain")
