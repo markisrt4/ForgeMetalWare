@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import tomllib
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -166,6 +167,7 @@ def main(arguments: list[str], *, root: Path) -> int:
         type=Path,
         help="Assess an existing checkout without enrollment",
     )
+    onboard.add_argument("--offline", type=Path)
     onboard.add_argument("--distribution")
     onboard.add_argument("--version")
     onboard.add_argument("--manifest-sha256")
@@ -243,18 +245,17 @@ def main(arguments: list[str], *, root: Path) -> int:
                 for name in result.get("existing_files", []):
                     result["proposed_files"].pop(name, None)
                 result["template_warning"] = "Review existing files before installation"
-            if args.checkout and not args.apply:
-                raise ValueError("--checkout requires --apply")
-            if args.apply:
-                if args.checkout:
-                    from forge_ci.onboarding_release import verify_release
+            if args.checkout:
+                from forge_ci.onboarding_adoption import adopt
 
-                    if not args.distribution or not args.version:
-                        raise ValueError("--checkout requires distribution and version")
-                    if not args.manifest_sha256:
-                        raise ValueError("--checkout requires an independent --manifest-sha256")
-                    verify_release(args.distribution, args.version, manifest=args.manifest_sha256)
-                    result["release_verified"] = True
+                if not args.manifest_sha256 or "proposed_files" not in result:
+                    raise ValueError("Checkout adoption requires independently trusted release pins")
+                if not args.apply:
+                    result["adoption"] = adopt(
+                        args.checkout, args.repository, result["revision"],
+                        result["proposed_files"], offline=args.offline,
+                    )
+            if args.apply:
                 from forge_ci.github_tools import repository
                 from forge_ci.onboarding_enrollment import enroll
                 from forge_ci.onboarding_preflight import preflight
@@ -272,30 +273,30 @@ def main(arguments: list[str], *, root: Path) -> int:
                 checks = preflight(root, args.repository, result["revision"])
                 if not all(checks.values()):
                     raise ValueError(f"Credential preflight failed: {checks}")
-                result["proposal_created"] = enroll(
-                    root / "repositories.toml",
-                    args.repository,
-                    result["branch"],
-                    args.module_root,
-                    args.docs,
-                    language=result["language"],
-                    quality_extras=result["quality_extras"],
-                    module_roots=modules,
-                    native_roots=native,
-                    validation_only=args.branch is not None,
-                )
-                result["proposal"] = "repositories.toml.onboarding"
-                if args.checkout:
-                    from forge_ci.onboarding_apply import apply_files
-
-                    if "proposed_files" not in result:
-                        raise ValueError("--checkout requires distribution and version")
-                    result["created_files"] = apply_files(
-                        args.checkout,
+                with ExitStack() as transaction:
+                    if args.checkout:
+                        result["adoption"] = adopt(
+                            args.checkout, args.repository, result["revision"],
+                            result["proposed_files"], transaction=transaction, offline=args.offline,
+                        )
+                        result["release_verified"] = True
+                        result["created_files"] = [
+                            key for key, state in result["adoption"].items() if state == "created"
+                        ]
+                    result["proposal_created"] = enroll(
+                        root / "repositories.toml",
                         args.repository,
-                        result["revision"],
-                        result["proposed_files"],
+                        result["branch"],
+                        args.module_root,
+                        args.docs,
+                        language=result["language"],
+                        quality_extras=result["quality_extras"],
+                        module_roots=modules,
+                        native_roots=native,
+                        validation_only=args.branch is not None,
                     )
+                    result["proposal"] = "repositories.toml.onboarding"
+                    transaction.pop_all()
             if args.preflight:
                 from forge_ci.onboarding_preflight import preflight
 

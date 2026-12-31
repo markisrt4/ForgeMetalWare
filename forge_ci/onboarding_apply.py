@@ -6,8 +6,10 @@ from pathlib import Path
 from forge_ci.github_tools import capture, repository
 
 
-def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str]) -> list[str]:
-    """Create missing files only, refusing divergent content and symlinks."""
+def verify_checkout(checkout: Path, target: str, revision: str) -> None:
+    """Bind every write to the selected repository root and immutable revision."""
+    if checkout.is_symlink() or not checkout.is_dir():
+        raise ValueError("Unsafe checkout")
     checkout = checkout.resolve()
     if repository(checkout).lower() != target.lower():
         raise ValueError("Consumer checkout repository mismatch")
@@ -15,6 +17,10 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
         raise ValueError("Consumer checkout revision mismatch")
     if capture(checkout, "git", "rev-parse", "--show-toplevel") != str(checkout):
         raise ValueError("Consumer checkout must be the repository root")
+
+
+def validate_paths(files: dict[str, str]) -> None:
+    """Constrain generated files to the managed inventory."""
     allowed = {
         "forge-ci.toml",
         "pyproject.toml",
@@ -31,6 +37,13 @@ def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str
     }
     if not files.keys() <= allowed:
         raise ValueError("Unexpected provisioning file")
+
+
+def apply_files(checkout: Path, target: str, revision: str, files: dict[str, str]) -> list[str]:
+    """Create missing files only, refusing divergent content and symlinks."""
+    verify_checkout(checkout, target, revision)
+    checkout = checkout.resolve()
+    validate_paths(files)
     pending = []
     for name, content in files.items():
         path = checkout / name

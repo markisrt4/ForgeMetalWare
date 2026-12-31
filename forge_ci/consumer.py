@@ -59,7 +59,9 @@ def _verify(pin: dict[str, str], offline: Path | None) -> None:
         verify_release(pin["repository"], pin["version"], manifest=pin["manifest"], offline=offline)
 
 
-def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
+def upgrade(
+    root: Path, args: argparse.Namespace, *, transaction: ExitStack | None = None
+) -> dict[str, str]:
     """Verify an explicit release before changing only the existing lock."""
     from forge_release.cli import version_tuple
 
@@ -99,7 +101,11 @@ def upgrade(root: Path, args: argparse.Namespace) -> dict[str, str]:
         with (root / backup).open("xb") as stream:
             rollback.callback((root / backup).unlink, missing_ok=True)
             stream.write(original)
-        replace_checked(lock, original, render_lock(repository, args.version, args.manifest_sha256))
+        rendered = render_lock(repository, args.version, args.manifest_sha256)
+        replace_checked(lock, original, rendered)
+        if transaction is not None:
+            rollback.callback(replace_checked, lock, rendered.encode(), original.decode())
+            transaction.callback(rollback.pop_all().close)
         rollback.pop_all()
     return {name: "updated", backup: "recovery copy"}
 
