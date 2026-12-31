@@ -8,11 +8,11 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from forge_ci.native_container import execute_container, execution_policy, isolated_command
+from forge_core.containers import execute_container, isolated_command
 from forge_core.ecosystem import Record
 from forge_release.artifact_metadata import declarations, local_record
 from forge_release.contracts import name, table
-from forge_release.registry import repository_entry, valid_repository
+from forge_release.registry import execution_policy, repository_entry, valid_repository
 
 WORKER = Path(__file__).with_name("consumer_worker.py")
 

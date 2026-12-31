@@ -9,7 +9,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import tomllib
 import uuid
 from contextlib import closing
 from pathlib import Path
@@ -120,56 +119,11 @@ def install(directory: Path, number: str, digest: str, offline: bool) -> Path:
 
 def provision(root: Path, runtime: Path) -> None:
     """Link the selected platform into a separate per-project tools environment."""
-    from forge_ci.environment import (
-        activated_environment,
-        baseline_path,
-        recover_environment,
-        verify_interpreter,
-    )
-
-    target = project_environment(root, runtime)
-    settings = tomllib.loads((root / "forge-ci.toml").read_text())
     from forge_ci.consumer_policy import preflight_policy
+    from forge_ci.environment import report_relocation
+    from forge_core.project_provision import provision as provision_project
 
-    preflight_policy(root, settings)
-    language = settings.get("language", "python")
-    with recover_environment(target, runtime / "bin/python") as python:
-        site = next(target.glob("lib/python*/site-packages"))
-        shared = next(runtime.glob("lib/python*/site-packages"))
-        link = site / "forgemetalware.pth"
-        if link.is_symlink():
-            raise ValueError(f"Unsafe runtime link: {link}")
-        link.write_text(str(shared) + "\n")
-        env = activated_environment(python)
-        env.update(
-            FORGE_CI_PYTHON=str(python),
-            FORGE_PROJECT_PYTHON=str(python),
-            FORGE_CI_PIP_MODE="auto",
-            PIP_CACHE_DIR=str(location("cache") / "pip"),
-        )
-        verify_interpreter(python)
-        baseline = baseline_path(root, target)
-        baseline.unlink(missing_ok=True)
-        try:
-            subprocess.run(
-                [str(python), "-I", "-m", "forge_ci", "--repo", str(root), "consumer-setup"],
-                cwd=root,
-                env=env,
-                stdout=sys.stderr,
-                check=True,
-            )
-            if language in {"python", "mixed"}:
-                verify_interpreter(python, tests=True)
-            subprocess.run(
-                [str(python), "-I", "-m", "forge_ci.environment_health", "--require-baseline"],
-                cwd=root,
-                env=env,
-                stdout=sys.stderr,
-                check=True,
-            )
-        except BaseException:
-            baseline.unlink(missing_ok=True)
-            raise
+    provision_project(root, runtime, preflight=preflight_policy, relocation=report_relocation)
 
 
 def launch(name: str, args: list[str]) -> int:

@@ -320,7 +320,10 @@ The SDK tar.gz must contain a CMake prefix, with no links. The build must
 resolve MathForge_DIR inside that prefix. For a wheel, use its distribution
 name. Forge checks the installed archive digest before and after validation.
 Optional `graphics = true` checks forge-platform runtime and development
-prerequisites without installing system packages.
+prerequisites without installing system packages. This requires the digest-pinned
+image to supply the schema 1 `forge_platform.provisioning.provision_graphics`
+API. The optional forge-platform 0.1.0 performance wheel does not provide it.
+Missing or incompatible probes fail qualification when graphics are requested.
 
 Each invocation fetches an exact consumer commit into temporary storage.
 Only the bare source, worker and verified inputs are mounted read-only.

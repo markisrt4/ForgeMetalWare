@@ -1,15 +1,49 @@
 """Run only inside the credential-free candidate qualification container."""
 
 import hashlib
+import inspect
 import json
 import os
 import subprocess
 import sys
 import tarfile
+from importlib import import_module
 from pathlib import Path
+from typing import Literal, Protocol, runtime_checkable
 
-from forge_ci.platform import provision
+from forge_core.project_provision import provision
 from forge_release.evidence import checkout, interpreter, validate
+
+
+@runtime_checkable
+class _GraphicsProbe(Protocol):
+    def __call__(
+        self, groups: tuple[Literal["runtime"], Literal["development"]], /, *, install: Literal[False]
+    ) -> object: ...
+
+
+def require_graphics() -> None:
+    """Check the optional image API without authorizing package installation."""
+    try:
+        module = import_module("forge_platform.provisioning")
+    except ImportError as exc:
+        raise ValueError("Image lacks forge-platform graphics provisioning") from exc
+    probe: object = getattr(module, "provision_graphics", None)
+    if not isinstance(probe, _GraphicsProbe):
+        raise ValueError("Image lacks provision_graphics")
+    groups: tuple[Literal["runtime"], Literal["development"]] = ("runtime", "development")
+    inspect.signature(probe).bind(groups, install=False)
+    result = probe(groups, install=False)
+    if (
+        not isinstance(result, dict)
+        or type(result.get("schema_version")) is not int
+        or result["schema_version"] != 1
+        or result.get("status") != "satisfied"
+        or result.get("missing") != []
+        or not isinstance(result.get("groups"), dict)
+        or not all(result["groups"].get(group) for group in groups)
+    ):
+        raise ValueError("Incomplete forge-platform graphics environment")
 
 
 def wheel_digest(python: Path, package: str) -> str:
@@ -25,10 +59,7 @@ def wheel_digest(python: Path, package: str) -> str:
 def main(repository: str, revision: str, file: str, package: str, graphics: str) -> int:
     """Provision a private project and require evidence that the candidate was selected."""
     if graphics == "1":
-        from forge_platform.provisioning import provision_graphics
-
-        if provision_graphics(("runtime", "development"), install=False)["status"] != "satisfied":
-            raise ValueError("Incomplete forge-platform graphics environment")
+        require_graphics()
     root = Path("/work/project")
     subprocess.run(["git", "clone", "--no-local", "-b", "candidate", "/source", str(root)],
                    check=True)

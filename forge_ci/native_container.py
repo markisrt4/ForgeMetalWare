@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
-import signal
 import subprocess
 import sys
 import tomllib
@@ -15,55 +13,9 @@ from typing import Any
 
 from forge_ci.native_build import build_directory
 from forge_ci.registry import repository_entry
-
-
-def execution_policy(registry: Path, repository: str) -> tuple[str, str]:
-    """Read execution policy exclusively from the trusted engine registry."""
-    entry = repository_entry(registry, repository)
-    policy = entry.get("native_execution", {"runtime": "host"})
-    if not isinstance(policy, dict):
-        raise TypeError("Invalid native execution policy")
-    runtime = policy.get("runtime")
-    if runtime == "host" and policy.keys() == {"runtime"}:
-        return "host", ""
-    image = policy.get("image")
-    if (
-        runtime not in ("docker", "podman")
-        or policy.keys() != {"runtime", "image"}
-        or not isinstance(image, str)
-        or not re.fullmatch(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}", image)
-        or ".." in image
-        or "//" in image
-    ):
-        raise ValueError("Native execution requires an approved GHCR digest")
-    return runtime, image
-
-
-def isolated_command(runtime: str, name: str) -> list[str]:
-    """Shared resource and isolation boundary for offline qualification."""
-    if runtime not in ("docker", "podman"):
-        raise ValueError("Unsupported OCI runtime")
-    identity = (
-        ["--userns=keep-id"] if runtime == "podman" else ["--user", f"{os.getuid()}:{os.getgid()}"]
-    )
-    return [
-        runtime,
-        "run",
-        "--rm",
-        "--name",
-        name,
-        "--pull=never",
-        "--network=none",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--read-only",
-        "--cpus=2",
-        "--memory=4g",
-        "--pids-limit=512",
-        "--tmpfs",
-        "/tmp:rw,nosuid,nodev,size=512m",
-        *identity,
-    ]
+from forge_core.containers import execute_container as execute_container  # noqa: PLC0414
+from forge_core.containers import isolated_command as isolated_command  # noqa: PLC0414
+from forge_release.registry import execution_policy as execution_policy  # noqa: PLC0414
 
 
 def container_command(
@@ -152,37 +104,6 @@ def validate_part(root: Path, part: str) -> int:
         return main(_config=selected)
     finally:
         sys.argv = previous
-
-
-def execute_container(
-    command: list[str], runtime: str, name: str, *, timeout: int = 1500, quiet: bool = False
-) -> int:
-    """Execute a container and verify its removal on every exit path."""
-    previous = signal.getsignal(signal.SIGTERM)
-
-    def interrupt(_signum: int, _frame: object) -> None:
-        raise KeyboardInterrupt
-
-    signal.signal(signal.SIGTERM, interrupt)
-    try:
-        if quiet:
-            return subprocess.run(
-                command, check=False, timeout=timeout, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            ).returncode
-        return subprocess.run(command, check=False, timeout=timeout).returncode
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-        subprocess.run([runtime, "rm", "-f", name], check=False, timeout=30)
-        remaining = subprocess.run(
-            [runtime, "ps", "-a", "--filter", f"name={name}", "--format", "{{.Names}}"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        if name in remaining.stdout.splitlines():
-            raise RuntimeError("Native container cleanup failed")
 
 
 def run_container(root: Path, engine: Path, output: Path, runtime: str, image: str) -> int:

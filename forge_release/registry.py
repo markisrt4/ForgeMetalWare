@@ -28,6 +28,28 @@ def repository_entry(path: Path, repository: str) -> dict[str, object]:
     return entry
 
 
+def execution_policy(registry: Path, repository: str) -> tuple[str, str]:
+    """Read execution policy exclusively from the trusted engine registry."""
+    entry = repository_entry(registry, repository)
+    policy = entry.get("native_execution", {"runtime": "host"})
+    if not isinstance(policy, dict):
+        raise TypeError("Invalid native execution policy")
+    runtime = policy.get("runtime")
+    if runtime == "host" and policy.keys() == {"runtime"}:
+        return "host", ""
+    image = policy.get("image")
+    if (
+        runtime not in ("docker", "podman")
+        or policy.keys() != {"runtime", "image"}
+        or not isinstance(image, str)
+        or not re.fullmatch(r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}", image)
+        or ".." in image
+        or "//" in image
+    ):
+        raise ValueError("Native execution requires an approved GHCR digest")
+    return runtime, image
+
+
 def permits(path: Path, repository: str, branch: str, *, agent: bool = False) -> bool:
     """Return whether a repository and explicitly enabled branch are enabled."""
     repositories = _repositories(path)

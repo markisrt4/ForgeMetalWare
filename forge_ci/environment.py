@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
-import os
-import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from forge_core.project_provision import activated_environment, verify_interpreter
+from forge_core.project_provision import recover_environment as recover_project
 from forge_core.qualification import baseline_path as baseline_path  # noqa: PLC0414
 from forge_core.quality_environment import (
     RelocatedEnvironment,
@@ -33,6 +32,7 @@ __all__ = [
     "quality_python",
     "ruff_executable",
     "selected_python",
+    "verify_interpreter",
 ]
 
 
@@ -47,126 +47,13 @@ def provision(root: Path) -> Path:
     return interpreter
 
 
-def verify_interpreter(interpreter: Path, *, hosted: bool = False, tests: bool = False) -> None:
-    """Verify isolated interpreter identity and required engine imports."""
-    result = subprocess.run(
-        [
-            str(interpreter),
-            "-I",
-            "-c",
-            (
-                ("import forge_ci_engine.telemetry; " if tests else "")
-                + "import json, sys, sysconfig; import forge_ci.cli, "
-                "forge_release; print(json.dumps([sys.prefix, sys.base_prefix, "
-                "sys._base_executable, list(sys.version_info[:2]), "
-                "sysconfig.get_config_var('SOABI')]))"
-            ),
-        ],
-        env=activated_environment(interpreter),
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    if result.returncode:
-        raise ValueError(
-            "Quality interpreter or engine imports failed; run repository bootstrap\n"
-            + result.stderr.strip()
-        )
-    prefix, base, executable, version, abi = json.loads(result.stdout)
-    if prefix == base and not hosted:
-        raise ValueError("Dedicated quality environment required; run repository bootstrap")
-    if prefix != base:
-        if Path(prefix).resolve() != interpreter.parent.parent.resolve():
-            raise ValueError("Quality interpreter prefix mismatch; run repository bootstrap")
-        check_environment_path(interpreter)
-        base_result = subprocess.run(
-            [
-                executable,
-                "-I",
-                "-c",
-                (
-                    "import json, sys, sysconfig; print(json.dumps("
-                    "[list(sys.version_info[:2]), sysconfig.get_config_var('SOABI')]))"
-                ),
-            ],
-            env=activated_environment(Path(executable)),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
-        if base_result.returncode or json.loads(base_result.stdout) != [version, abi]:
-            raise ValueError(
-                "Quality Python ABI mismatch; rebuild with repository bootstrap\n"
-                + base_result.stderr.strip()
-            )
-
-
-def activated_environment(interpreter: Path) -> dict[str, str]:
-    """Build a subprocess environment consistent with the selected interpreter."""
-    environment = os.environ.copy()
-    environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
-    directory = interpreter.parent
-    environment["PATH"] = os.pathsep.join((str(directory), environment.get("PATH", os.defpath)))
-    environment.pop("PYTHONHOME", None)
-    environment.pop("PYTHONPATH", None)
-    environment.pop("VIRTUAL_ENV", None)
-    if (directory.parent / "pyvenv.cfg").is_file():
-        environment["VIRTUAL_ENV"] = str(directory.parent)
-    return environment
-
-
 @contextmanager
 def recover_environment(directory: Path, base_python: Path) -> Iterator[Path]:
-    """Create or replace a broken project venv at its final path under a setup lock."""
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    lock = directory.with_name(directory.name + ".setup.lock")
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise ValueError(f"Environment setup is active or {lock} needs review") from exc
-    previous = lock / "previous"
-    rebuilding = False
-    completed = False
-    interpreter = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    try:
-        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-            raise ValueError(f"Unsafe quality environment: {directory}")
-        if directory.exists():
-            try:
-                check_environment_path(interpreter)
-                verify_interpreter(interpreter)
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                if isinstance(exc, RelocatedEnvironment):
-                    report_relocation(exc)
-                directory.rename(previous)
-                rebuilding = True
-                print(f"Rebuilding quality environment: {directory}", flush=True)
-        else:
-            rebuilding = True
-        if rebuilding:
-            subprocess.run(
-                [str(base_python), "-I", "-m", "venv", str(directory)],
-                env=activated_environment(base_python),
-                check=True,
-            )
-            check_environment_path(interpreter)
-        yield interpreter
-        completed = True
-    except BaseException:
-        if rebuilding:
-            if directory.exists():
-                shutil.rmtree(directory)
-            if previous.exists():
-                previous.rename(directory)
-        raise
-    finally:
-        # If rollback itself fails, retain the previous environment and lock for recovery.
-        if not previous.exists():
-            lock.rmdir()
-        elif completed:
-            shutil.rmtree(lock)
+    """Retain CLI relocation diagnostics during transactional recovery."""
+    with recover_project(
+        directory, base_python, verify=verify_interpreter, relocation=report_relocation
+    ) as python:
+        yield python
 
 
 def require_baseline(root: Path, interpreter: Path | None = None) -> None:
