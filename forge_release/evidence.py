@@ -40,6 +40,8 @@ def reserve(token: str) -> None:
 
 
 _RECEIPTS = {
+    "validation-tree",
+    "validation-attempt",
     "release-session",
     "candidate-publication",
     "release-progress",
@@ -346,8 +348,8 @@ def verify(data: Record, expected: Record) -> None:
     check_stages(data)
 
 
-def require_local(repository: str, sha: str, *, root: Path | None = None) -> Record:
-    """Only consume authenticated records for the current clean checkout."""
+def _authenticated(repository: str, sha: str) -> Record:
+    """Authenticate before interpreting any claim about equivalent content."""
     data = latest("validation", f"{repository}@{sha}")
     data.pop("observed", None)
     seal = data.pop("seal", None)
@@ -355,11 +357,68 @@ def require_local(repository: str, sha: str, *, root: Path | None = None) -> Rec
         signature(data, secret(location() / "qualification.key")).encode(), seal.encode()
     ):
         raise ValueError("Missing or untrusted release validation")
+    attempt = latest("validation-attempt", f"{repository}@{sha}", authenticated_only=True)
+    if attempt and attempt.get("state") != "verified":
+        raise ValueError("Qualification interrupted or failed")
+    return data
+
+
+def _original(root: Path, expected: Record, source: str) -> Record:
+    """Verify the original against today's inputs without extending its lifetime."""
+    if not isinstance(source, str) or source == expected["revision"]:
+        raise ValueError("Invalid qualification provenance")
+    original = _authenticated(expected["repository"], source)
+    if (
+        "derived_from" in original
+        or original.get("tree") != expected["tree"]
+        or commit_tree(root, source) != expected["tree"]
+        or "native" in adapters(expected["language"])
+    ):
+        raise ValueError("Incompatible qualification provenance")
+    verify(original, dict(expected, revision=source))
+    return original
+
+
+def require_local(repository: str, sha: str, *, root: Path | None = None) -> Record:
+    """Only consume authenticated records for the current clean checkout."""
+    data = _authenticated(repository, sha)
+    root = root or Path.cwd()
     try:
-        verify(data, binding(root or Path.cwd(), repository, sha))
+        expected = binding(root, repository, sha)
+        verify(data, expected)
+        if "derived_from" in data:
+            source = data["derived_from"]
+            original = _original(root, expected, source)
+            if data != dict(original, revision=sha, derived_from=source):
+                raise ValueError("Derived qualification differs from its original")
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"Cannot verify qualification: {exc}") from exc
     return data
+
+
+def _reuse(root: Path, repository: str, sha: str) -> None:
+    """Derive only for a new revision, never over a failed or untrusted result."""
+    scope = f"{repository}@{sha}"
+    if latest("validation", scope) or latest("validation-attempt", scope):
+        require_local(repository, sha, root=root)
+        return
+    try:
+        expected = binding(root, repository, sha)
+        index = latest(
+            "validation-tree", f"{repository}@{expected['tree']}", authenticated_only=True
+        )
+        source = index.get("revision")
+        if not isinstance(source, str):
+            raise ValueError("No equivalent qualification")
+        original = _original(root, expected, source)
+        if fingerprint(original) != index.get("digest"):
+            raise ValueError("Original qualification changed")
+        derived = dict(original, revision=sha, derived_from=source)
+        verify(derived, binding(root, repository, sha))
+        save(derived)
+        require_local(repository, sha, root=root)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot verify equivalent qualification") from exc
 
 
 def require_historical_local(repository: str, sha: str, version: str) -> Record:
@@ -414,7 +473,7 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
         force = True
     if not force:
         try:
-            require_local(repository, sha, root=root)
+            _reuse(root, repository, sha)
         except ValueError as exc:
             print(f"Revalidating | {exc}", flush=True)
         else:
@@ -451,6 +510,11 @@ def qualify(root: Path, repository: str, run: Callable[[], int], *, force: bool 
     verify(data, binding(root, repository, sha))
     save(data)
     record("validation-attempt", scope, dict(attempt, state="verified"))
+    record(
+        "validation-tree",
+        f"{repository}@{data['tree']}",
+        {"revision": sha, "digest": fingerprint(data)},
+    )
     return 0
 
 
@@ -512,6 +576,8 @@ def transfer(root: Path, repository: str, path: Path, key_file: Path, *, receive
     ):
         raise ValueError("Untrusted qualification import")
     data = envelope[0]
+    if "derived_from" in data:
+        raise ValueError("Transfer the original qualification instead of derived evidence")
     verify(data, binding(root, repository, sha))
     previous = latest("validation", f"{repository}@{sha}")
     if previous.get("observed", 0) > data["issued"]:

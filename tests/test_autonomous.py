@@ -714,3 +714,47 @@ def test_native_validate_transaction(
     commit_maintenance_fixture(repo)
     args = quality_parser().parse_args(["--repo", str(repo), "validate"])
     assert not maintenance.correction_mode(args, hosted=False, forwarded=False)
+
+
+def test_equivalent_qualification(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the original sealed result and expiry across an empty commit."""
+    name = "example/project"
+    monkeypatch.setattr(evidence, "environment_receipt", lambda *args: {"fingerprint": "abc"})
+    git(repo, "config", "user.name", "test")
+    git(repo, "config", "user.email", "test@example.org")
+    (repo / "forge-ci.toml").write_text('schema_version=1\nlanguage="python"\n')
+    git(repo, "commit", "-am", "Python policy")
+
+    def run() -> int:
+        stages = qualification_stages.get()
+        assert stages is not None
+        stages["python"] = [
+            (stage, "PASS", 1, 0)
+            for stage in (
+                "pytest",
+                "Tool preflight",
+                "Environment preflight",
+                "mypy",
+                "Dependency revisions",
+            )
+        ]
+        return 0
+
+    assert evidence.qualify(repo, name, run) == 0
+    source = evidence.checkout(repo)
+    scope = f"{name}@{source}"
+    original = evidence.latest("validation", scope)
+    git(repo, "commit", "--allow-empty", "-m", "same tree")
+    assert evidence.qualify(repo, name, lambda: 1) == 0
+    sha = evidence.checkout(repo)
+    derived = evidence.require_local(name, sha, root=repo)
+    assert derived["derived_from"] == source
+    assert derived["issued"] == original["issued"]
+    assert evidence.latest("validation", scope) == original
+    with monkeypatch.context() as patch:
+        patch.setattr(evidence.time, "time", lambda: original["issued"] + 86401)
+        with pytest.raises(ValueError, match="expired"):
+            evidence.require_local(name, sha, root=repo)
+    evidence.record("validation", scope, dict(original, issued=0))
+    with pytest.raises(ValueError, match="untrusted"):
+        evidence.require_local(name, sha, root=repo)

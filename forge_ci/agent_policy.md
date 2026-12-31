@@ -119,5 +119,10 @@ provisioning separate. Use Release for certification and retain all required
 platform gates. Apply the same repository severity settings locally and in CI.
 Documentation completeness and annotation findings default to warnings.
 Generation failures are errors. Report passed, failed, warned and skipped
-checks with the profile and revision. Never reuse evidence for another commit
-or certify a dirty checkout as a clean revision.
+checks with the profile and revision.
+Never certify a dirty checkout. Keep original receipts immutable. Forge may
+derive authenticated local qualification for an identical Git tree only after
+verifying the original signature, repository, policy, tooling, environment,
+platform, profile, stage results and original expiry. Preserve both revisions
+and require fresh qualification on any mismatch. Hosted gates, approvals and
+publication remain bound to the exact revision.

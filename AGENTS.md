@@ -26,7 +26,7 @@ For C++ use PascalCase interface names ending in If, snake_case _if.hpp
 headers and _if.cpp implementations. Keep concrete classes in separate
 .hpp and .cpp files without the If suffix. Preserve C naming conventions.
 <!-- BEGIN FORGE-CI MANAGED POLICY -->
-<!-- revision: 5 sha256: 83edde53f7a15a3270b2f5693c5d875c6f9beaf6c4e7ab6da44a23a43177d051 -->
+<!-- revision: 6 sha256: 7f622de440e6050adc0478ff33d67119b79c7e0d3bfc43d0b3330130cb6a8d47 -->
 ## Forge CI development policy
 
 Define completion criteria and stay within approved scope. Inspect existing
@@ -148,6 +148,11 @@ provisioning separate. Use Release for certification and retain all required
 platform gates. Apply the same repository severity settings locally and in CI.
 Documentation completeness and annotation findings default to warnings.
 Generation failures are errors. Report passed, failed, warned and skipped
-checks with the profile and revision. Never reuse evidence for another commit
-or certify a dirty checkout as a clean revision.
+checks with the profile and revision.
+Never certify a dirty checkout. Keep original receipts immutable. Forge may
+derive authenticated local qualification for an identical Git tree only after
+verifying the original signature, repository, policy, tooling, environment,
+platform, profile, stage results and original expiry. Preserve both revisions
+and require fresh qualification on any mismatch. Hosted gates, approvals and
+publication remain bound to the exact revision.
 <!-- END FORGE-CI MANAGED POLICY -->

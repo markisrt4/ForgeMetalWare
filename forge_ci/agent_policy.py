@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-REVISION = 5
+REVISION = 6
 BEGIN = "<!-- BEGIN FORGE-CI MANAGED POLICY -->"
 END = "<!-- END FORGE-CI MANAGED POLICY -->"
 
