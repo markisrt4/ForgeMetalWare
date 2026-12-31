@@ -56,14 +56,17 @@ def test_unknown_installer(tmp_path: Path, files: dict[str, str]) -> None:
     assert not (tmp_path / "ci").exists()
 
 
-def test_known_legacy(tmp_path: Path, files: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755])
+def test_known_legacy(
+    tmp_path: Path, files: dict[str, str], monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
     """Only replace reviewed bytes and keep existing project policy."""
     import hashlib
 
     installer = tmp_path / onboarding_adoption.INSTALLER
     installer.parent.mkdir()
     installer.write_bytes(b"legacy")
-    installer.chmod(0o755)
+    installer.chmod(mode)
     monkeypatch.setattr(onboarding_adoption, "INLINE", hashlib.sha256(b"legacy").hexdigest())
     policy = tmp_path / "forge-ci.toml"
     policy.write_text(files["forge-ci.toml"] + "\n# project rules\n")
@@ -72,3 +75,14 @@ def test_known_legacy(tmp_path: Path, files: dict[str, str], monkeypatch: pytest
         assert installer.read_text() == files[onboarding_adoption.INSTALLER]
         assert policy.read_text().endswith("# project rules\n")
     assert installer.read_bytes() == b"legacy"
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o720, 0o702, 0o4755])
+def test_unsafe_installer_mode(tmp_path: Path, files: dict[str, str], mode: int) -> None:
+    """Reject non-executable, writable or privileged installers before migration."""
+    installer = tmp_path / onboarding_adoption.INSTALLER
+    installer.parent.mkdir()
+    installer.write_bytes(b"legacy")
+    installer.chmod(mode)
+    with pytest.raises(ValueError, match="Unsafe installer permissions"):
+        onboarding_adoption.adopt(tmp_path, "owner/lib", "revision", files)
