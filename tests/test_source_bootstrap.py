@@ -70,6 +70,9 @@ def test_setup_relocation(
     monkeypatch.setattr(subprocess, "run", run)
 
     def setup() -> None:
+        if fresh:
+            bootstrap.bootstrap(source)
+            return
         assert (
             environment.qualify_environment(source, "setup-tools", ["setup-tools"], hosted=False)
             == 0

@@ -1148,8 +1148,14 @@ def test_hosted_artifact_boundaries(product: Path, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize("accept", [False, True])
-def test_dashboard_enrollment(product: Path, monkeypatch: pytest.MonkeyPatch, accept: bool) -> None:
-    from forge_release import profile_setup
+def test_dashboard_enrollment(
+    certification_product: Path, monkeypatch: pytest.MonkeyPatch, accept: bool
+) -> None:
+    from forge_release import profile_setup, session
+
+    product = certification_product
+    monkeypatch.setattr(session, "interactive", lambda _: True)
+    monkeypatch.setattr(session.ReleaseStatus, "create", Mock(return_value=None))
 
     directory = product.parent / "config/forgemetalware/profiles"
     existing = directory / "acme.toml"
@@ -1159,7 +1165,16 @@ def test_dashboard_enrollment(product: Path, monkeypatch: pytest.MonkeyPatch, ac
     answers = iter(["", "", "y" if accept else "n"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     args = console.options(["dashboard"])
-    assert profile_setup.dashboard_profile(args, product) is accept
+
+    def execute(request):
+        assert request.profile == "widget" and request.repository == PRODUCT
+        approval(request, {"revision": request.revision, "version": request.version})
+        return {"state": "verified"}
+
+    release_review = Mock(return_value="y")
+    result = run_session(args, execute, release_review)
+    assert (result is not None) is accept
+    assert release_review.call_count == int(accept)
     assert args.approve is None and existing.read_bytes() == original
     assert (directory / "widget.toml").exists() is accept
     if accept:

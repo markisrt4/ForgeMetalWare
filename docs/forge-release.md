@@ -4,27 +4,34 @@ Use the repository's pinned Forge environment and a trusted, clean checkout. Rel
 
 ## Current workflow
 
-1. Inspect the repository contract with `forge-release contract`.
-2. Push the intended candidate and inspect readiness with `forge-release preflight --json`.
-3. Obtain authenticated local qualification when required using `forge-release validate`.
-4. Review the release or integration proposal and approve only the exact operation and revision intended.
-5. Use `forge-release release` for publication and certification. Verify the returned state, revision, publication and certification results before retiring branches.
-
-For example, the DevCore release operation accepts:
+From the clean, pushed candidate checkout, run the following command with
+the version declared by the product.
 
 ```sh
-forge-release release --profile PROFILE --repository OWNER/REPO \
-    --branch main --revision SHA --version VERSION
+forge-release release --version VERSION
 ```
 
-Review the actual approval challenge; never reuse an approval for a different revision or operation. Missing authenticated evidence can block release in 0.12.10. Ordinary quality validation does not substitute for sealed release evidence.
+Alternatively, open `forge-release` in an interactive terminal and choose
+the release action. Both paths discover the product, offer enrollment and
+supported prerequisite corrections, then review the exact release operation.
+The session runs missing gates and reconciles existing work. Repeat the same
+command after interruption. Preserve the checkout, execution store and key.
 
-See [release contracts](release-contracts.md) for integration, independent products, recovery and retirement. Use `forge-release --help` for the installed version's options.
+For an inspection without release authorization, use `forge-release contract
+--json` locally and `forge-release preflight --json` for hosted readiness.
+A noninteractive authorization challenge returns exit 2. Inspect the
+operation and revision before explicitly supplying the returned
+`approval_token` with `--approve`. Fresh approval is required for changed
+inputs. A release invocation can observe existing work even without a token.
+
+See the [0.12.13 acceptance matrix](releases/0.12.13.md),
+[release contracts](release-contracts.md) and
+[downstream qualification policy](independent-publication.md).
 
 For historical context only, see [the earlier publication workflow](releases/legacy-publication.md).
 
 
-### Independent publication recovery
+## Explicit independent publication recovery
 
 A failed independent product publication is not automatic retry authority.
 Use the original checkout, profile and local release evidence to inspect the

@@ -18,7 +18,7 @@ adapter. Quality-only projects need no release contract.
 An explicit `--profile NAME` takes precedence over `FORGE_PROFILE`. Without
 either, discovery matches the exact distribution or a named repository under
 the profile owner. Organization discovery and ownership alone never enroll
-a product. Multiple matches require explicit selection. With no match,
+a product. Ambiguous headless matches require an explicit override. With no match,
 standalone mode can still inspect a local contract.
 
 For example, save this profile as
@@ -163,9 +163,11 @@ correlation IDs, durable submissions and publication recovery remain in use.
 
 ## Independent lifecycle and recovery
 
-On an interactive terminal, choose a matching profile by name or number.
-For a new independent product, run `forge-release configure-profile` from a
-clean checkout with committed metadata. For scripted use, supply
+Interactive release and dashboard sessions prefer a matching authenticated
+session or compatible enrolled policy. Review any proposed alternative or
+new local enrollment before trusting it. For separate enrollment, use
+`forge-release configure-profile` from a clean checkout with committed
+metadata. For scripted use, supply
 `--profile NAME --distribution OWNER/ENGINE --json`, review the challenge
 and repeat with its exact approval. This writes a new user profile only.
 Existing profiles are never replaced. Headless discovery requires an explicit
