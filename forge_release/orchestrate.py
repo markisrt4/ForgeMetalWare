@@ -9,7 +9,7 @@ from forge_core.lifecycle import release_outcome
 from forge_release.discovery import BUILTIN, ReleaseContext, resolve
 from forge_release.evidence import checkout, require_local, validate
 from forge_release.hosted_readiness import require_checks
-from forge_release.milestones import save_phase
+from forge_release.milestones import history, save_phase
 from forge_release.operations import ApprovalRequired, approval, gate, monitor, submit_workflow
 from forge_release.preflight import ExistingTag, preflight, revalidate
 from forge_release.provider import GitHub
@@ -30,6 +30,12 @@ def qualify_and_integrate(
         raise ValueError("Checkout differs from release revision")
     context = context or resolve(Path.cwd(), getattr(args, "profile", None), repo)
     independent = context.contract_source != BUILTIN
+    if args.action == "release" and not independent:
+        from forge_release.publication import resume_reserved
+
+        reserved = resume_reserved(provider, context, args.timeout, args.json)
+        if reserved is not None:
+            return reserved
     if independent:
         from forge_release.product_certification import resume_product
 
@@ -52,6 +58,15 @@ def qualify_and_integrate(
         raise ValueError("Independent publication and certification must both be ready")
     target, previous = plan["target"], plan["target_revision"]
     evidence = qualification_plan(provider, policy, repo, branch, sha, context=context)
+    # Keep the authorized pre-transition plan only for the exact observed fast-forward.
+    completed = False
+    if previous == sha and publishing:
+        checkpoint = history("integration", plan) or history("qualification", plan)
+        if checkpoint and dict(checkpoint["plan"], target_revision=sha, ahead=0) == plan:
+            saved_token = checkpoint.get("approval")
+            if saved_token and saved_token in {args.approve, getattr(args, "_session_approval", None)}:
+                plan = checkpoint["plan"]
+                completed = True
     token = approval(args, dict(plan, operation=args.action, version=version, publish=publishing))
     context.recheck(Path.cwd())
     display = ReleaseStatus.create(args.json, repo, sha, version)
@@ -107,7 +122,7 @@ def qualify_and_integrate(
                 refreshed = qualification_plan(provider, policy, repo, branch, sha, context=context)
                 stage = next(item for item in refreshed["hosted"] if item["workflow"] == workflow)
             if stage["state"] == "required":
-                revalidate(provider, context, plan)
+                revalidate(provider, context, plan, integrated=completed)
                 request = argparse.Namespace(
                     **dict(vars(args), action="dispatch", workflow=workflow, input=[], approve=None)
                 )
@@ -135,6 +150,7 @@ def qualify_and_integrate(
                     return dict(observed, stage=workflow)
             gate(provider, number, repo, sha, branch, workflow)
             numbers.append(number)
+            save_phase("qualification-progress", plan, approval=token, runs=numbers)
             if display:
                 display.mark(workflow, "CACHED PASS" if stage["state"] == "verified" else "PASS")
         require_local(repo, sha)
@@ -143,7 +159,7 @@ def qualify_and_integrate(
         for workflow, number in zip(plan["qualification"], numbers, strict=True):
             gate(provider, number, repo, sha, branch, workflow)
         save_phase("qualification", plan, approval=token, runs=numbers)
-        revalidate(provider, context, plan)
+        revalidate(provider, context, plan, integrated=completed)
         if display:
             display.mark(f"{target} integration", "RUN")
             display.announce()

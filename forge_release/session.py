@@ -7,12 +7,13 @@ from pathlib import Path
 from forge_core.ecosystem import Record
 from forge_core.lifecycle import release_outcome
 from forge_core.redaction import sanitize
-from forge_release.discovery import command_policy
+from forge_release.discovery import BUILTIN, command_policy
 from forge_release.evidence import fingerprint, latest, record
 from forge_release.hosted_readiness import PrerequisiteError
 from forge_release.hosted_setup import remediate
 from forge_release.operations import ApprovalRequired
 from forge_release.profile_setup import dashboard_profile, interactive
+from forge_release.release_assets import positive
 
 MAX_CHALLENGES = 8
 
@@ -39,6 +40,7 @@ def run_session(
     binding = context.describe()
     saved = latest("release-session", scope, authenticated_only=True)
     previous = saved.get("approval") if guided and saved.get("binding") == binding else None
+    request._session_approval = previous
     accepted: set[str] = set()
     corrections: set[str] = set()
 
@@ -57,7 +59,7 @@ def run_session(
     for _ in range(MAX_CHALLENGES):
         context.recheck(root, include_quality=True)
         try:
-            result = execute(request)
+            result = execute(argparse.Namespace(**vars(request)))
         except ApprovalRequired as challenge:
             if not guided or not challenge.token or not challenge.plan:
                 raise
@@ -85,6 +87,26 @@ def run_session(
                 return None
         else:
             state = result.get("state", "unknown")
+            if guided and context.contract_source == BUILTIN and state == "failed":
+                if (
+                    request.action == "release"
+                    and result.get("publish") == "verified"
+                    and result.get("certify") == "unverified"
+                ):
+                    request.action = "resume-certification"
+                    request.run = [positive(result["run_id"])]
+                    request.branch = request.revision = request.workflow = ""
+                    request.input = []
+                    request.retry_run = request.approve = None
+                    continue
+                if (
+                    request.action == "resume-certification"
+                    and request.retry_run is None
+                    and result.get("certification") == "failed"
+                ):
+                    request.retry_run = positive(result["run_id"])
+                    request.approve = None
+                    continue
             outcome = release_outcome(state)
             if state == "verified":
                 request.approve = None

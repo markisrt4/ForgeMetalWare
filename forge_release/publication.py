@@ -8,7 +8,8 @@ from forge_core.persistence import ExecutionKey
 from forge_core.sqlite_store import SQLiteExecutionStore
 from forge_core.submission import SubmissionState, submit
 from forge_release.certification_service import reconcile_certification
-from forge_release.evidence import database, record, require_local
+from forge_release.discovery import ReleaseContext
+from forge_release.evidence import database, existing_database, record, require_local
 from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub, request
 from forge_release.release_status import ReleaseStatus
@@ -154,11 +155,37 @@ def publish_hosted(
     return finish_publication(provider, report, timeout, plain, display)
 
 
+def resume_reserved(
+    provider: GitHub, context: ReleaseContext, timeout: int, plain: bool
+) -> Record | None:
+    """Find the exact original package request, including the interval before tag creation."""
+    context.require_enrollment()
+    db = existing_database()
+    if db is None:
+        return None
+    with closing(db):
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='forge_executions_v1'"
+        ).fetchone():
+            return None
+        remote = provider.identity()
+        key = ExecutionKey(
+            "hosted-release", remote["owner"]["id"], remote["id"], context.version,
+            "publish", context.revision,
+        )
+        if not any(old == key for old, _, _ in SQLiteExecutionStore(db).related(key)):
+            return None
+    return observe_publication(
+        provider, context.revision, context.version, timeout, plain, require_tag=False
+    )
+
+
 def observe_publication(
-    provider: GitHub, revision: str, version: str, timeout: int, plain: bool
+    provider: GitHub, revision: str, version: str, timeout: int, plain: bool,
+    *, require_tag: bool = True,
 ) -> Record:
-    """Reattach after tag creation without ever entering a dispatch path."""
-    if provider.revision("tags/v" + version) != revision:
+    """Reattach to a unique reservation without ever entering a dispatch path."""
+    if require_tag and provider.revision("tags/v" + version) != revision:
         raise ValueError("Existing release tag differs from candidate. Preserve published assets.")
     remote = provider.identity()
     key = ExecutionKey(
@@ -180,9 +207,14 @@ def observe_publication(
                 return package_runs(provider, key, token)
 
             tenant = ExecutionTenant(key.capability, key.installation_id, key.repository_id)
-            number = reconcile(store, tenant, correlation, find).run_id
+            receipt = reconcile(store, tenant, correlation, find)
+            number = receipt.run_id
             if number is None:
-                raise ValueError("Publication unresolved. Inspect request " + correlation)
+                return {
+                    "state": "conflict" if receipt.state.value == "conflict" else "pending",
+                    "request": correlation,
+                    "recovery": "Repeat release to reconcile the existing package request.",
+                }
         publication_key(store, provider, key)
     report = {"revision": revision, "version": version, "run_id": number, "request": correlation}
     return finish_publication(provider, report, timeout, plain, None)

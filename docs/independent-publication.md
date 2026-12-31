@@ -258,3 +258,10 @@ selection. Conflicting trust policies still require an explicit choice.
 Configuration and release approvals remain separate. A session handles at
 most eight decision passes. Declining stops the session. JSON, redirected
 and explicitly authorized invocations never inherit interactive consent.
+
+Each successful hosted gate is checkpointed and checked again by run ID on
+restart. Local validation still expires. An observed fast-forward can reuse
+approval only when all other plan fields still match. DevCore releases look
+up the exact package reservation even before tag creation. After publication
+succeeds, interactive recovery offers certification separately and allows
+one separately approved retry per session. Uncertain submissions stay pending.

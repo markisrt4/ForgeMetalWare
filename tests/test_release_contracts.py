@@ -1212,3 +1212,25 @@ def test_successive_session_decisions(product: Path, monkeypatch: pytest.MonkeyP
     assert prompt.call_count == 3
     assert "token-" not in str(prompt.call_args_list)
     assert args.approve is None
+
+
+def test_session_recovers_certification_once(product: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from forge_release import session
+
+    devcore_checkout(product, monkeypatch)
+    monkeypatch.setattr(session, "interactive", lambda _: True)
+    monkeypatch.setattr(session, "dashboard_profile", lambda *a: True)
+    prompt = Mock(return_value="y")
+
+    def execute(request):
+        if request.action == "release":
+            return dict(state="failed", publish="verified", certify="unverified", run_id=41)
+        assert request.run == [41] and not request.workflow
+        request.workflow = "resume-release.yml"
+        approval(request, dict(workflow=request.workflow, revision=TARGET, definition="abc",
+                               retry=request.retry_run))
+        return dict(state="failed", certification="failed", run_id=42)
+
+    result = session.run_session(console.options(["release"]), execute, prompt)
+    assert result["run_id"] == 42
+    assert prompt.call_count == 2
