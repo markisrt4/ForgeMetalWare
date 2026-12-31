@@ -14,14 +14,14 @@ from forge_release.operations import monitor, workflow_schema
 from forge_release.provider import GitHub, request
 from forge_release.release_status import ReleaseStatus
 from forge_release.session_progress import stage as progress_stage
-from forge_release.workflow_identity import require_run
+from forge_release.workflow_identity import recovery_runs, require_run
 
 
 def package_runs(provider: GitHub, key: ExecutionKey, token: str) -> list[int]:
     """Reconcile only exact DevCore dispatches, including legacy revisionless keys."""
     title = f"Forge release / {token}"
     matches = []
-    for row in provider.runs("main", key.base_sha, "package-release.yml"):
+    for row in recovery_runs(provider, "main", key.base_sha, "package-release.yml"):
         if row.get("display_title") == title:
             require_run(
                 row,

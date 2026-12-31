@@ -227,3 +227,26 @@ def test_required_failure_stops_integration(cohort: dict, monkeypatch: pytest.Mo
     provider.guarded_ref.assert_not_called()
     provider.dispatch.assert_not_called()
     orchestrate.publish_and_certify.assert_not_called()
+
+
+def test_downstream_checkpoint_rollback(cohort: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Removing a later failure must not reauthorize an earlier passing cohort."""
+    from contextlib import closing
+    from unittest.mock import Mock
+
+    from forge_release import downstream
+    from forge_release.evidence import database
+
+    monkeypatch.setattr(downstream, "qualify", Mock(side_effect=[0, 0, 1]))
+    provider = Mock()
+    downstream.check_consumers(provider, cohort)
+    changed = dict(cohort, revision="7" * 40)
+    assert downstream.check_consumers(provider, changed)["state"] == "failed"
+    with closing(database()) as db, db:
+        db.execute(
+            "DELETE FROM observations WHERE rowid = "
+            "(SELECT MAX(rowid) FROM observations WHERE kind='release-downstream')"
+        )
+    with pytest.raises(ValueError, match="authentication"):
+        downstream.require_evidence(cohort)
+    provider.dispatch.assert_not_called()

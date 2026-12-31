@@ -75,16 +75,24 @@ def verify_run(
 def correlated_runs(provider: Provider, plan: Record, role: str, token: str) -> list[int]:
     """Return every exact match so reconciliation can distinguish conflicts."""
     matches = []
-    for row in provider.runs(plan["target"], plan["revision"], plan[role]["workflow"]):
+    for row in candidate_runs(provider, plan, role):
         if row.get("display_title") == f"Forge {role} / {token}":
             verify_run(plan, row, positive(row["id"]), token, role)
             matches.append(row["id"])
     return matches
 
 
-def candidate_runs(provider: Provider, plan: Record, role: str) -> list[Record]:
-    """Refuse ambiguous or potentially truncated dispatch history."""
-    rows = provider.runs(plan["target"], plan["revision"], plan[role]["workflow"])
+def recovery_runs(
+    provider: Provider, branch: str, revision: str, workflow: str
+) -> list[Record]:
+    """Never infer a unique recovery match from the provider's capped recent page."""
+    rows = provider.runs(branch, revision, workflow)
     if len(rows) >= 20:
         raise ValueError("Candidate workflow history may be truncated")
+    return rows
+
+
+def candidate_runs(provider: Provider, plan: Record, role: str) -> list[Record]:
+    """Find product dispatches within the exact candidate scope."""
+    rows = recovery_runs(provider, plan["target"], plan["revision"], plan[role]["workflow"])
     return [row for row in rows if row["event"] == "workflow_dispatch"]

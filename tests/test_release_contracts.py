@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from forge_release import console, discovery
+from forge_release.session import run_session
 from forge_release.contracts import FILENAME, validate
 from forge_release.discovery import BUILTIN, resolve, select_profile
 from forge_release.operations import ApprovalRequired, approval
@@ -708,10 +709,10 @@ def test_devcore_exact_transition(product: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("forge_release.publication.publish_hosted", publish)
     args = console.options(["release", "--json"])
     with pytest.raises(ApprovalRequired) as challenge:
-        console.execute(args)
+        run_session(args, console.execute)
     provider.integrate.assert_not_called()
     args.approve = challenge.value.token
-    result = console.execute(args)
+    result = run_session(args, console.execute)
     assert result["qualification_runs"] == [1, 2]
     provider.integrate.assert_called_once_with("main", context.revision)
     provider.dispatch.assert_not_called()
@@ -889,12 +890,29 @@ def test_certification_preflight_capability(
     provider.integrate.assert_not_called()
 
 
-@pytest.mark.parametrize("interruption", ["none", "lost", "failed", "drift", "blocked"])
+@pytest.mark.parametrize(
+    ("language", "interruption"),
+    [
+        ("python", "none"), ("python", "lost"), ("python", "failed"), ("python", "drift"),
+        ("python", "blocked"), ("cpp", "none"), ("mixed", "lost"),
+    ],
+)
 def test_independent_lifecycle(
-    product: Path, monkeypatch: pytest.MonkeyPatch, interruption: str
+    product: Path, monkeypatch: pytest.MonkeyPatch, language: str, interruption: str
 ) -> None:
     """Use the real orchestrator and SQLite reservations with a simulated host."""
-    (product / FILENAME).write_text(certification_contract())
+    contract = certification_contract()
+    if language == "cpp":
+        contract = contract.replace('id = "wheel"', 'id = "sdk"').replace(
+            "py3-none-any.whl", "sdk.tar.gz"
+        )
+    elif language == "mixed":
+        contract += (
+            '\n[[artifacts]]\nid = "sdk"\nfile = "widget-{version}-sdk.tar.gz"\n'
+            'verify = ["sha256", "revision"]\n'
+        )
+    (product / FILENAME).write_text(contract)
+    (product / "forge-ci.toml").write_text(f'schema_version = 1\nlanguage = "{language}"\n')
     commit_product(product)
     provider, definitions = hosted_product(product, monkeypatch)
     definitions["publish.yml"]["run_name"] = "Forge publication / $" + "{{ inputs.correlation }}"
@@ -949,7 +967,11 @@ def test_independent_lifecycle(
     provider.dispatch.side_effect = dispatch
     monkeypatch.setattr("forge_release.product_publication.GitHub", Mock(return_value=provider))
     monkeypatch.setattr("forge_release.product_publication.request", Mock(return_value=[]))
-    verified = {"release_id": 44, "assets": [{"id": "wheel"}], "provenance": {"sha256": "e" * 64}}
+    verified = {
+        "release_id": 44,
+        "assets": context.describe()["artifacts"],
+        "provenance": {"sha256": "e" * 64},
+    }
     for module in ("product_publication", "product_certification"):
         monkeypatch.setattr(f"forge_release.{module}.verify_assets", Mock(return_value=verified))
     for module in ("orchestrate", "product_publication"):
@@ -966,12 +988,12 @@ def test_independent_lifecycle(
         )
     args = console.options(["release", "--json"])
     with pytest.raises(ApprovalRequired) as challenge:
-        console.execute(args)
+        run_session(args, console.execute)
     args.approve = challenge.value.token
     if interruption == "drift":
         heads["main"] = "d" * 40
         with pytest.raises(ApprovalRequired):
-            console.execute(args)
+            run_session(args, console.execute)
         provider.guarded_ref.assert_not_called()
         return
     if interruption == "blocked":
@@ -979,7 +1001,7 @@ def test_independent_lifecycle(
 
         provider.guarded_ref.side_effect = ValueError("Refusing rewritten push destination")
         with pytest.raises(ValueError, match="rewritten push destination"):
-            console.execute(args)
+            run_session(args, console.execute)
         assert heads["main"] == TARGET
         assert history("qualification", context.describe())["runs"] == [7]
         assert not history("integration", context.describe())
@@ -987,11 +1009,12 @@ def test_independent_lifecycle(
         provider.guarded_ref.assert_called_once_with("main", TARGET, context.revision)
         provider.guarded_ref.reset_mock()
         provider.guarded_ref.side_effect = integrate
-    report = console.execute(args)
+    report = run_session(args, console.execute)
     if interruption == "lost":
         assert report["certification"] == "unresolved"
         provider.runs.return_value = [runs[13]]
-    report = console.execute(console.options(["release", "--json"]))
+    report = run_session(console.options(["release", "--json"]), console.execute)
+    assert report["session"]["state"] == report["state"]
     expected = "failed" if interruption == "failed" else "verified"
     assert report["certification"] == expected
     recovery = console.options(

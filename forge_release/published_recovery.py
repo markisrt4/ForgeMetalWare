@@ -96,7 +96,10 @@ def reconcile_published(provider: GitHub, context: ReleaseContext, saved: Record
         return observe_run(provider, plan, run, request, "certification")
 
     def verify() -> None:
-        if observe_run(provider, plan, number, token) != publication:
+        if (
+            observe_run(provider, plan, number, token) != publication
+            or provider.branch_revision(target) != context.revision
+        ):
             raise ValueError("Publication changed during reconciliation")
         context.recheck(Path.cwd(), include_quality=True)
 

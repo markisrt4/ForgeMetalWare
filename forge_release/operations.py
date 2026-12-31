@@ -256,15 +256,17 @@ def submit_workflow(
         return provider.dispatch(args.workflow, args.branch, values)
 
     def find(correlation: str) -> list[int]:
+        from forge_release.workflow_identity import recovery_runs, require_run
+
+        rows = recovery_runs(provider, args.branch, sha, args.workflow)
         if getattr(args, "action", "") == "resume-certification":
-            from forge_release.workflow_identity import require_run
 
             title = (
                 f"Resume release / certification / {args.version} / {args.run[0]} / "
                 f"{args.retry_run or 'initial'} / {correlation}"
             )
             matches = []
-            for row in provider.runs(args.branch, sha, args.workflow):
+            for row in rows:
                 if row.get("display_title") == title:
                     require_run(
                         row,
@@ -280,7 +282,7 @@ def submit_workflow(
             return matches
         return [
             run["id"]
-            for run in provider.runs(args.branch, sha, args.workflow)
+            for run in rows
             if correlation in run.get("display_title", "")
             and run["head_sha"] == sha
             and run["head_repository"]["id"] == remote["id"]

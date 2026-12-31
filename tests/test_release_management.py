@@ -142,10 +142,16 @@ def test_cli_and_navigation(
     """Preserve legacy scripting and keyboard navigation."""
     import sys
 
-    monkeypatch.setattr(sys, "argv", ["forge-release", "plan", "0.12.2", "--repository", REPO])
     handler = Mock(return_value=0)
     monkeypatch.setattr(cli, "release", handler)
-    assert cli.main() == 0 and handler.call_args.args[0].action == "plan"
+    for action in ("plan", "verify", "publish", "recover"):
+        args = ["forge-release", action, "0.12.2", "--repository", REPO]
+        if action in ("verify", "publish"):
+            args.extend(["--gate", "42"])
+        monkeypatch.setattr(sys, "argv", args)
+        assert cli.main() == 0
+        assert handler.call_args.args[0].action == action
+    assert handler.call_count == 4
     monkeypatch.setattr(sys, "argv", ["forge-release", "versions", "--json"])
     assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)["channels"] == {}

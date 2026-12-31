@@ -163,6 +163,11 @@ def test_reconcile_uncertain(hosted, interrupt: bool) -> None:
         assert product.publish_product(args)["publication"] == "publication-unresolved"
     receipt = latest("product-approval", REPO + "@" + VERSION)
     row["display_title"] = "Forge publication / " + receipt["request"]
+    provider.runs.return_value = [row] + [
+        dict(row, id=i + 100, display_title=f"unrelated {i}") for i in range(19)
+    ]
+    with pytest.raises(ValueError, match="truncated"):
+        product.observe_product(provider, VERSION, 1, True)
     provider.runs.return_value = [row]
     assert (
         product.observe_product(provider, VERSION, 1, True)["publication"] == "publication-verified"
@@ -227,6 +232,9 @@ def test_unregistered_default_workflow(hosted) -> None:
     "failure",
     [
         "",
+        "unexpected",
+        "archive_digest",
+        "foreign_run",
         "wrong_revision",
         "untrusted",
         "corrupt",
@@ -291,11 +299,17 @@ def test_anchored_assets(
             "size_in_bytes": len(buf.getvalue()),
         }
     ]
+    if failure == "foreign_run":
+        provider.artifacts.return_value[0]["workflow_run"] = {"id": 18}
+    if failure == "archive_digest":
+        provider.artifacts.return_value[0]["digest"] = "sha256:" + "0" * 64
     provider.download.return_value = buf.getvalue()
     rows = [
         {"id": i, "state": "uploaded", "size": len(data), "name": key}
         for i, (key, data) in enumerate(bodies.items(), 1)
     ]
+    if failure == "unexpected":
+        rows.append(dict(rows[0], id=99, name="unlisted.bin"))
     if failure == "duplicate":
         rows.append(rows[0])
     if failure == "missing":
