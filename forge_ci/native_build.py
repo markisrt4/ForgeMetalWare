@@ -16,25 +16,10 @@ from typing import Any
 from forge_ci.environment import platform_tool
 from forge_ci.native_diagnostics import native_workers, observe, run_logged
 from forge_ci.native_policy import build_directory, source_directory
+from forge_core.quality_policy import BUILD_INPUTS
 from forge_core.resources import limit_nested
 
 __all__ = ["BUILD_INPUTS", "build", "build_directory", "source_directory"]
-
-BUILD_INPUTS = (
-    "FORGE_NATIVE_RUN_PROBE",
-    "CC",
-    "CXX",
-    "CMAKE_C_COMPILER_LAUNCHER",
-    "CMAKE_CXX_COMPILER_LAUNCHER",
-    "CFLAGS",
-    "CXXFLAGS",
-    "LDFLAGS",
-    "CMAKE_GENERATOR",
-    "CMAKE_TOOLCHAIN_FILE",
-    "CMAKE_PREFIX_PATH",
-    "SDKROOT",
-    "PATH",
-)
 
 
 def build(root: Path, settings: dict[str, Any], *, clean: bool = False) -> int:

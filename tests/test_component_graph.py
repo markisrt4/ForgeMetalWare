@@ -29,3 +29,16 @@ def test_component_graph() -> None:
                     target = name.partition(".")[0]
                     if target in layers and target != package:
                         assert target in allowed, (source, node.lineno, target)
+
+
+def test_quality_policy_exports() -> None:
+    """The existing adapter interfaces expose the same policy used by release."""
+    from forge_ci import aggregate, native_build, policy
+    from forge_core import quality_policy
+
+    assert policy.effective_severity is quality_policy.effective_severity
+    assert policy.module_policy is quality_policy.module_policy
+    assert policy.warning_codes is quality_policy.warning_codes
+    assert policy.TOOL_VERSIONS is quality_policy.TOOL_VERSIONS
+    assert aggregate.MANDATORY_RUFF_RULES == quality_policy.MANDATORY_RUFF_RULES
+    assert native_build.BUILD_INPUTS == quality_policy.BUILD_INPUTS

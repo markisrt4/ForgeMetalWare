@@ -7,6 +7,7 @@ from typing import Any
 from forge_ci.policy import DOCUMENTATION_CHECKS, DOCUMENTATION_WARNING
 from forge_core.diagnostics import command_summary, outcome_detail
 from forge_core.lifecycle import describe_exit, operation_lines, stage_progress
+from forge_core.quality_policy import MANDATORY_RUFF_RULES as MANDATORY_RUFF_RULES
 
 
 def prerequisite(command: list[str], action: str) -> bool:
@@ -20,9 +21,6 @@ def prerequisite(command: list[str], action: str) -> bool:
             "forge_ci.environment_health",
         )
     )
-
-
-MANDATORY_RUFF_RULES = "E9,F821,F822,F823"
 
 
 def mandatory_ruff(targets: list[str]) -> list[str]:

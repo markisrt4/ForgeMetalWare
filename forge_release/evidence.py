@@ -214,9 +214,9 @@ def commit_tree(root: Path, revision: str) -> str:
 
 def release_severity(root: Path) -> Record:
     """Bind effective defaults as well as repository overrides and tool requirements."""
-    from forge_ci.aggregate import MANDATORY_RUFF_RULES
-    from forge_ci.policy import (
-        DOCUMENTATION_WARNING,
+    from forge_core.documentation import DOCUMENTATION_WARNING
+    from forge_core.quality_policy import (
+        MANDATORY_RUFF_RULES,
         TOOL_VERSIONS,
         effective_severity,
         module_policy,
@@ -262,7 +262,7 @@ def binding(root: Path, repository: str, sha: str) -> Record:
     language = repository_language(root)
     environment = environment_receipt(root, interpreter(root))
     if "native" in adapters(language):
-        from forge_ci.native_build import BUILD_INPUTS
+        from forge_core.quality_policy import BUILD_INPUTS
 
         names = (*BUILD_INPUTS, "CPPFLAGS", "CPATH", "LIBRARY_PATH", "PKG_CONFIG_PATH")
         environment = dict(
