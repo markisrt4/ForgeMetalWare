@@ -9,6 +9,7 @@ from forge_release.candidate_prepare import (
     git,
     prepare_candidate,
     recover_candidate,
+    remote_candidate,
     select_version,
 )
 from forge_release.evidence import fingerprint
@@ -224,3 +225,23 @@ def test_recovery_reconciles_successful_push(
     monkeypatch.setattr("forge_release.candidate_prepare.record", capture)
     recover_candidate(checkout, "example/project", "0.12.4")
     assert observations == ["published"]
+
+
+def test_recovery_rejects_remote_conflict(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """Reject a candidate branch advanced independently on the remote."""
+    parent = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "switch", "-c", "release/0.12.4")
+    git(checkout, "commit", "--allow-empty", "-m", "Candidate")
+    candidate = git(checkout, "rev-parse", "HEAD")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "commit", "--allow-empty", "-m", "Independent advance")
+    advanced = git(checkout, "rev-parse", "HEAD")
+    git(checkout, "push", "origin", "HEAD:refs/heads/release/0.12.4")
+    git(checkout, "reset", "--hard", candidate)
+    with pytest.raises(ValueError, match="Remote candidate branch differs"):
+        remote_candidate(checkout, "release/0.12.4", ("v0.12.4",), parent)
+    assert git(checkout, "ls-remote", "origin", "refs/heads/release/0.12.4").startswith(advanced)
