@@ -69,7 +69,7 @@ def test_version_transition_continues_session(
     monkeypatch.setattr(session, "Progress", Mock(return_value=progress))
     continuation = Mock(return_value={"state": "completed"})
     monkeypatch.setattr(session, "_continue", continuation)
-    reconcile = Mock()
+    reconcile = Mock(return_value=context)
     monkeypatch.setattr(session, "reconcile_environment", reconcile)
     execute = Mock()
     result = session.run_session(args, execute, lambda message: "y" if approved else "n")
@@ -79,6 +79,7 @@ def test_version_transition_continues_session(
         reconcile.assert_called_once_with(Path.cwd(), context)
         continuation.assert_called_once()
         assert continuation.call_args.args[0].revision == context.revision
+        assert continuation.call_args.args[3] is context
     else:
         assert result is None
         assert calls == [None]
@@ -95,13 +96,17 @@ def test_candidate_environment_reconciliation(
     bootstrap.parent.mkdir()
     bootstrap.touch()
     context = Mock(contract_source=session.BUILTIN)
+    resolve = Mock(return_value=context)
+    monkeypatch.setattr(session, "resolve", resolve)
     python = tmp_path / ".venv-quality/bin/python"
     monkeypatch.setattr(session, "quality_python", lambda root: python)
     run = Mock(side_effect=[Mock(returncode=1), Mock(), Mock()] if stale else [Mock(returncode=0)])
     monkeypatch.setattr(session.subprocess, "run", run)
-    session.reconcile_environment(tmp_path, context)
+    assert session.reconcile_environment(tmp_path, context) is context
     assert run.call_count == (3 if stale else 1)
-    assert context.recheck.call_count == 2
+    context.recheck.assert_called_once_with(tmp_path)
+    resolve.assert_called_once_with(tmp_path, context.override, context.repository)
+    context.verify_files.assert_called_once_with(tmp_path)
     if stale:
         assert run.call_args_list[1].args[0][1:] == ["-m", "forge_ci.bootstrap"]
         assert run.call_args_list[2].kwargs["check"] is True
