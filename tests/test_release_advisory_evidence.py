@@ -82,3 +82,58 @@ def test_native_warning_boundary(tmp_path: Path) -> None:
     data["stage_digest"] = fingerprint(stages)
     with pytest.raises(ValueError, match="Incomplete"):
         check_stages(data)
+
+
+@pytest.mark.parametrize("language", ["cpp", "c", "mixed"])
+@pytest.mark.parametrize(
+    ("name", "outcome", "code", "accepted"),
+    [
+        ("Native documentation", "WARN", 3, True),
+        ("Native documentation", "FAIL", 3, False),
+        ("Native documentation", "WARN", 1, False),
+        ("Native matrix", "WARN", 3, False),
+        ("Native tests", "FAIL", 1, False),
+        ("Unknown stage", "WARN", 3, False),
+    ],
+)
+def test_native_documentation_evidence(
+    tmp_path: Path, language: str, name: str, outcome: str, code: int, accepted: bool
+) -> None:
+    """Reconcile native advisory evidence without weakening mandatory gates."""
+    required = ["Native matrix", "Native formatting", "Native tests"]
+    native: list[list[object]] = [[stage, "PASS", 0] for stage in required if stage != name]
+    native.append([name, outcome, code])
+    stages = {"native": native}
+    if language == "mixed":
+        stages["python"] = [
+            [stage, "PASS", 0]
+            for stage in (
+                "pytest",
+                "Dependency revisions",
+                "Tool preflight",
+                "Environment preflight",
+                "mypy",
+                "Ruff mandatory lint",
+                "Ruff formatting",
+            )
+        ]
+        stages["python"].append(["Ruff advisory lint", "WARN", 1])
+    policy = release_severity(tmp_path)
+    data = {
+        "language": language,
+        "stages": stages,
+        "stage_digest": fingerprint(stages),
+        "issued": time.time(),
+        "state": "verified",
+        "severity": policy,
+    }
+    if accepted:
+        verify(data, {"severity": policy})
+        del data["severity"]
+        with pytest.raises(ValueError, match="severity"):
+            verify(data, {"severity": policy})
+        with pytest.raises(ValueError, match="Incomplete"):
+            check_stages(data)
+    else:
+        with pytest.raises(ValueError, match="Incomplete"):
+            verify(data, {"severity": policy})
