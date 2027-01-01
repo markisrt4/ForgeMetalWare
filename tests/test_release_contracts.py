@@ -1587,3 +1587,24 @@ def test_legacy_distribution_selection(product: Path, monkeypatch: pytest.Monkey
             console.options([*command, "--profile", "acme"]), product.parent, local=False
         )
     prompt.assert_not_called()
+
+
+def test_fresh_distribution_profile_after_version_transition(
+    product: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fresh planning recovers identity without reusing stale candidate authority."""
+    from forge_release.profile_recovery import recover_profile
+
+    devcore_checkout(product, monkeypatch)
+    context = resolve(product)
+    binding = dict(context.describe(), revision="1" * 40, engine_version="0.0.1")
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        recover_profile(context.repository, [binding], None, interactive=False, root=product)
+    assert recover_profile(
+        context.repository, [binding], None, interactive=False, root=product, fresh=True
+    ) == context.profile_name
+    binding["policy_fingerprint"] = "0" * 64
+    with pytest.raises(ValueError, match="authenticated release identity"):
+        recover_profile(
+            context.repository, [binding], None, interactive=False, root=product, fresh=True
+        )

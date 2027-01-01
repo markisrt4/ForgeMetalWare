@@ -123,6 +123,7 @@ def session_profile(
     *,
     prompt: bool = False,
     version: str | None = None,
+    fresh: bool = False,
 ) -> str:
     """Discover a release before using ordinary enrollment as a fallback."""
     override = override or os.getenv("FORGE_PROFILE")
@@ -142,7 +143,9 @@ def session_profile(
     if version:
         bindings = release_bindings(repository, version)
         if bindings:
-            return recover_profile(repository, bindings, override, interactive=prompt, root=root)
+            return recover_profile(
+                repository, bindings, override, interactive=prompt, root=root, fresh=fresh
+            )
     if len(names) == 1:
         return names[0]
     return choose_match(repository, compatible, interactive=prompt)[0]
@@ -205,7 +208,9 @@ def dashboard_profile(args: argparse.Namespace, root: Path) -> bool:
             choose(args, root)
             return True
         raise ValueError("Requested repository differs from Git origin")
-    selected = session_profile(root, repo, args.profile, prompt=True, version=args.version)
+    selected = session_profile(
+        root, repo, args.profile, prompt=True, version=args.version, fresh=args.action == "release"
+    )
     context = None
     try:
         context = resolve(root, selected, repo)

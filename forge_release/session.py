@@ -74,7 +74,7 @@ def _run_session(
         from forge_release.discovery import origin
 
         request.profile = session_profile(
-            root, origin(root), request.profile, version=request.version
+            root, origin(root), request.profile, version=request.version, fresh=True
         )
     initial = resolve(root, request.profile, request.repository)
     initial.require_enrollment()

@@ -53,6 +53,7 @@ def recover_profile(
     *,
     interactive: bool,
     root: Path | None = None,
+    fresh: bool = False,
 ) -> str:
     """Match a complete local candidate or a hosted distribution's original policy."""
     matches: dict[str, Record] = {}
@@ -64,7 +65,17 @@ def recover_profile(
             if root is not None:
                 context = resolve(root, key, repository)
                 context.require_enrollment()
-                if any(binding.get(k) != v for k, v in context.describe().items()):
+                # Fresh distribution planning never inherits candidate approval.
+                ignored = (
+                    {"revision", "engine_version"}
+                    if fresh and context.contract_source == BUILTIN
+                    else set()
+                )
+                if any(
+                    binding.get(k) != v
+                    for k, v in context.describe().items()
+                    if k not in ignored
+                ):
                     continue
                 policy = context.policy
             else:
