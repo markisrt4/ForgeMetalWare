@@ -1608,3 +1608,32 @@ def test_fresh_distribution_profile_after_version_transition(
         recover_profile(
             context.repository, [binding], None, interactive=False, root=product, fresh=True
         )
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_self_upgrade_reconciles_only_engine_version(
+    product: Path, monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    """A qualified self-upgrade cannot authorize unrelated checkout changes."""
+    from dataclasses import replace
+
+    from forge_release import session
+
+    devcore_checkout(product, monkeypatch)
+    context = replace(resolve(product), engine_version="2.3.0")
+    bootstrap = product / "forge_ci/bootstrap.py"
+    bootstrap.parent.mkdir(exist_ok=True)
+    bootstrap.touch()
+    current = replace(context, engine_version=context.version)
+    if changed:
+        current = replace(current, revision="1" * 40)
+    monkeypatch.setattr(session, "quality_python", lambda root: Path("/python"))
+    monkeypatch.setattr(type(context), "recheck", Mock())
+    monkeypatch.setattr(type(context), "verify_files", Mock())
+    monkeypatch.setattr(session, "resolve", Mock(return_value=current))
+    monkeypatch.setattr(session.subprocess, "run", Mock(return_value=Mock(returncode=0)))
+    if changed:
+        with pytest.raises(ValueError, match="Release policy or checkout changed"):
+            session.reconcile_environment(product, context)
+    else:
+        assert session.reconcile_environment(product, context) == current

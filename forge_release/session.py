@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from forge_core.ecosystem import Record
@@ -27,13 +28,13 @@ from forge_release.session_progress import Progress
 MAX_CHALLENGES = 8
 
 
-def reconcile_environment(root: Path, context: ReleaseContext) -> None:
+def reconcile_environment(root: Path, context: ReleaseContext) -> ReleaseContext:
     """Refresh the dedicated DevCore environment after a candidate transition."""
     if context.contract_source != BUILTIN:
-        return
+        return context
     bootstrap = root / "forge_ci/bootstrap.py"
     if not bootstrap.is_file():
-        return
+        return context
     python = quality_python(root)
     check = [str(python), "-I", "-m", "forge_ci.environment_health", "--require-baseline"]
     context.recheck(root)
@@ -44,7 +45,14 @@ def reconcile_environment(root: Path, context: ReleaseContext) -> None:
             subprocess.run(check, cwd=root, check=True)
     except subprocess.SubprocessError as exc:
         raise ValueError("Candidate environment reconciliation failed") from exc
-    context.recheck(root)
+    current = resolve(root, context.override, context.repository)
+    current.verify_files(root)
+    if current != context and (
+        current.engine_version != context.version
+        or replace(current, engine_version=context.engine_version) != context
+    ):
+        raise ValueError("Release policy or checkout changed; review a fresh plan")
+    return current
 
 
 def run_session(
@@ -127,6 +135,11 @@ def _run_session(
     if context is None:
         raise ValueError("Missing release context")
     context.require_enrollment()
+    reconciled = reconcile_environment(root, context)
+    if reconciled != context:
+        request.approve = None
+        request.yes = False
+    context = reconciled
     request.version = context.version
     request.profile = context.profile_name
     args.repository = context.repository
@@ -147,7 +160,6 @@ def _run_session(
     )
     progress.mark("Discovery", "PASS")
     try:
-        reconcile_environment(root, context)
         result = _continue(request, execute, prompt, context, guided, previous, progress)
         if result is None:
             progress.state = "cancelled"
